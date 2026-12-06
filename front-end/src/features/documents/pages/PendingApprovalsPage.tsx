@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import { categoryApi } from '@/features/categories/api/categoryApi.ts'
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
@@ -25,6 +25,8 @@ export default function PendingApprovalsPage() {
 function PendingApprovalsList() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
+  const navigate = useNavigate()
+  const reviewState = { pendingApprovalsSearch: location.search }
   const directionParam = params.get('direction')
   const direction =
     directionParam && Object.hasOwn(documentDirections, directionParam)
@@ -158,28 +160,39 @@ function PendingApprovalsList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.content.map((doc) => (
-                    <tr key={doc.id}>
-                      <td>{doc.summary}</td>
-                      <td>{doc.submittedByName}</td>
-                      <td>{doc.departmentName}</td>
-                      <td>
-                        <time dateTime={doc.submittedAt}>
-                          {new Date(doc.submittedAt).toLocaleString('en-GB')}
-                        </time>
-                      </td>
-                      <td>
-                        <Link
-                          className="button button--secondary !rounded-full inline-flex"
-                          to={`/documents/${doc.id}`}
-                          state={{ pendingApprovalsSearch: location.search }}
-                          aria-label={`Review ${doc.summary}`}
-                        >
-                          Review
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
+                  {data.content.map((doc) => {
+                    const detailPath = `/documents/${doc.id}`
+
+                    return (
+                      <tr
+                        key={doc.id}
+                        className="cursor-pointer transition-colors hover:bg-[#1e1e1e]/40"
+                        onClick={(event) => {
+                          if (!(event.target as Element).closest('a, button'))
+                            void navigate(detailPath, { state: reviewState })
+                        }}
+                      >
+                        <td>{doc.summary}</td>
+                        <td>{doc.submittedByName}</td>
+                        <td>{doc.departmentName}</td>
+                        <td>
+                          <time dateTime={doc.submittedAt}>
+                            {new Date(doc.submittedAt).toLocaleString('en-GB')}
+                          </time>
+                        </td>
+                        <td>
+                          <Link
+                            className="button button--secondary !rounded-full inline-flex"
+                            to={detailPath}
+                            state={reviewState}
+                            aria-label={`Review ${doc.summary}`}
+                          >
+                            Review
+                          </Link>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
