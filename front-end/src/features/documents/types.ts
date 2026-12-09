@@ -17,6 +17,51 @@ export interface Lookup {
   name: string
   isActive: boolean
 }
+export const incomingStatuses = {
+  NEW: 'New',
+  ASSIGNED: 'Assigned',
+  PROCESSING: 'Processing',
+  COMPLETED: 'Completed',
+}
+
+export type IncomingAction = 'register' | 'assign' | 'accept' | 'complete'
+
+export interface RegisterIncomingInput {
+  originalNumber: string
+  sendingOrganizationId: number
+  receivedDate: string
+  dueAt: string
+  summary: string
+  documentTypeId: number
+  urgencyId: number
+  confidentialityId: number
+}
+
+export interface IncomingProcessing {
+  originalNumber: string
+  receivedDate: string
+  dueAt: string
+  registeredBy: string
+  assignment?: {
+    employeeId: number
+    employeeName: string
+    assignedBy: string
+    instructions: string
+  }
+  result?: string
+}
+
+export type IncomingCommand = { version: number } & (
+  | {
+      action: 'assign'
+      assigneeId: number
+      instructions: string
+      dueAt: string
+    }
+  | { action: 'accept' }
+  | { action: 'complete'; result: string }
+)
+
 export interface DraftInput {
   direction: DocumentDirection
   summary: string
@@ -37,6 +82,7 @@ export interface DocumentSummary extends DraftInput {
   departmentName: string
   createdAt: string
   updatedAt: string
+  incoming?: IncomingProcessing
 }
 export interface DocumentDetail extends DocumentSummary {
   version: number
@@ -67,6 +113,7 @@ export interface DocumentQuery {
   status?: string
   documentTypeId?: number
   departmentId?: number
+  overdueOnly?: true
   page: number
   size: 10 | 20 | 50
 }
@@ -85,6 +132,9 @@ export interface StatusHistoryEntry {
   occurredAt: string
   note?: string
   action?: WorkflowCommand['action']
+  incomingAction?: IncomingAction
+  assigneeName?: string
+  dueAt?: string
 }
 export interface DocumentAttachment {
   id: number

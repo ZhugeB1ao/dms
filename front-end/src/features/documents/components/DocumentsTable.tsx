@@ -6,6 +6,7 @@ import type { User } from '@/shared/types/domain.ts'
 import { canEditDraft } from '@/features/documents/permissions.ts'
 import type { DocumentSummary } from '@/features/documents/types.ts'
 import DocumentStatusBadge from '@/features/documents/components/DocumentStatusBadge.tsx'
+import { isIncomingOverdue } from '@/features/documents/incomingDeadline.ts'
 
 export default function DocumentsTable({
   rows,
@@ -69,7 +70,10 @@ export default function DocumentsTable({
               <td>{doc.departmentName}</td>
               <td>{doc.issuingOrganizationName}</td>
               <td>
-                <DocumentStatusBadge status={doc.status} />
+                <DocumentStatusBadge
+                  status={doc.status}
+                  overdue={isIncomingOverdue(doc)}
+                />
               </td>
               <td className="text-right">
                 {canEditDraft(user, doc) && (

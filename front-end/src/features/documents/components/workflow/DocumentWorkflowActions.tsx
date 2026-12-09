@@ -10,8 +10,8 @@ import type {
   DocumentDetail,
   WorkflowCommand,
 } from '@/features/documents/types.ts'
-import SubmitForApprovalDialog from '@/features/documents/components/SubmitForApprovalDialog.tsx'
-import WorkflowReasonDialog from '@/features/documents/components/WorkflowReasonDialog.tsx'
+import SubmitForApprovalDialog from '@/features/documents/components/workflow/SubmitForApprovalDialog.tsx'
+import WorkflowReasonDialog from '@/features/documents/components/workflow/WorkflowReasonDialog.tsx'
 
 type Action = WorkflowCommand['action']
 const labels: Record<Action, string> = {

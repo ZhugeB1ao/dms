@@ -39,6 +39,36 @@ it('submits a draft for a selected reviewer and locks editing', async () => {
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+it('opens a pending document from its row and returns to the filtered inbox', async () => {
+  seedPending()
+  await renderDocumentRoute(
+    '/documents/pending-approvals?direction=OUTGOING&size=20',
+    'manager',
+  )
+  const user = userEvent.setup()
+  const row = await screen.findByRole('row', { name: /Outgoing document 31/ })
+  await user.click(within(row).getByRole('cell', { name: 'employee' }))
+
+  expect(
+    await screen.findByRole('heading', { name: 'Outgoing document 31' }),
+  ).toBeVisible()
+  expect(screen.getByText('Pending approval')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+
+  await user.click(
+    screen.getByRole('link', { name: 'Back to pending approvals' }),
+  )
+  expect(
+    await screen.findByRole('row', { name: /Outgoing document 31/ }),
+  ).toBeVisible()
+  expect(
+    screen.getByRole('combobox', { name: 'Filter by direction' }),
+  ).toHaveValue('OUTGOING')
+  expect(screen.getByRole('combobox', { name: 'Rows per page' })).toHaveValue(
+    '20',
+  )
+})
+
 it('returns to filtered inbox after rejecting a document with a reason', async () => {
   seedPending()
   await renderDocumentRoute(

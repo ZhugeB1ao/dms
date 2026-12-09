@@ -7,7 +7,7 @@ import {
   attachmentsApi,
   MAX_ATTACHMENT_BYTES,
 } from '@/features/documents/api/attachmentsApi.ts'
-import DocumentAttachmentsTab from '@/features/documents/components/DocumentAttachmentsTab.tsx'
+import DocumentAttachmentsTab from '@/features/documents/components/attachments/DocumentAttachmentsTab.tsx'
 import { documentServer } from '@/test/documentFeature.tsx'
 
 async function renderAttachmentsTab(

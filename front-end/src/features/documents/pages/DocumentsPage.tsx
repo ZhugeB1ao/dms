@@ -15,18 +15,21 @@ import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import {
   canEditDraft,
+  canRegisterIncoming,
   canUseApprovalInbox,
 } from '@/features/documents/permissions.ts'
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import {
   documentDirections,
   documentStatuses,
+  incomingStatuses,
   type DocumentDetail,
   type DocumentDirection,
 } from '@/features/documents/types.ts'
 import DocumentsTable from '@/features/documents/components/DocumentsTable.tsx'
-import DocumentFormDialog from '@/features/documents/components/DocumentFormDialog.tsx'
-import DeleteDraftDialog from '@/features/documents/components/DeleteDraftDialog.tsx'
+import DocumentFormDialog from '@/features/documents/components/drafts/DocumentFormDialog.tsx'
+import DeleteDraftDialog from '@/features/documents/components/drafts/DeleteDraftDialog.tsx'
+import RegisterIncomingDialog from '@/features/documents/components/incoming/RegisterIncomingDialog.tsx'
 
 const loadFilterOptions = (signal: AbortSignal) =>
   Promise.all([
@@ -65,9 +68,17 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   const size = [10, 20, 50].includes(Number(params.get('size')))
     ? (Number(params.get('size')) as 10 | 20 | 50)
     : 10
-  const status = Object.hasOwn(documentStatuses, params.get('status') ?? '')
+  const statuses =
+    direction === 'INCOMING'
+      ? { ...documentStatuses, ...incomingStatuses }
+      : documentStatuses
+  const status = Object.hasOwn(statuses, params.get('status') ?? '')
     ? params.get('status')!
     : undefined
+  const overdueOnly =
+    direction === 'INCOMING' && params.get('overdueOnly') === 'true'
+      ? true
+      : undefined
   const documentTypeId = positive(params.get('documentTypeId'))
   const departmentId = positive(params.get('departmentId'))
   const normalized = new URLSearchParams({
@@ -75,6 +86,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
     size: String(size),
   })
   if (status) normalized.set('status', status)
+  if (overdueOnly) normalized.set('overdueOnly', 'true')
   if (documentTypeId) normalized.set('documentTypeId', String(documentTypeId))
   if (departmentId) normalized.set('departmentId', String(departmentId))
   const queryString = normalized.toString()
@@ -83,14 +95,31 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
     useCallback(
       (signal: AbortSignal) =>
         documentsApi.list(
-          { direction, page, size, status, documentTypeId, departmentId },
+          {
+            direction,
+            page,
+            size,
+            status,
+            documentTypeId,
+            departmentId,
+            overdueOnly,
+          },
           signal,
         ),
-      [direction, page, size, status, documentTypeId, departmentId],
+      [
+        direction,
+        page,
+        size,
+        status,
+        documentTypeId,
+        departmentId,
+        overdueOnly,
+      ],
     ),
   )
   const options = useFetch(loadFilterOptions)
   const canReview = canUseApprovalInbox(user)
+  const registerIncoming = direction === 'INCOMING' && canRegisterIncoming(user)
   const approvals = useFetch(
     useCallback(
       (signal: AbortSignal) =>
@@ -102,7 +131,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   )
   const [modal, setModal] = useState<
     | { kind: 'edit' | 'delete'; document: DocumentDetail }
-    | { kind: 'create' }
+    | { kind: 'create' | 'register' }
     | null
   >(null)
   const [actionError, setActionError] = useState('')
@@ -187,9 +216,11 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
           )}
           <Button
             className="!rounded-full px-5 py-2 font-medium"
-            onClick={() => setModal({ kind: 'create' })}
+            onClick={() =>
+              setModal({ kind: registerIncoming ? 'register' : 'create' })
+            }
           >
-            + Create draft
+            {registerIncoming ? '+ Register incoming' : '+ Create draft'}
           </Button>
         </div>
       </div>
@@ -219,13 +250,24 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         onStatusFilterChange={(value) => change('status', value)}
         statusOptions={[
           { value: '', label: 'All statuses' },
-          ...Object.entries(documentStatuses).map(([value, label]) => ({
+          ...Object.entries(statuses).map(([value, label]) => ({
             value,
             label,
           })),
         ]}
         resultCount={data?.totalElements ?? 0}
         resultNoun={['document', 'documents']}
+        actions={
+          direction === 'INCOMING' && (
+            <Button
+              aria-pressed={!!overdueOnly}
+              className="!rounded-full"
+              onClick={() => change('overdueOnly', overdueOnly ? '' : 'true')}
+            >
+              Overdue only{overdueOnly ? ' ×' : ''}
+            </Button>
+          )
+        }
         extraFilters={
           <>
             <Select
@@ -312,7 +354,17 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
           />
         </>
       )}
-      {modal && modal.kind !== 'delete' && (
+      {modal?.kind === 'register' && (
+        <RegisterIncomingDialog
+          onClose={() => setModal(null)}
+          onRegistered={(document) =>
+            void navigate(`/documents/${document.id}`, {
+              state: { incomingRegistered: true },
+            })
+          }
+        />
+      )}
+      {(modal?.kind === 'create' || modal?.kind === 'edit') && (
         <DocumentFormDialog
           document={modal.kind === 'edit' ? modal.document : null}
           direction={direction}

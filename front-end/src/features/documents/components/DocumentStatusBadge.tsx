@@ -1,6 +1,26 @@
-import { documentStatuses } from '@/features/documents/types.ts'
+import {
+  documentStatuses,
+  incomingStatuses,
+} from '@/features/documents/types.ts'
 
-export default function DocumentStatusBadge({ status }: { status: string }) {
+const statuses: Record<string, string> = {
+  ...documentStatuses,
+  ...incomingStatuses,
+}
+const incomingColors: Record<string, string> = {
+  NEW: 'text-sky-200 bg-sky-950/50',
+  ASSIGNED: 'text-violet-200 bg-violet-950/50',
+  PROCESSING: 'text-amber-200 bg-amber-950/50',
+  COMPLETED: 'text-emerald-200 bg-emerald-950/50',
+}
+
+export default function DocumentStatusBadge({
+  status,
+  overdue = false,
+}: {
+  status: string
+  overdue?: boolean
+}) {
   const color =
     status === 'DRAFT'
       ? 'text-amber-200 bg-amber-950/50'
@@ -12,12 +32,17 @@ export default function DocumentStatusBadge({ status }: { status: string }) {
             ? 'text-red-200 bg-red-950/50'
             : 'text-neutral-300 bg-neutral-800'
   return (
-    <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs whitespace-nowrap ${color}`}
-    >
-      {Object.hasOwn(documentStatuses, status)
-        ? documentStatuses[status]
-        : 'Unknown'}
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span
+        className={`inline-flex rounded-full px-3 py-1 text-xs whitespace-nowrap ${Object.hasOwn(incomingColors, status) ? incomingColors[status] : color}`}
+      >
+        {Object.hasOwn(statuses, status) ? statuses[status] : 'Unknown'}
+      </span>
+      {overdue && (
+        <span className="rounded-full bg-red-950/50 px-2 py-1 text-xs text-red-200">
+          Overdue
+        </span>
+      )}
     </span>
   )
 }

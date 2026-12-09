@@ -27,6 +27,32 @@ it('denies missing users and unknown roles', () => {
   expect(canViewDocument(null, doc)).toBe(false)
   expect(canEditDraft({ id: '3', roles: [] }, doc)).toBe(false)
 })
+it('only lets an employee read a registered incoming document when assigned', () => {
+  const employee: User = { id: '3', departmentId: '2', roles: ['EMPLOYEE'] }
+  const incoming = {
+    originalNumber: '45/BE',
+    receivedDate: '2026-11-30',
+    dueAt: '2026-12-04T10:00:00Z',
+    registeredBy: 'former-manager',
+  }
+  expect(canViewDocument(employee, { ...doc, incoming, status: 'NEW' })).toBe(
+    false,
+  )
+  const assignment = {
+    employeeId: 3,
+    employeeName: 'employee',
+    assignedBy: 'manager',
+    instructions: 'Review',
+  }
+  expect(
+    canViewDocument(employee, {
+      ...doc,
+      incoming: { ...incoming, assignment },
+      status: 'ASSIGNED',
+      assigneeIds: [3],
+    }),
+  ).toBe(true)
+})
 it('does not combine Manager authority with Employee assignee scope', () => {
   const user: User = {
     id: '4',
