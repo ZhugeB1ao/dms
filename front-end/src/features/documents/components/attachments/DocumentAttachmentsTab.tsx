@@ -18,8 +18,8 @@ import {
   validateClientFile,
 } from '@/features/documents/api/attachmentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
-import AttachmentPreviewDialog from '@/features/documents/components/AttachmentPreviewDialog.tsx'
-import AttachmentVersionsPanel from '@/features/documents/components/AttachmentVersionsPanel.tsx'
+import AttachmentPreviewDialog from '@/features/documents/components/attachments/AttachmentPreviewDialog.tsx'
+import AttachmentVersionsPanel from '@/features/documents/components/attachments/AttachmentVersionsPanel.tsx'
 import type {
   AttachmentSignedUrl,
   DocumentAttachment,

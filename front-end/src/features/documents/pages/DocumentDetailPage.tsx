@@ -11,12 +11,18 @@ import {
   canUseApprovalInbox,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
+import {
+  formatIncomingDeadline,
+  isIncomingOverdue,
+} from '@/features/documents/incomingDeadline.ts'
 import DocumentStatusBadge from '@/features/documents/components/DocumentStatusBadge.tsx'
-import DocumentFormDialog from '@/features/documents/components/DocumentFormDialog.tsx'
-import DeleteDraftDialog from '@/features/documents/components/DeleteDraftDialog.tsx'
-import DocumentHistoryTab from '@/features/documents/components/DocumentHistoryTab.tsx'
-import DocumentAttachmentsTab from '@/features/documents/components/DocumentAttachmentsTab.tsx'
-import DocumentWorkflowActions from '@/features/documents/components/DocumentWorkflowActions.tsx'
+import DocumentFormDialog from '@/features/documents/components/drafts/DocumentFormDialog.tsx'
+import DeleteDraftDialog from '@/features/documents/components/drafts/DeleteDraftDialog.tsx'
+import DocumentHistoryTab from '@/features/documents/components/workflow/DocumentHistoryTab.tsx'
+import DocumentAttachmentsTab from '@/features/documents/components/attachments/DocumentAttachmentsTab.tsx'
+import DocumentWorkflowActions from '@/features/documents/components/workflow/DocumentWorkflowActions.tsx'
+import IncomingTaskActions from '@/features/documents/components/incoming/IncomingTaskActions.tsx'
+import IncomingAssignmentHistory from '@/features/documents/components/incoming/IncomingAssignmentHistory.tsx'
 
 export default function DocumentDetailPage() {
   const { id } = useParams()
@@ -85,6 +91,11 @@ function DocumentDetailView({ id }: { id: number }) {
   }
   const focusHeading = useCallback(() => heading.current?.focus(), [])
   const pendingSearch: unknown = location.state?.pendingApprovalsSearch
+  const taskSearch: unknown = location.state?.myTasksSearch
+  const fromTasks =
+    user?.roles.includes('EMPLOYEE') &&
+    typeof taskSearch === 'string' &&
+    (taskSearch === '' || taskSearch.startsWith('?'))
   const fromInbox =
     canUseApprovalInbox(user) &&
     typeof pendingSearch === 'string' &&
@@ -94,18 +105,33 @@ function DocumentDetailView({ id }: { id: number }) {
       <Link
         className="button button--secondary !rounded-full inline-flex"
         to={
-          fromInbox
-            ? {
-                pathname: '/documents/pending-approvals',
-                search: pendingSearch,
-              }
-            : doc
-              ? `/documents/${doc.direction.toLowerCase()}`
-              : '/documents/incoming'
+          fromTasks
+            ? { pathname: '/tasks', search: taskSearch }
+            : fromInbox
+              ? {
+                  pathname: '/documents/pending-approvals',
+                  search: pendingSearch,
+                }
+              : doc
+                ? `/documents/${doc.direction.toLowerCase()}`
+                : '/documents/incoming'
         }
       >
-        {fromInbox ? 'Back to pending approvals' : 'Back to documents'}
+        {fromTasks
+          ? 'Back to My tasks'
+          : fromInbox
+            ? 'Back to pending approvals'
+            : doc?.incoming
+              ? 'Back to incoming documents'
+              : 'Back to documents'}
       </Link>
+      {doc?.incoming &&
+        location.state?.incomingRegistered === true &&
+        doc.status === 'NEW' && (
+          <p role="status" className="mt-4">
+            Incoming document registered.
+          </p>
+        )}
       {workflowNotice && (
         <p role="status" className="mt-4">
           {workflowNotice}
@@ -139,7 +165,15 @@ function DocumentDetailView({ id }: { id: number }) {
                 >
                   {doc.summary}
                 </h1>
-                <DocumentStatusBadge status={doc.status} />
+                {doc.incoming && (
+                  <p className="mb-2 text-sm text-neutral-400">
+                    {doc.incoming.originalNumber}
+                  </p>
+                )}
+                <DocumentStatusBadge
+                  status={doc.status}
+                  overdue={isIncomingOverdue(doc)}
+                />
               </div>
               <div className="flex flex-col items-start gap-3">
                 {canEditDraft(user, doc) && !workflowLocked && (
@@ -150,17 +184,31 @@ function DocumentDetailView({ id }: { id: number }) {
                     </Button>
                   </div>
                 )}
-                <DocumentWorkflowActions
-                  document={doc}
-                  onDocumentChanged={(fresh) => {
-                    setData(fresh)
-                    setTabRevision((n) => n + 1)
-                  }}
-                  onLockedChange={setWorkflowLocked}
-                  onNotice={setWorkflowNotice}
-                  onUnavailable={setWorkflowReadError}
-                  focusHeading={focusHeading}
-                />
+                {doc.incoming ? (
+                  <IncomingTaskActions
+                    document={doc}
+                    onChanged={(fresh, notice, action) => {
+                      setData(fresh)
+                      setWorkflowNotice(notice)
+                      setTabRevision((n) => n + 1)
+                      if (action === 'complete') setTab(2)
+                    }}
+                    onUnavailable={setWorkflowReadError}
+                    focusHeading={focusHeading}
+                  />
+                ) : (
+                  <DocumentWorkflowActions
+                    document={doc}
+                    onDocumentChanged={(fresh) => {
+                      setData(fresh)
+                      setTabRevision((n) => n + 1)
+                    }}
+                    onLockedChange={setWorkflowLocked}
+                    onNotice={setWorkflowNotice}
+                    onUnavailable={setWorkflowReadError}
+                    focusHeading={focusHeading}
+                  />
+                )}
               </div>
             </div>
             <div
@@ -168,43 +216,45 @@ function DocumentDetailView({ id }: { id: number }) {
               aria-label="Document details"
               className="flex flex-wrap gap-5 mb-6 border-b border-neutral-800"
             >
-              {['Information', 'Attachments', 'Status history'].map(
-                (label, index) => (
-                  <button
-                    type="button"
-                    key={label}
-                    ref={(element) => {
-                      tabs.current[index] = element
-                    }}
-                    role="tab"
-                    id={`document-tab-${index}`}
-                    aria-controls="document-panel"
-                    aria-selected={tab === index}
-                    tabIndex={tab === index ? 0 : -1}
-                    className={`py-3 border-b-2 ${tab === index ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400'}`}
-                    onClick={() => setTab(index)}
-                    onKeyDown={(event) => {
-                      const next =
-                        event.key === 'ArrowRight'
-                          ? (index + 1) % 3
-                          : event.key === 'ArrowLeft'
-                            ? (index + 2) % 3
-                            : event.key === 'Home'
-                              ? 0
-                              : event.key === 'End'
-                                ? 2
-                                : undefined
-                      if (next !== undefined) {
-                        event.preventDefault()
-                        setTab(next)
-                        tabs.current[next]?.focus()
-                      }
-                    }}
-                  >
-                    {label}
-                  </button>
-                ),
-              )}
+              {[
+                'Information',
+                'Attachments',
+                doc?.incoming ? 'Assignment history' : 'Status history',
+              ].map((label, index) => (
+                <button
+                  type="button"
+                  key={label}
+                  ref={(element) => {
+                    tabs.current[index] = element
+                  }}
+                  role="tab"
+                  id={`document-tab-${index}`}
+                  aria-controls="document-panel"
+                  aria-selected={tab === index}
+                  tabIndex={tab === index ? 0 : -1}
+                  className={`py-3 border-b-2 ${tab === index ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400'}`}
+                  onClick={() => setTab(index)}
+                  onKeyDown={(event) => {
+                    const next =
+                      event.key === 'ArrowRight'
+                        ? (index + 1) % 3
+                        : event.key === 'ArrowLeft'
+                          ? (index + 2) % 3
+                          : event.key === 'Home'
+                            ? 0
+                            : event.key === 'End'
+                              ? 2
+                              : undefined
+                    if (next !== undefined) {
+                      event.preventDefault()
+                      setTab(next)
+                      tabs.current[next]?.focus()
+                    }
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <div
               role="tabpanel"
@@ -220,10 +270,47 @@ function DocumentDetailView({ id }: { id: number }) {
                       ['Urgency', doc.lookups.urgency.name],
                       ['Confidentiality', doc.lookups.confidentiality.name],
                       [
-                        'Issuing organization',
+                        doc.incoming
+                          ? 'Sending organization'
+                          : 'Issuing organization',
                         doc.lookups.issuingOrganization.name,
                       ],
                       ['Responsible department', doc.lookups.department.name],
+                      ...(doc.incoming
+                        ? ([
+                            [
+                              'Original document number',
+                              doc.incoming.originalNumber,
+                            ],
+                            ['Received date', doc.incoming.receivedDate],
+                            [
+                              'Processing deadline',
+                              formatIncomingDeadline(doc.incoming.dueAt),
+                            ],
+                            ['Registered by', doc.incoming.registeredBy],
+                            ...(doc.incoming.assignment
+                              ? ([
+                                  [
+                                    'Assigned by',
+                                    doc.incoming.assignment.assignedBy,
+                                  ],
+                                  [
+                                    'Assignee',
+                                    doc.incoming.assignment.employeeName,
+                                  ],
+                                  [
+                                    'Instructions',
+                                    doc.incoming.assignment.instructions,
+                                  ],
+                                ] satisfies [string, ReactNode][])
+                              : []),
+                            ...(doc.incoming.result
+                              ? ([
+                                  ['Processing result', doc.incoming.result],
+                                ] satisfies [string, ReactNode][])
+                              : []),
+                          ] satisfies [string, ReactNode][])
+                        : []),
                       ...(doc.documentNumber
                         ? [
                             ['Document number', doc.documentNumber] satisfies [
@@ -275,7 +362,9 @@ function DocumentDetailView({ id }: { id: number }) {
                   ).map(([label, value]) => (
                     <div key={label}>
                       <dt className="text-sm text-neutral-400 mb-1">{label}</dt>
-                      <dd className="break-words">{value}</dd>
+                      <dd className="whitespace-pre-wrap break-words">
+                        {value}
+                      </dd>
                     </div>
                   ))}
                 </dl>
@@ -287,12 +376,18 @@ function DocumentDetailView({ id }: { id: number }) {
                   canManage={canEditDraft(user, doc)}
                 />
               )}
-              {tab === 2 && (
-                <DocumentHistoryTab
-                  key={`${id}-${tabRevision}`}
-                  documentId={id}
-                />
-              )}
+              {tab === 2 &&
+                (doc.incoming ? (
+                  <IncomingAssignmentHistory
+                    key={`${id}-${tabRevision}`}
+                    documentId={id}
+                  />
+                ) : (
+                  <DocumentHistoryTab
+                    key={`${id}-${tabRevision}`}
+                    documentId={id}
+                  />
+                ))}
             </div>
             {modal === 'edit' && (
               <DocumentFormDialog

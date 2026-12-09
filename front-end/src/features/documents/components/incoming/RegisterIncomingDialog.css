@@ -1,0 +1,3 @@
+.auth-dialog:has(.incoming-registration) {
+  width: min(760px, calc(100% - 32px));
+}

@@ -75,3 +75,18 @@ Kho mock giữ thay đổi trong bộ nhớ của trang. Đổi role qua đăng 
 - Check Admin access at real API level, including other app routes; an FE guard cannot grant backend permissions.
 - FS-3 integration point: `DocumentAttachmentsTab({documentId, canManage})`; no separate authentication. Replace provisional metadata fetch with supplied file area if it owns loading. Confirm file types/size, upload progress, download, removal, errors and object permission checks.
 - Run real API create→list/filter/page→detail→edit→delete for all roles, 401 refresh, 403/404/409, and deletion with attached files. These checks are pending; MSW tests do not satisfy them.
+
+## FE-05 mock
+
+With `VITE_ENABLE_MOCKS=true`, use the demo `manager` and `employee` accounts in the same app tab. The mock store is in memory. Log out and sign in as the other role to follow the same document. A full browser reload resets the mock data.
+
+| Mock operation | Request |
+| --- | --- |
+| Register | `POST /api/documents/incoming/register` with multipart JSON `registration` and optional `file` |
+| Eligible employees | `GET /api/documents/{id}/incoming/assignees` |
+| Task inbox | `GET /api/documents/incoming/my-tasks?page=0&size=10&status=ASSIGNED` |
+| Change processing state | `POST /api/documents/{id}/incoming/transition` with `action`, `version`, and action-specific fields |
+
+Read the record, attachments and history using the existing document ID and read routes. The shared Incoming list accepts `overdueOnly=true`. An open record becomes overdue strictly after its deadline. Date and time inputs are interpreted in Vietnam time.
+
+The mock registers file and metadata together. The file is optional and uses the existing attachment limits. The original number is the sender's reference. The BE-5 OpenAPI will determine wire names, unique-number rules, upload semantics and real permissions. These mock endpoints are unverified against staging.

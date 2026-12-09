@@ -12,6 +12,12 @@ import {
   resolveAttachmentMime,
 } from '@/features/documents/api/attachmentsApi.ts'
 import { documentStore } from '@/mocks/documents.ts'
+import {
+  incomingDeadlineInput,
+  isIncomingOverdue,
+} from '@/features/documents/incomingDeadline.ts'
+import { canViewDocument } from '@/features/documents/permissions.ts'
+import { isProcessingDeadline } from '@/mocks/incomingDocumentHandlers.ts'
 import { withMockPublicationPermission } from '@/mocks/documentWorkflowHandlers.ts'
 import { dossierStore } from '@/mocks/dossierHandlers.ts'
 
@@ -36,7 +42,12 @@ function bytesToDataUrl(buffer: ArrayBuffer, mimeType: string): string {
   return `data:${mimeType};base64,${btoa(binary)}`
 }
 
-type Actor = { id: number; role: Role; departmentId: number | null }
+type Actor = {
+  id: number
+  role: Role
+  departmentId: number | null
+  username: string
+}
 type Catalogs = {
   categories: (Lookup & { type: string })[]
   departments: Lookup[]
@@ -48,10 +59,10 @@ const failure = (
   fieldErrors?: Record<string, string>,
 ) => HttpResponse.json({ message, fieldErrors }, { status })
 const visible = (u: Actor, d: DocumentDetail) =>
-  u.role === 'ADMIN' ||
-  (u.role === 'MANAGER' && u.departmentId === d.departmentId) ||
-  (u.role === 'EMPLOYEE' &&
-    (u.id === d.createdBy || d.assigneeIds.includes(u.id)))
+  canViewDocument(
+    { id: String(u.id), departmentId: String(u.departmentId), roles: [u.role] },
+    d,
+  )
 const editable = (u: Actor, d: DocumentDetail) =>
   visible(u, d) && (u.role !== 'EMPLOYEE' || u.id === d.createdBy)
 
@@ -239,6 +250,9 @@ export function createDocumentHandlers(
             visible(user, d) &&
             d.direction === direction &&
             (!q.get('status') || d.status === q.get('status')) &&
+            (direction !== 'INCOMING' ||
+              q.get('overdueOnly') !== 'true' ||
+              isIncomingOverdue(d)) &&
             (!q.get('departmentId') ||
               d.departmentId === Number(q.get('departmentId'))) &&
             (!q.get('documentTypeId') ||
@@ -278,6 +292,130 @@ export function createDocumentHandlers(
           checked.user,
         ),
       )
+    }),
+    http.post(`${base}/documents/incoming/register`, async ({ request }) => {
+      const user = getUser(request)
+      if (!user) return failure(401, 'Please log in again.')
+      if (user.role !== 'MANAGER' || !user.departmentId)
+        return failure(
+          403,
+          'Only the responsible department Manager can register incoming documents.',
+        )
+
+      const form = await request
+        .clone()
+        .formData()
+        .catch(() => null)
+      const rawRegistration = form?.get('registration')
+      const fallback = form
+        ? null
+        : await parseMultipartFile(request.clone(), 'registration')
+      let registration: Record<string, unknown>
+      try {
+        const value: unknown = JSON.parse(
+          typeof rawRegistration === 'string'
+            ? rawRegistration
+            : fallback
+              ? new TextDecoder().decode(await fallback.arrayBuffer())
+              : '',
+        )
+        if (!value || typeof value !== 'object' || Array.isArray(value))
+          return failure(400, 'Invalid registration.')
+        registration = value as Record<string, unknown>
+      } catch {
+        return failure(400, 'Invalid registration.')
+      }
+      const originalNumber =
+        typeof registration.originalNumber === 'string'
+          ? registration.originalNumber.trim()
+          : ''
+      const receivedDate = String(registration.receivedDate ?? '')
+      const dueAt = registration.dueAt
+      const errors: Record<string, string> = {}
+      if (!originalNumber || originalNumber.length > 120)
+        errors.originalNumber = 'Enter an original document number.'
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(receivedDate) ||
+        !Number.isFinite(Date.parse(receivedDate)) ||
+        new Date(receivedDate).toISOString().slice(0, 10) !== receivedDate
+      )
+        errors.receivedDate = 'Enter a valid received date.'
+      if (
+        !isProcessingDeadline(dueAt) ||
+        incomingDeadlineInput(dueAt).slice(0, 10) < receivedDate
+      )
+        errors.dueAt = 'Choose a valid deadline on or after receipt.'
+      if (Object.keys(errors).length || typeof dueAt !== 'string')
+        return failure(422, 'Check the fields below.', errors)
+
+      const fields = validate(
+        {
+          direction: 'INCOMING',
+          departmentId: user.departmentId,
+          summary: registration.summary,
+          documentTypeId: registration.documentTypeId,
+          urgencyId: registration.urgencyId,
+          confidentialityId: registration.confidentialityId,
+          issuingOrganizationId: registration.sendingOrganizationId,
+        },
+        user,
+      )
+      if (fields instanceof Response) return fields
+      const file =
+        form?.get('file') ?? (await parseMultipartFile(request.clone()))
+      const uploaded =
+        file && typeof file !== 'string'
+          ? await readUploadedAttachment(request, file)
+          : null
+      if (uploaded instanceof Response) return uploaded
+      const now = new Date().toISOString()
+      const doc: DocumentDetail = {
+        ...fields,
+        id: documentStore.nextId++,
+        createdBy: user.id,
+        assigneeIds: [],
+        status: 'NEW',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        incoming: {
+          originalNumber,
+          receivedDate,
+          dueAt,
+          registeredBy: user.username,
+        },
+      }
+      if (uploaded) {
+        const id = documentStore.nextAttachmentId++
+        documentStore.attachments.set(doc.id, [
+          {
+            id,
+            documentId: doc.id,
+            fileGroupId: `group-${id}`,
+            fileName: uploaded.fileName,
+            mimeType: uploaded.mimeType,
+            fileSize: uploaded.fileSize,
+            versionNo: 1,
+            isCurrent: true,
+            uploadedBy: user.id,
+            uploadedAt: now,
+          },
+        ])
+        documentStore.attachmentDataUrls.set(id, uploaded.dataUrl)
+      }
+      documentStore.documents.push(doc)
+      documentStore.histories.set(doc.id, [
+        {
+          id: 1,
+          fromStatus: null,
+          toStatus: 'NEW',
+          actorName: user.username,
+          occurredAt: now,
+          incomingAction: 'register',
+          dueAt,
+        },
+      ])
+      return HttpResponse.json(doc, { status: 201 })
     }),
     http.post(`${base}/documents`, async ({ request }) => {
       const user = getUser(request)
@@ -552,17 +690,16 @@ async function parseMultipartFile(
   return null
 }
 
-async function readUploadedAttachment(request: Request) {
-  let file: UploadedFileLike | null = null
+async function readUploadedAttachment(
+  request: Request,
+  entry?: UploadedFileLike,
+) {
+  let file = entry ?? null
   try {
-    const formData = await request.clone().formData()
-    const entry = formData.get('file')
-    if (
-      entry &&
-      typeof entry !== 'string' &&
-      typeof (entry as UploadedFileLike).size === 'number'
-    ) {
-      file = entry as UploadedFileLike
+    if (!file) {
+      const formData = await request.clone().formData()
+      const entry = formData.get('file')
+      if (entry && typeof entry !== 'string') file = entry
     }
   } catch {
     file = await parseMultipartFile(request, 'file')

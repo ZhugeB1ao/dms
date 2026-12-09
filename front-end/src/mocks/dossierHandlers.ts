@@ -85,9 +85,15 @@ const toDto = (dossier: DossierRecord): Dossier => ({
 })
 
 const visibleDocument = (user: Actor, doc: DocumentDetail) =>
-  (user.role === 'MANAGER' && user.departmentId === doc.departmentId) ||
-  (user.role === 'EMPLOYEE' &&
-    (user.id === doc.createdBy || doc.assigneeIds.includes(user.id)))
+  user.role !== 'ADMIN' &&
+  canViewDocument(
+    {
+      id: String(user.id),
+      departmentId: String(user.departmentId),
+      roles: [user.role],
+    },
+    doc,
+  )
 
 function validatePayload(body: Record<string, unknown>) {
   const errors: Record<string, string> = {}
@@ -346,3 +352,4 @@ export function createDossierHandlers(
     ),
   ]
 }
+import { canViewDocument } from '@/features/documents/permissions.ts'

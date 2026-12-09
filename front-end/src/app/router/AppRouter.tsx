@@ -11,6 +11,7 @@ import ChatPage from '@/features/chat/pages/ChatPage.tsx'
 import DocumentsPage from '@/features/documents/pages/DocumentsPage.tsx'
 import PendingApprovalsPage from '@/features/documents/pages/PendingApprovalsPage.tsx'
 import DocumentDetailPage from '@/features/documents/pages/DocumentDetailPage.tsx'
+import MyTasksPage from '@/features/documents/pages/MyTasksPage.tsx'
 import DossiersPage from '@/features/dossiers/pages/DossiersPage.tsx'
 import DossierDetailPage from '@/features/dossiers/pages/DossierDetailPage.tsx'
 import type { DocumentDirection } from '@/features/documents/types.ts'
@@ -100,6 +101,8 @@ export default function AppRouter() {
                         .toUpperCase() as DocumentDirection
                     }
                   />
+                ) : route.path === '/tasks' ? (
+                  <MyTasksPage />
                 ) : route.path === '/change-password' ? (
                   <AccountPage key="change" mode="change" />
                 ) : route.path === '/admin/departments' ? (

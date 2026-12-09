@@ -2,12 +2,13 @@ import type { User } from '@/shared/types/domain.ts'
 import type {
   DocumentDetail,
   DocumentSummary,
+  IncomingCommand,
   WorkflowCommand,
 } from '@/features/documents/types.ts'
 
 type DocumentScope = Pick<
   DocumentSummary,
-  'departmentId' | 'createdBy' | 'assigneeIds' | 'status'
+  'departmentId' | 'createdBy' | 'assigneeIds' | 'status' | 'incoming'
 >
 export function canViewDocument(
   user: User | null,
@@ -19,8 +20,10 @@ export function canViewDocument(
     (user.roles.includes('MANAGER') &&
       String(doc.departmentId) === user.departmentId) ||
     (user.roles.includes('EMPLOYEE') &&
-      (String(doc.createdBy) === user.id ||
-        doc.assigneeIds.some((id) => String(id) === user.id)))
+      (doc.incoming
+        ? String(doc.incoming.assignment?.employeeId) === user.id
+        : String(doc.createdBy) === user.id ||
+          doc.assigneeIds.some((id) => String(id) === user.id)))
   )
 }
 export function canEditDraft(user: User | null, doc: DocumentScope): boolean {
@@ -36,6 +39,44 @@ export function canEditDraft(user: User | null, doc: DocumentScope): boolean {
   )
 }
 export const canDeleteDraft = canEditDraft
+
+export function canRegisterIncoming(user: User | null): boolean {
+  return Boolean(user?.roles.includes('MANAGER') && user.departmentId)
+}
+
+export function hasIncomingAuthority(
+  user: User | null,
+  doc: DocumentSummary,
+  action: IncomingCommand['action'],
+): boolean {
+  if (!user || doc.direction !== 'INCOMING' || !doc.incoming) return false
+  if (action === 'assign')
+    return (
+      canRegisterIncoming(user) &&
+      String(doc.departmentId) === user.departmentId
+    )
+  return (
+    user.roles.includes('EMPLOYEE') &&
+    String(doc.incoming.assignment?.employeeId) === user.id
+  )
+}
+
+export const incomingSourceStatus = {
+  assign: 'NEW',
+  accept: 'ASSIGNED',
+  complete: 'PROCESSING',
+} as const
+
+export function canRunIncomingAction(
+  user: User | null,
+  doc: DocumentSummary,
+  action: IncomingCommand['action'],
+) {
+  return (
+    doc.status === incomingSourceStatus[action] &&
+    hasIncomingAuthority(user, doc, action)
+  )
+}
 
 export function canUseApprovalInbox(user: User | null): boolean {
   return user?.roles.includes('MANAGER') ?? false
