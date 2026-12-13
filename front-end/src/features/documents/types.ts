@@ -1,4 +1,5 @@
 export type DocumentDirection = 'INCOMING' | 'OUTGOING' | 'INTERNAL'
+export type OcrStatus = 'PENDING' | 'DONE' | 'FAILED'
 export const documentDirections: Record<DocumentDirection, string> = {
   INCOMING: 'Incoming',
   OUTGOING: 'Outgoing',
@@ -114,6 +115,7 @@ export interface DocumentQuery {
   documentTypeId?: number
   departmentId?: number
   overdueOnly?: true
+  keyword?: string
   page: number
   size: 10 | 20 | 50
 }
@@ -147,6 +149,57 @@ export interface DocumentAttachment {
   isCurrent: boolean
   uploadedBy: number
   uploadedAt: string
+  ocrStatus?: OcrStatus | null
+  ocrError?: string | null
+  ocrUpdatedAt?: string | null
+  hasOcrText?: boolean
+}
+
+export interface AttachmentOcrResult {
+  attachmentId: number
+  documentId: number
+  fileName: string
+  mimeType: string
+  fileSize: number
+  ocrStatus: OcrStatus | null
+  ocrText: string | null
+  ocrError: string | null
+  ocrUpdatedAt: string | null
+  ocrQueuedAt: string | null
+}
+
+export interface OcrAttachmentSummary {
+  attachmentId: number
+  documentId: number
+  documentSummary: string
+  documentDirection: DocumentDirection
+  documentStatus: string
+  fileName: string
+  mimeType: string
+  fileSize: number
+  versionNo: number
+  ocrStatus: OcrStatus | null
+  ocrError: string | null
+  hasOcrText: boolean
+  uploadedAt: string
+  ocrUpdatedAt: string | null
+}
+
+export interface OcrAttachmentPage {
+  content: OcrAttachmentSummary[]
+  totalElements: number
+  totalPages: number
+  page: number
+  size: number
+}
+
+export type OcrAttachmentStatusFilter = '' | 'NOT_RUN' | OcrStatus
+
+export interface OcrAttachmentQuery {
+  status?: Exclude<OcrAttachmentStatusFilter, ''>
+  keyword?: string
+  page: number
+  size: 10 | 20 | 50
 }
 
 export type WorkflowCommand = { version: number } & (

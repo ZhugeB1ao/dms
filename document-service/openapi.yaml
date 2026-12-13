@@ -15,6 +15,8 @@ tags:
     ng thuộc quyền xem của người gọi trả 404."
 - name: Attachments
   description: "Tệp đính kèm văn bản trên MinIO. Upload/thay thế/xóa chỉ áp dụng cho owner khi văn bản còn DRAFT."
+- name: OCR
+  description: "Chạy OCR theo yêu cầu trên tệp đính kèm scan (PDF, PNG, JPEG, WEBP) qua RabbitMQ."
 - name: Dossiers
   description: "Hồ sơ lưu trữ văn bản theo đơn vị và năm. Chỉ MANAGER và EMPLOYEE được phép truy cập (ADMIN trả 403); mọi API cần đăng nhập (401); hồ sơ ngoài đơn vị hoặc không tồn tại trả 404."
 paths:
@@ -121,6 +123,11 @@ paths:
         schema:
           type: integer
           format: int64
+      - name: keyword
+        in: query
+        required: false
+        schema:
+          type: string
       - name: page
         in: query
         required: false
@@ -410,6 +417,117 @@ paths:
           description: Tham số disposition không hợp lệ
         "404":
           description: Không có văn bản, không có tệp, hoặc không được xem
+  /api/documents/{documentId}/attachments/{attachmentId}/ocr:
+    post:
+      tags:
+      - OCR
+      summary: Đưa tệp đính kèm vào hàng đợi chạy OCR nền (không tự chạy khi upload)
+      operationId: triggerOcr
+      parameters:
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: attachmentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "202":
+          description: Accepted
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AttachmentOcrResponse"
+        "404":
+          description: Không có văn bản, không có tệp, hoặc không được xem
+        "409":
+          description: OCR đang chạy hoặc tệp không phải phiên bản hiện hành
+        "413":
+          description: Dung lượng tệp vượt giới hạn OCR
+        "415":
+          description: Định dạng tệp không hỗ trợ OCR
+        "503":
+          description: RabbitMQ không khả dụng
+    get:
+      tags:
+      - OCR
+      summary: Lấy trạng thái và nội dung văn bản OCR của tệp đính kèm
+      operationId: getOcr
+      parameters:
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: attachmentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AttachmentOcrResponse"
+        "404":
+          description: Không có văn bản, không có tệp, hoặc không được xem
+  /api/documents/ocr-attachments:
+    get:
+      tags:
+      - OCR
+      summary: Danh sách tệp scan (phiên bản hiện hành) thuộc các văn bản người gọi được xem để quản lý/chạy OCR
+      operationId: listOcrAttachments
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - NOT_RUN
+          - PENDING
+          - DONE
+          - FAILED
+      - name: keyword
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseOcrAttachmentSummaryResponse"
+        "400":
+          description: Tham số status không hợp lệ
   /api/dossiers:
     get:
       tags:
@@ -705,6 +823,119 @@ components:
         uploadedAt:
           type: string
           format: date-time
+        ocrStatus:
+          type: string
+          enum:
+          - PENDING
+          - DONE
+          - FAILED
+        ocrError:
+          type: string
+        ocrUpdatedAt:
+          type: string
+          format: date-time
+        hasOcrText:
+          type: boolean
+    AttachmentOcrResponse:
+      type: object
+      properties:
+        attachmentId:
+          type: integer
+          format: int64
+        documentId:
+          type: integer
+          format: int64
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        ocrStatus:
+          type: string
+          enum:
+          - PENDING
+          - DONE
+          - FAILED
+        ocrText:
+          type: string
+        ocrError:
+          type: string
+        ocrUpdatedAt:
+          type: string
+          format: date-time
+        ocrQueuedAt:
+          type: string
+          format: date-time
+    OcrAttachmentSummaryResponse:
+      type: object
+      properties:
+        attachmentId:
+          type: integer
+          format: int64
+        documentId:
+          type: integer
+          format: int64
+        documentSummary:
+          type: string
+        documentDirection:
+          type: string
+          enum:
+          - INCOMING
+          - OUTGOING
+          - INTERNAL
+        documentStatus:
+          type: string
+          enum:
+          - DRAFT
+          - PENDING_PUBLICATION
+          - PUBLISHED
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        versionNo:
+          type: integer
+          format: int32
+        ocrStatus:
+          type: string
+          enum:
+          - PENDING
+          - DONE
+          - FAILED
+        ocrError:
+          type: string
+        hasOcrText:
+          type: boolean
+        uploadedAt:
+          type: string
+          format: date-time
+        ocrUpdatedAt:
+          type: string
+          format: date-time
+    PageResponseOcrAttachmentSummaryResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/OcrAttachmentSummaryResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
     PresignedUrlResponse:
       type: object
       properties:

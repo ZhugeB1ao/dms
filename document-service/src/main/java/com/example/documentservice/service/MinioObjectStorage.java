@@ -1,6 +1,7 @@
 package com.example.documentservice.service;
 
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.Http;
 import io.minio.MakeBucketArgs;
@@ -43,6 +44,18 @@ public class MinioObjectStorage implements ObjectStorage {
                     .object(key)
                     .stream(in, size, -1L)
                     .contentType(contentType)
+                    .build());
+        } catch (MinioException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Object storage unavailable", e);
+        }
+    }
+
+    @Override
+    public InputStream get(String bucket, String key) {
+        try {
+            return minioClient.getObject(GetObjectArgs.builder()
+                    .bucket(bucket)
+                    .object(key)
                     .build());
         } catch (MinioException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Object storage unavailable", e);

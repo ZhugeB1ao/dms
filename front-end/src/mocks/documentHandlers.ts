@@ -1,12 +1,15 @@
 import { http, HttpResponse, passthrough } from 'msw'
 import type { Role } from '@/shared/types/domain.ts'
 import type {
+  AttachmentOcrResult,
   DocumentAttachment,
   DocumentDetail,
   DraftInput,
   Lookup,
+  OcrAttachmentSummary,
 } from '@/features/documents/types.ts'
 import {
+  isOcrSupportedMime,
   isPreviewableMime,
   MAX_ATTACHMENT_BYTES,
   resolveAttachmentMime,
@@ -231,7 +234,8 @@ export function createDocumentHandlers(
       if (!q.has('direction')) return passthrough()
       const direction = q.get('direction'),
         page = Number(q.get('page') ?? 0),
-        size = Number(q.get('size') ?? 10)
+        size = Number(q.get('size') ?? 10),
+        keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
       if (
         !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(direction ?? '') ||
         !Number.isSafeInteger(page) ||
@@ -256,9 +260,94 @@ export function createDocumentHandlers(
             (!q.get('departmentId') ||
               d.departmentId === Number(q.get('departmentId'))) &&
             (!q.get('documentTypeId') ||
-              d.documentTypeId === Number(q.get('documentTypeId'))),
+              d.documentTypeId === Number(q.get('documentTypeId'))) &&
+            (!keyword ||
+              d.summary.toLowerCase().includes(keyword) ||
+              (d.documentNumber ?? '').toLowerCase().includes(keyword) ||
+              (d.incoming?.originalNumber ?? '')
+                .toLowerCase()
+                .includes(keyword) ||
+              (documentStore.attachments.get(d.id) ?? []).some(
+                (att) =>
+                  att.isCurrent &&
+                  att.ocrStatus === 'DONE' &&
+                  (documentStore.ocrTexts.get(att.id) ?? '')
+                    .toLowerCase()
+                    .includes(keyword),
+              )),
         )
         .sort((a, b) => b.id - a.id)
+      return HttpResponse.json({
+        content: rows.slice(page * size, (page + 1) * size),
+        totalElements: rows.length,
+        totalPages: Math.ceil(rows.length / size),
+        page,
+        size,
+      })
+    }),
+    http.get(`${base}/documents/ocr-attachments`, ({ request }) => {
+      const user = getUser(request)
+      if (!user) return failure(401, 'Please log in again.')
+      const q = new URL(request.url).searchParams
+      const rawStatus = q.get('status')?.trim() || ''
+      if (
+        rawStatus &&
+        !['NOT_RUN', 'PENDING', 'DONE', 'FAILED'].includes(rawStatus)
+      ) {
+        return failure(400, 'Invalid OCR status filter.')
+      }
+      const page = Number(q.get('page') ?? 0)
+      const size = Number(q.get('size') ?? 20)
+      if (
+        !Number.isSafeInteger(page) ||
+        page < 0 ||
+        !Number.isSafeInteger(size) ||
+        size < 1 ||
+        size > 100
+      ) {
+        return failure(400, 'Invalid pagination.')
+      }
+      const keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
+      const rows: OcrAttachmentSummary[] = []
+      for (const doc of documentStore.documents) {
+        if (!visible(user, doc)) continue
+        for (const att of documentStore.attachments.get(doc.id) ?? []) {
+          if (!att.isCurrent || !isOcrSupportedMime(att.mimeType)) continue
+          const ocrStatus = att.ocrStatus ?? null
+          if (rawStatus === 'NOT_RUN' && ocrStatus !== null) continue
+          if (rawStatus && rawStatus !== 'NOT_RUN' && ocrStatus !== rawStatus)
+            continue
+          const ocrText = documentStore.ocrTexts.get(att.id) ?? ''
+          if (keyword) {
+            const match =
+              att.fileName.toLowerCase().includes(keyword) ||
+              ocrText.toLowerCase().includes(keyword) ||
+              doc.summary.toLowerCase().includes(keyword) ||
+              (doc.documentNumber ?? '').toLowerCase().includes(keyword) ||
+              (doc.incoming?.originalNumber ?? '')
+                .toLowerCase()
+                .includes(keyword)
+            if (!match) continue
+          }
+          rows.push({
+            attachmentId: att.id,
+            documentId: doc.id,
+            documentSummary: doc.summary,
+            documentDirection: doc.direction,
+            documentStatus: doc.status,
+            fileName: att.fileName,
+            mimeType: att.mimeType,
+            fileSize: att.fileSize,
+            versionNo: att.versionNo,
+            ocrStatus,
+            ocrError: att.ocrError ?? null,
+            hasOcrText: Boolean(ocrText.trim()),
+            uploadedAt: att.uploadedAt,
+            ocrUpdatedAt: att.ocrUpdatedAt ?? null,
+          })
+        }
+      }
+      rows.sort((a, b) => b.attachmentId - a.attachmentId)
       return HttpResponse.json({
         content: rows.slice(page * size, (page + 1) * size),
         totalElements: rows.length,
@@ -399,6 +488,10 @@ export function createDocumentHandlers(
             isCurrent: true,
             uploadedBy: user.id,
             uploadedAt: now,
+            ocrStatus: null,
+            ocrError: null,
+            ocrUpdatedAt: null,
+            hasOcrText: false,
           },
         ])
         documentStore.attachmentDataUrls.set(id, uploaded.dataUrl)
@@ -540,6 +633,10 @@ export function createDocumentHandlers(
           isCurrent: true,
           uploadedBy: checked.user.id,
           uploadedAt: new Date().toISOString(),
+          ocrStatus: null,
+          ocrError: null,
+          ocrUpdatedAt: null,
+          hasOcrText: false,
         }
         const list = documentStore.attachments.get(checked.doc.id) ?? []
         list.push(created)
@@ -579,6 +676,10 @@ export function createDocumentHandlers(
           isCurrent: true,
           uploadedBy: checked.user.id,
           uploadedAt: new Date().toISOString(),
+          ocrStatus: null,
+          ocrError: null,
+          ocrUpdatedAt: null,
+          hasOcrText: false,
         }
         list.push(created)
         documentStore.attachments.set(checked.doc.id, list)
@@ -644,6 +745,96 @@ export function createDocumentHandlers(
           expiresInSeconds,
           disposition,
         })
+      },
+    ),
+    http.post(
+      `${base}/documents/:id/attachments/:attachmentId/ocr`,
+      ({ request, params }) => {
+        const checked = authorize(request, String(params.id))
+        if (checked instanceof Response) return checked
+        const { target } = findAttachment(
+          checked.doc.id,
+          String(params.attachmentId),
+        )
+        if (!target) return failure(404, 'Attachment not found.')
+        if (!target.isCurrent)
+          return failure(
+            409,
+            'OCR can only be run on the current attachment version.',
+          )
+        if (!isOcrSupportedMime(target.mimeType))
+          return failure(
+            415,
+            'OCR is only supported for PDF, PNG, JPEG, and WEBP attachments.',
+          )
+        if (target.fileSize > MAX_ATTACHMENT_BYTES)
+          return failure(413, 'File exceeds maximum OCR size limit.')
+        if (target.ocrStatus === 'PENDING')
+          return failure(409, 'OCR is already running for this attachment.')
+
+        const now = new Date().toISOString()
+        target.ocrStatus = 'PENDING'
+        target.ocrError = null
+        target.ocrUpdatedAt = now
+
+        const timer = setTimeout(() => {
+          documentStore.ocrTimers.delete(timer)
+          if (target.ocrStatus !== 'PENDING' || target.ocrUpdatedAt !== now)
+            return
+          const doneAt = new Date().toISOString()
+          if (/corrupt|fail/i.test(target.fileName)) {
+            target.ocrStatus = 'FAILED'
+            target.ocrError = 'Failed to extract text from corrupted scan.'
+            target.ocrUpdatedAt = doneAt
+          } else {
+            const text = `Extracted OCR text from ${target.fileName} (${checked.doc.summary}).`
+            documentStore.ocrTexts.set(target.id, text)
+            target.ocrStatus = 'DONE'
+            target.ocrError = null
+            target.ocrUpdatedAt = doneAt
+            target.hasOcrText = true
+          }
+        }, 120)
+        documentStore.ocrTimers.add(timer)
+
+        const payload: AttachmentOcrResult = {
+          attachmentId: target.id,
+          documentId: checked.doc.id,
+          fileName: target.fileName,
+          mimeType: target.mimeType,
+          fileSize: target.fileSize,
+          ocrStatus: target.ocrStatus,
+          ocrText: documentStore.ocrTexts.get(target.id) ?? null,
+          ocrError: target.ocrError ?? null,
+          ocrUpdatedAt: target.ocrUpdatedAt ?? null,
+          ocrQueuedAt: now,
+        }
+        return HttpResponse.json(payload, { status: 202 })
+      },
+    ),
+    http.get(
+      `${base}/documents/:id/attachments/:attachmentId/ocr`,
+      ({ request, params }) => {
+        const checked = authorize(request, String(params.id))
+        if (checked instanceof Response) return checked
+        const { target } = findAttachment(
+          checked.doc.id,
+          String(params.attachmentId),
+        )
+        if (!target) return failure(404, 'Attachment not found.')
+        const payload: AttachmentOcrResult = {
+          attachmentId: target.id,
+          documentId: checked.doc.id,
+          fileName: target.fileName,
+          mimeType: target.mimeType,
+          fileSize: target.fileSize,
+          ocrStatus: target.ocrStatus ?? null,
+          ocrText: documentStore.ocrTexts.get(target.id) ?? null,
+          ocrError: target.ocrError ?? null,
+          ocrUpdatedAt: target.ocrUpdatedAt ?? null,
+          ocrQueuedAt: target.ocrUpdatedAt ?? null,
+        }
+        return HttpResponse.json(payload)
       },
     ),
   ]

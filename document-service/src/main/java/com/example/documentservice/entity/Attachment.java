@@ -2,6 +2,8 @@ package com.example.documentservice.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -62,4 +64,20 @@ public class Attachment {
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ocr_status", length = 20)
+    private OcrStatus ocrStatus;
+
+    @Column(name = "ocr_text", columnDefinition = "TEXT")
+    private String ocrText;
+
+    @Column(name = "ocr_error", length = 1000)
+    private String ocrError;
+
+    @Column(name = "ocr_updated_at")
+    private Instant ocrUpdatedAt;
+
+    @Column(name = "ocr_queued_at")
+    private Instant ocrQueuedAt;
 }

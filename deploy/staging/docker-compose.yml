@@ -105,6 +105,7 @@ services:
   document-service:
     <<: *java-service
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-document-service:${IMAGE_TAG:-latest}
+    mem_limit: 1024m
     depends_on:
       postgres:
         condition: service_healthy
@@ -112,6 +113,8 @@ services:
         condition: service_started
       minio:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
     environment:
       <<: *java-env
       SERVER_PORT: 8085
@@ -126,6 +129,12 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?Thieu MINIO_ROOT_USER trong .env.staging}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Thieu MINIO_ROOT_PASSWORD trong .env.staging}
       MINIO_BUCKET: ${MINIO_BUCKET:-attachments}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-dms}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}
+      APP_OCR_ENGINE: ${APP_OCR_ENGINE:-tesseract}
+      APP_OCR_PADDLE_VL_BASE_URL: ${APP_OCR_PADDLE_VL_BASE_URL:-http://localhost:8118/v1}
 
   api-gateway:
     <<: *app
@@ -171,6 +180,20 @@ services:
       MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
     command: ["mb", "--ignore-existing", "local/${MINIO_BUCKET:-attachments}"]
 
+  rabbitmq:
+    <<: *app
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-dms}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   front-end:
     <<: *app
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-front-end:${IMAGE_TAG:-latest}
@@ -186,3 +209,4 @@ services:
 volumes:
   postgres_data:
   minio_data:
+  rabbitmq_data:

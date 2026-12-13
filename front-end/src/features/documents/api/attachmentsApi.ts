@@ -1,5 +1,6 @@
 import { api } from '@/shared/api/http.ts'
 import type {
+  AttachmentOcrResult,
   AttachmentSignedUrl,
   DocumentAttachment,
 } from '@/features/documents/types.ts'
@@ -33,6 +34,10 @@ function fileExtension(name: string): string {
 
 export function isPreviewableMime(mimeType: string): boolean {
   return PREVIEWABLE_MIMES.has(mimeType.toLowerCase())
+}
+
+export function isOcrSupportedMime(mimeType: string): boolean {
+  return isPreviewableMime(mimeType)
 }
 
 export function resolveAttachmentMime(
@@ -139,6 +144,21 @@ export const attachmentsApi = {
       .get<AttachmentSignedUrl>(
         `/documents/${documentId}/attachments/${attachmentId}/url`,
         { params: { disposition }, signal },
+      )
+      .then((r) => r.data),
+  runOcr: (documentId: number, attachmentId: number, signal?: AbortSignal) =>
+    api
+      .post<AttachmentOcrResult>(
+        `/documents/${documentId}/attachments/${attachmentId}/ocr`,
+        null,
+        { signal },
+      )
+      .then((r) => r.data),
+  getOcr: (documentId: number, attachmentId: number, signal?: AbortSignal) =>
+    api
+      .get<AttachmentOcrResult>(
+        `/documents/${documentId}/attachments/${attachmentId}/ocr`,
+        { signal },
       )
       .then((r) => r.data),
 }

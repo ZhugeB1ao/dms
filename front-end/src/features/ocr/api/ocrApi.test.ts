@@ -16,88 +16,114 @@ afterEach(() => {
 afterAll(() => server.close())
 
 describe('ocrApi & chatApi real API integration via env.apiBaseUrl (/api)', () => {
-  it('calls /api/documents endpoints directly without double /api prefix', async () => {
+  it('calls document-service OCR endpoints with Authorization header', async () => {
     session.set('valid-jwt', 'valid-refresh')
     const hitPaths: string[] = []
+    let capturedQuery = ''
 
     server.use(
-      http.get('/api/documents', ({ request }) => {
-        hitPaths.push(new URL(request.url).pathname)
+      http.get('/api/documents/ocr-attachments', ({ request }) => {
+        const url = new URL(request.url)
+        hitPaths.push(url.pathname)
+        capturedQuery = url.search
         expect(request.headers.get('authorization')).toBe('Bearer valid-jwt')
-        return HttpResponse.json([
+        return HttpResponse.json({
+          content: [
+            {
+              attachmentId: 42,
+              documentId: 7,
+              documentSummary: 'Decision 42',
+              documentDirection: 'INCOMING',
+              documentStatus: 'PUBLISHED',
+              fileName: 'scan-42.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 2048,
+              versionNo: 1,
+              ocrStatus: 'DONE',
+              ocrError: null,
+              hasOcrText: true,
+              uploadedAt: '2026-10-15T08:00:00Z',
+              ocrUpdatedAt: '2026-10-15T08:05:00Z',
+            },
+          ],
+          totalElements: 1,
+          totalPages: 1,
+          page: 0,
+          size: 10,
+        })
+      }),
+      http.post('/api/documents/7/attachments/42/ocr', ({ request }) => {
+        hitPaths.push(new URL(request.url).pathname)
+        return HttpResponse.json(
           {
-            id: 42,
-            title: 'Quy chế đào tạo',
-            originalFileName: 'quy-che.pdf',
+            attachmentId: 42,
+            documentId: 7,
+            fileName: 'scan-42.pdf',
+            mimeType: 'application/pdf',
             fileSize: 2048,
-            ocrStatus: 'COMPLETED',
-            uploadDate: '2026-10-15T08:00:00Z',
+            ocrStatus: 'PENDING',
+            ocrText: null,
+            ocrError: null,
+            ocrUpdatedAt: '2026-10-15T08:06:00Z',
+            ocrQueuedAt: '2026-10-15T08:06:00Z',
           },
-        ])
+          { status: 202 },
+        )
       }),
-      http.post('/api/documents/upload', ({ request }) => {
+      http.get('/api/documents/7/attachments/42/ocr', ({ request }) => {
         hitPaths.push(new URL(request.url).pathname)
         return HttpResponse.json({
-          status: 'success',
-          id: '43',
-          ocrStatus: 'PENDING',
+          attachmentId: 42,
+          documentId: 7,
+          fileName: 'scan-42.pdf',
+          mimeType: 'application/pdf',
+          fileSize: 2048,
+          ocrStatus: 'DONE',
+          ocrText: 'Extracted Vietnamese text from Tesseract',
+          ocrError: null,
+          ocrUpdatedAt: '2026-10-15T08:06:05Z',
+          ocrQueuedAt: '2026-10-15T08:06:00Z',
         })
-      }),
-      http.get('/api/documents/42/text', ({ request }) => {
-        hitPaths.push(new URL(request.url).pathname)
-        return HttpResponse.json({
-          id: 42,
-          ocrStatus: 'COMPLETED',
-          text: 'Nội dung trích xuất thật từ Tesseract',
-        })
-      }),
-      http.post('/api/documents/42/ocr', ({ request }) => {
-        hitPaths.push(new URL(request.url).pathname)
-        return HttpResponse.json({ status: 'success' }, { status: 202 })
-      }),
-      http.post('/api/documents/42/embed', ({ request }) => {
-        hitPaths.push(new URL(request.url).pathname)
-        return HttpResponse.json({ status: 'success' }, { status: 202 })
       }),
     )
 
-    const docs = await ocrApi.fetchDocuments()
-    expect(docs).toHaveLength(1)
-    expect(docs[0]).toMatchObject({
-      id: 42,
-      title: 'Quy chế đào tạo',
-      fileName: 'quy-che.pdf',
-      fileSize: '2.0 KB',
-      ocrStatus: 'COMPLETED',
+    const page = await ocrApi.list({
+      status: 'DONE',
+      keyword: 'Decision',
+      page: 0,
+      size: 10,
     })
+    expect(page.totalElements).toBe(1)
+    expect(page.content[0].fileName).toBe('scan-42.pdf')
+    expect(new URLSearchParams(capturedQuery).get('status')).toBe('DONE')
+    expect(new URLSearchParams(capturedQuery).get('keyword')).toBe('Decision')
 
-    const file = new File(['hello'], 'test.pdf', { type: 'application/pdf' })
-    const uploaded = await ocrApi.uploadDocument(file, 'Tài liệu test')
-    expect(uploaded.id).toBe(43)
-    expect(uploaded.ocrStatus).toBe('PENDING')
+    const queued = await ocrApi.run(7, 42)
+    expect(queued.ocrStatus).toBe('PENDING')
 
-    const text = await ocrApi.fetchDocumentText(42)
-    expect(text).toBe('Nội dung trích xuất thật từ Tesseract')
-
-    await ocrApi.retryOcr(42)
-    expect(await ocrApi.embedDocument(42)).toBe(true)
+    const result = await ocrApi.getResult(7, 42)
+    expect(result.ocrText).toBe('Extracted Vietnamese text from Tesseract')
 
     expect(hitPaths).toEqual([
-      '/api/documents',
-      '/api/documents/upload',
-      '/api/documents/42/text',
-      '/api/documents/42/ocr',
-      '/api/documents/42/embed',
+      '/api/documents/ocr-attachments',
+      '/api/documents/7/attachments/42/ocr',
+      '/api/documents/7/attachments/42/ocr',
     ])
   })
 
-  it('refreshes token on 401 and throws real errors instead of returning mock INITIAL_MOCK_DOCS', async () => {
+  it('refreshes token on 401 via Axios interceptor and surfaces server errors', async () => {
     session.set('expired-jwt', 'refresh-1')
 
     server.use(
-      http.get('/api/documents', ({ request }) => {
+      http.get('/api/documents/ocr-attachments', ({ request }) => {
         if (request.headers.get('authorization') === 'Bearer fresh-jwt') {
-          return HttpResponse.json([])
+          return HttpResponse.json({
+            content: [],
+            totalElements: 0,
+            totalPages: 0,
+            page: 0,
+            size: 10,
+          })
         }
         return HttpResponse.json({ message: 'Expired' }, { status: 401 })
       }),
@@ -110,18 +136,22 @@ describe('ocrApi & chatApi real API integration via env.apiBaseUrl (/api)', () =
       ),
     )
 
-    expect(await ocrApi.fetchDocuments()).toEqual([])
+    const empty = await ocrApi.list({ page: 0, size: 10 })
+    expect(empty.content).toEqual([])
     expect(session.token).toBe('fresh-jwt')
 
     server.use(
-      http.get('/api/documents', () =>
-        HttpResponse.json({ error: 'Database unavailable' }, { status: 500 }),
+      http.get('/api/documents/ocr-attachments', () =>
+        HttpResponse.json({ message: 'Database unavailable' }, { status: 500 }),
       ),
     )
 
-    await expect(ocrApi.fetchDocuments()).rejects.toThrow(
-      'Database unavailable',
-    )
+    await expect(ocrApi.list({ page: 0, size: 10 })).rejects.toMatchObject({
+      response: {
+        status: 500,
+        data: { message: 'Database unavailable' },
+      },
+    })
     expect(sessionStorage.getItem('mock_documents')).toBeNull()
   })
 

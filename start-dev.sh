@@ -75,19 +75,22 @@ check_docker() {
 # ------------------------------------------------------------------------------
 start_databases() {
   echo -e "\n${BOLD}${CYAN}=== [1/3] KHỞI ĐỘNG CÁC DATABASE TRÊN DOCKER ===${NC}"
-  docker compose -f "$COMPOSE_FILE" up -d
+  docker compose -f "$COMPOSE_FILE" up -d --wait
   docker compose -f "$DOCS_DIR/docker-compose.yml" up -d minio minio-init
 
-  echo -n "Đang kiểm tra kết nối PostgreSQL & MinIO"
-  local ports=(5433 5434 5435 5436 5437 5438 9000)
+  echo -n "Đang kiểm tra kết nối PostgreSQL, RabbitMQ & MinIO"
+  local ports=(5433 5434 5435 5436 5437 5438 5672 9000)
   for port in "${ports[@]}"; do
+    local ok=0
     for i in {1..20}; do
       if nc -z localhost "$port" 2>/dev/null; then
+        ok=1
         break
       fi
       echo -n "."
       sleep 1
     done
+    [ "$ok" -eq 1 ] || { echo -e "\n${RED}[LỖI] Cổng DB/RabbitMQ/MinIO $port không sẵn sàng.${NC}"; exit 1; }
   done
   echo -e " ${GREEN}SẴN SÀNG!${NC}"
   echo -e "  • category_db:     ${GREEN}localhost:5433${NC}"
@@ -96,6 +99,7 @@ start_databases() {
   echo -e "  • auth_db:         ${GREEN}localhost:5436${NC}"
   echo -e "  • account_db:      ${GREEN}localhost:5437${NC}"
   echo -e "  • document_db:     ${GREEN}localhost:5438${NC}"
+  echo -e "  • rabbitmq:        ${GREEN}localhost:5672${NC} (UI :15672)"
   echo -e "  • minio:           ${GREEN}localhost:9000${NC} (console :9001)"
 }
 
@@ -113,6 +117,13 @@ run_java_service() {
 
   local jar_file
   jar_file="$(find "$dir/target" -maxdepth 1 -name "*.jar" ! -name "*.original" 2>/dev/null | head -n 1 || true)"
+  if [ -n "$jar_file" ]; then
+    local ref="$jar_file"
+    [ -f "${jar_file}.original" ] && [ "$jar_file" -ot "${jar_file}.original" ] && ref="${jar_file}.original"
+    if [ -n "$(find "$dir/src/main" "$dir/pom.xml" -newer "$ref" -print -quit 2>/dev/null || true)" ]; then
+      echo -e "    ${YELLOW}[!] JAR của $name cũ hơn mã nguồn — chạy ./start-dev.sh build để cập nhật.${NC}"
+    fi
+  fi
 
   (
     cd "$dir"
@@ -134,6 +145,9 @@ run_java_service() {
 # 5. Khởi động 7 dịch vụ Backend Java (chạy trực tiếp trong docs/)
 # ------------------------------------------------------------------------------
 start_backend() {
+  trap 'cleanup; exit 130' INT
+  trap 'cleanup; exit 143' TERM
+  trap cleanup EXIT
   echo -e "\n${BOLD}${CYAN}=== [2/3] KHỞI ĐỘNG CÁC SERVICE BACKEND (JAVA) ===${NC}"
   : > "$PID_FILE"
   local gw_secret="${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}"
@@ -203,7 +217,12 @@ start_backend() {
     "MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}" \
     "MINIO_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}" \
     "MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}" \
-    "MINIO_BUCKET=${MINIO_BUCKET:-attachments}"
+    "MINIO_BUCKET=${MINIO_BUCKET:-attachments}" \
+    "RABBITMQ_HOST=${RABBITMQ_HOST:-localhost}" \
+    "RABBITMQ_PORT=${RABBITMQ_PORT:-5672}" \
+    "RABBITMQ_USER=${RABBITMQ_USER:-guest}" \
+    "RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}" \
+    "APP_OCR_ENGINE=${APP_OCR_ENGINE:-tesseract}"
 
   echo -e "  • Đang chạy ${BOLD}api-gateway${NC} (Port 9090)..."
   run_java_service "gateway" "$DOCS_DIR/api-gateway" \
@@ -219,15 +238,18 @@ start_backend() {
     "GATEWAY_SHARED_SECRET=$gw_secret"
 
   echo -n "Đang đợi các service backend lắng nghe cổng"
-  local sv_ports=(8080 8081 8082 8083 8084 8085 9090)
+  local sv_ports=(8080 8081 8082 8083 8084 8085 9090 9091 9092)
   for port in "${sv_ports[@]}"; do
-    for i in {1..35}; do
+    local ok=0
+    for i in {1..75}; do
       if nc -z localhost "$port" 2>/dev/null; then
+        ok=1
         break
       fi
       echo -n "."
       sleep 1
     done
+    [ "$ok" -eq 1 ] || { echo -e "\n${RED}[LỖI] Service trên cổng $port chưa lên. Kiểm tra $LOG_DIR/*.log${NC}"; exit 1; }
   done
   echo -e " ${GREEN}HOÀN TẤT!${NC}"
 }
@@ -236,6 +258,7 @@ start_backend() {
 # 6. Dọn dẹp tiến trình khi dừng
 # ------------------------------------------------------------------------------
 cleanup() {
+  trap - INT TERM EXIT
   echo -e "\n${YELLOW}→ Đang dừng các service Java & Frontend...${NC}"
   if [ -f "$PID_FILE" ]; then
     while IFS= read -r pid; do
@@ -249,7 +272,7 @@ cleanup() {
   # Dọn dẹp triệt để các process con trên cổng dev
   for port in 8080 8081 8082 8083 8084 8085 9090 5173; do
     local p
-    p="$(lsof -t -i :"$port" 2>/dev/null || true)"
+    p="$(lsof -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
     if [ -n "$p" ]; then
       kill "$p" 2>/dev/null || true
     fi
@@ -264,7 +287,6 @@ cleanup() {
 # 7. Khởi động Frontend và gắn cờ Trap
 # ------------------------------------------------------------------------------
 start_frontend() {
-  trap cleanup SIGINT SIGTERM EXIT
 
   echo -e "\n${BOLD}${CYAN}=== [3/3] KHỞI ĐỘNG FRONTEND (REACT 19 / VITE) ===${NC}"
   echo -e "${GREEN}┌──────────────────────────────────────────────────────────────┐${NC}"
@@ -335,6 +357,7 @@ cmd_status() {
     "5436:Auth DB"
     "5437:Account DB"
     "5438:Document DB"
+    "5672:RabbitMQ Broker"
     "9000:MinIO Object Storage"
   )
   for item in "${ports[@]}"; do
@@ -371,7 +394,7 @@ cmd_build() {
     local name
     name="$(basename "$s")"
     echo -e "→ Building ${BOLD}$name${NC}..."
-    (cd "$s" && chmod +x ./mvnw 2>/dev/null || true && ./mvnw -Dmaven.test.skip=true package)
+    (cd "$s" && chmod +x ./mvnw 2>/dev/null || true && rm -rf target/classes && ./mvnw -B -Dmaven.test.skip=true package)
     echo -e "${GREEN}✓ Hoàn tất $name${NC}\n"
   done
   echo -e "${GREEN}${BOLD}Tất cả service Java đã được đóng gói JAR thành công!${NC}"

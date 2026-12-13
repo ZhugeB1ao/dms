@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { documentStore } from '@/mocks/documents.ts'
@@ -67,4 +67,25 @@ it('displays Record as link for staff, plain text for admin, None when null, and
   expect(
     await screen.findByRole('link', { name: /HS-2026-01 — Recruitment 2026/ }),
   ).toHaveAttribute('href', '/records/1')
+})
+
+it('opens Edit draft prefilled when Use as summary is clicked in OCR result dialog', async () => {
+  await renderDocumentRoute('/documents/1', 'employee')
+  const user = userEvent.setup()
+  const attachmentsTab = await screen.findByRole('tab', { name: 'Attachments' })
+  await user.click(attachmentsTab)
+
+  await user.click(await screen.findByRole('button', { name: 'View OCR' }))
+  const ocrDialog = await screen.findByRole('dialog', {
+    name: /Sample document\.pdf/,
+  })
+  await user.click(
+    await within(ocrDialog).findByRole('button', { name: 'Use as summary' }),
+  )
+
+  const editDialog = await screen.findByRole('dialog', { name: 'Edit draft' })
+  const summaryInput = within(editDialog).getByLabelText(/Summary/i)
+  expect(summaryInput).toHaveValue(
+    'Decision No. 101/QD-HSU regarding academic regulation update and scholarship review.',
+  )
 })

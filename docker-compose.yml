@@ -108,6 +108,8 @@ services:
         condition: service_started
       minio:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
     environment:
       <<: *java-env
       SERVER_PORT: 8085
@@ -118,6 +120,12 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-attachments}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      APP_OCR_ENGINE: ${APP_OCR_ENGINE:-tesseract}
+      APP_OCR_PADDLE_VL_BASE_URL: ${APP_OCR_PADDLE_VL_BASE_URL:-http://host.docker.internal:8118/v1}
     ports:
       - "127.0.0.1:8085:8085"
 

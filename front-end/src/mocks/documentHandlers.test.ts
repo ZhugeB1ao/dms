@@ -269,3 +269,61 @@ it('uploads, replaces, lists versions, enforces limits/types/scopes, and deletes
   await attachmentsApi.remove(doc.id, v2.id)
   expect(await attachmentsApi.list(doc.id)).toEqual([docx])
 })
+
+it('runs OCR on demand, rejects duplicates/DOCX, and indexes OCR text for search without altering file data', async () => {
+  await login()
+  const doc = await documentsApi.create({
+    ...input,
+    summary: 'Unique memo title',
+  })
+  const scan = await attachmentsApi.upload(
+    doc.id,
+    new File(['%PDF-1.4'], 'notice-scan.pdf', { type: 'application/pdf' }),
+  )
+  const docx = await attachmentsApi.upload(
+    doc.id,
+    new File(['docx'], 'sheet.docx', { type: 'application/octet-stream' }),
+  )
+  // On-demand only: newly uploaded attachments have null ocrStatus.
+  expect(scan.ocrStatus).toBeNull()
+
+  const beforeUrl = await attachmentsApi.getUrl(doc.id, scan.id, 'attachment')
+
+  await expect(attachmentsApi.runOcr(doc.id, docx.id)).rejects.toMatchObject({
+    response: { status: 415 },
+  })
+
+  const queued = await attachmentsApi.runOcr(doc.id, scan.id)
+  expect(queued.ocrStatus).toBe('PENDING')
+
+  await expect(attachmentsApi.runOcr(doc.id, scan.id)).rejects.toMatchObject({
+    response: { status: 409 },
+  })
+
+  // Wait for simulated worker completion in MSW store.
+  await new Promise((r) => setTimeout(r, 180))
+  const done = await attachmentsApi.getOcr(doc.id, scan.id)
+  expect(done.ocrStatus).toBe('DONE')
+  expect(done.ocrText).toContain('notice-scan.pdf')
+
+  const afterUrl = await attachmentsApi.getUrl(doc.id, scan.id, 'attachment')
+  expect(afterUrl.url).toBe(beforeUrl.url)
+
+  const byKeyword = await documentsApi.list({
+    direction: 'INCOMING',
+    keyword: 'notice-scan.pdf',
+    page: 0,
+    size: 10,
+  })
+  expect(byKeyword.content.some((d) => d.id === doc.id)).toBe(true)
+
+  const corrupt = await attachmentsApi.upload(
+    doc.id,
+    new File(['%PDF-1.4'], 'corrupt-scan.pdf', { type: 'application/pdf' }),
+  )
+  await attachmentsApi.runOcr(doc.id, corrupt.id)
+  await new Promise((r) => setTimeout(r, 180))
+  const failed = await attachmentsApi.getOcr(doc.id, corrupt.id)
+  expect(failed.ocrStatus).toBe('FAILED')
+  expect(failed.ocrError).toBeTruthy()
+})

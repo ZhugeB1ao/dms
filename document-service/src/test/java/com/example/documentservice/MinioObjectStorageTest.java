@@ -2,6 +2,8 @@ package com.example.documentservice;
 
 import com.example.documentservice.service.MinioObjectStorage;
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
+import io.minio.GetObjectResponse;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,6 +21,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class MinioObjectStorageTest {
@@ -53,5 +57,12 @@ class MinioObjectStorageTest {
 
         storage.delete("attachments", "documents/1/g/v1/f.pdf");
         verify(internal).removeObject(any(RemoveObjectArgs.class));
+
+        GetObjectResponse getResponse = mock(GetObjectResponse.class);
+        when(internal.getObject(any(GetObjectArgs.class))).thenReturn(getResponse);
+        InputStream stream = storage.get("attachments", "documents/1/g/v2/f.pdf");
+        assertThat(stream).isSameAs(getResponse);
+        verify(internal).getObject(any(GetObjectArgs.class));
+        verifyNoMoreInteractions(presign);
     }
 }

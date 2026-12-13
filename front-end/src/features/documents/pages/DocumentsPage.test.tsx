@@ -83,3 +83,21 @@ it('opens the detail page when a row is clicked outside the link', async () => {
     expect(screen.queryByRole('table', { name: 'Documents' })).toBeNull(),
   )
 })
+
+it('filters documents by keyword matching OCR text', async () => {
+  const user = userEvent.setup()
+  await renderDocumentRoute('/documents/incoming', 'admin')
+  await screen.findByText('30 documents')
+
+  const searchInput = screen.getByRole('searchbox', {
+    name: 'Search documents and OCR text',
+  })
+  await user.type(searchInput, 'scholarship')
+
+  await screen.findByText('1 document')
+  expect(
+    within(screen.getByRole('table')).getByRole('link', {
+      name: 'Incoming document 1',
+    }),
+  ).toBeVisible()
+})

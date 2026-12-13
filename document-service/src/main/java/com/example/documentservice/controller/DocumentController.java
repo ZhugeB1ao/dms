@@ -28,7 +28,7 @@ import java.util.List;
 public class DocumentController {
     private final DocumentService documents;
 
-    @Operation(summary = "Danh sách văn bản (phân trang, mới nhất trước), lọc theo hướng / trạng thái / loại văn bản / đơn vị; chỉ gồm văn bản người gọi được xem")
+    @Operation(summary = "Danh sách văn bản (phân trang, mới nhất trước), lọc theo hướng / trạng thái / loại văn bản / đơn vị / từ khóa (gồm nội dung OCR); chỉ gồm văn bản người gọi được xem")
     @GetMapping
     public PageResponse<DocumentResponse> list(
             Caller caller,
@@ -36,9 +36,10 @@ public class DocumentController {
             @RequestParam(required = false) DocumentStatus status,
             @RequestParam(required = false) Long docTypeId,
             @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return documents.list(caller, direction, status, docTypeId, departmentId, page, size);
+        return documents.list(caller, direction, status, docTypeId, departmentId, keyword, page, size);
     }
 
     @Operation(summary = "Chi tiết văn bản")

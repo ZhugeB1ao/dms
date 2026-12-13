@@ -1,454 +1,483 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import type { DocumentItem, OcrStatus } from '@/features/ocr/types.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import Button from '@/shared/components/Button.tsx'
+import Select from '@/shared/components/Select.tsx'
+import { CrudPagination } from '@/shared/components/CrudPageLayout.tsx'
+import { crudFilterClassName } from '@/shared/components/crudStyles.ts'
+import {
+  EyeIcon,
+  RegenerateIcon,
+  SearchIcon,
+} from '@/shared/components/Icons.tsx'
+import { formatFileSize } from '@/features/documents/api/attachmentsApi.ts'
+import { documentError } from '@/features/documents/api/documentErrors.ts'
+import OcrResultDialog from '@/features/documents/components/attachments/OcrResultDialog.tsx'
+import { documentDirections } from '@/features/documents/types.ts'
 import { ocrApi } from '@/features/ocr/api/ocrApi.ts'
+import type {
+  OcrAttachmentPage,
+  OcrAttachmentQuery,
+  OcrAttachmentStatusFilter,
+  OcrAttachmentSummary,
+  OcrStatus,
+} from '@/features/ocr/types.ts'
+
+function statusBadge(status: OcrStatus | null) {
+  switch (status) {
+    case 'DONE':
+      return {
+        label: 'Done',
+        className: 'border-emerald-700/70 bg-emerald-950/50 text-emerald-300',
+      }
+    case 'PENDING':
+      return {
+        label: 'Processing…',
+        className: 'border-amber-700/70 bg-amber-950/50 text-amber-300',
+      }
+    case 'FAILED':
+      return {
+        label: 'Failed',
+        className: 'border-red-700/70 bg-red-950/50 text-red-300',
+      }
+    default:
+      return {
+        label: 'Not run',
+        className: 'border-neutral-700 bg-neutral-900 text-neutral-300',
+      }
+  }
+}
 
 export default function OcrPage() {
-  const [documents, setDocuments] = useState<DocumentItem[]>([])
-  const [loading, setLoading] = useState(false)
-  const [selectedDocId, setSelectedDocId] = useState<number | null>(null)
-  const [selectedDocText, setSelectedDocText] = useState<string>('')
-  const [loadingText, setLoadingText] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [searchInput, setSearchInput] = useState('')
+  const [statusFilter, setStatusFilter] =
+    useState<OcrAttachmentStatusFilter>('')
+  const [query, setQuery] = useState<OcrAttachmentQuery>({
+    page: 0,
+    size: 10,
+  })
+  const [data, setData] = useState<OcrAttachmentPage | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [submittingId, setSubmittingId] = useState<number | null>(null)
+  const [dialogTarget, setDialogTarget] = useState<OcrAttachmentSummary | null>(
+    null,
+  )
 
-  // Upload state
-  const [title, setTitle] = useState('')
-  const [file, setFile] = useState<File | null>(null)
-  const [uploading, setUploading] = useState(false)
-  const [copySuccess, setCopySuccess] = useState(false)
-
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const generationRef = useRef(0)
   const listAbortRef = useRef<AbortController | null>(null)
+  const actionAbortRef = useRef<AbortController | null>(null)
 
-  useEffect(() => () => listAbortRef.current?.abort(), [])
-
-  const loadDocuments = useCallback(async () => {
-    listAbortRef.current?.abort()
-    const controller = new AbortController()
-    listAbortRef.current = controller
-    setLoading(true)
-    setErrorMessage(null)
-    try {
-      const data = await ocrApi.fetchDocuments(controller.signal)
-      if (!controller.signal.aborted) {
-        setDocuments(data)
-        setSelectedDocId((prev) =>
-          prev === null && data.length > 0 ? data[0].id : prev,
-        )
-      }
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : 'Unable to connect to the document service.',
-        )
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoading(false)
+  useEffect(() => {
+    return () => {
+      listAbortRef.current?.abort()
+      actionAbortRef.current?.abort()
     }
   }, [])
 
+  // Debounce keyword input before querying API.
   useEffect(() => {
-    void loadDocuments()
-  }, [loadDocuments])
+    const trimmed = searchInput.trim() || undefined
+    const timer = window.setTimeout(() => {
+      setQuery((prev) =>
+        prev.keyword === trimmed
+          ? prev
+          : { ...prev, keyword: trimmed, page: 0 },
+      )
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
 
-  // When a document is selected, load its text
-  useEffect(() => {
-    if (selectedDocId === null) return
-    const controller = new AbortController()
-    setLoadingText(true)
-    ocrApi
-      .fetchDocumentText(selectedDocId, controller.signal)
-      .then((txt) => {
-        if (!controller.signal.aborted) setSelectedDocText(txt)
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) {
-          setSelectedDocText(
-            err instanceof Error
-              ? `Unable to load the OCR text: ${err.message}`
-              : 'Unable to load the OCR text.',
-          )
+  const loadList = useCallback(
+    async (silent = false) => {
+      listAbortRef.current?.abort()
+      const controller = new AbortController()
+      listAbortRef.current = controller
+      const currentGen = ++generationRef.current
+      if (!silent) setLoading(true)
+      setError('')
+      try {
+        const result = await ocrApi.list(query, controller.signal)
+        if (controller.signal.aborted || currentGen !== generationRef.current)
+          return
+        const lastPage = Math.max(0, result.totalPages - 1)
+        if (query.page > lastPage) {
+          setQuery((prev) => ({ ...prev, page: lastPage }))
+          return
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingText(false)
-      })
-    return () => controller.abort()
-  }, [selectedDocId])
+        setData(result)
+      } catch (caught) {
+        if (
+          !controller.signal.aborted &&
+          currentGen === generationRef.current
+        ) {
+          setError(documentError(caught).message)
+        }
+      } finally {
+        if (
+          !controller.signal.aborted &&
+          currentGen === generationRef.current
+        ) {
+          setLoading(false)
+        }
+      }
+    },
+    [query],
+  )
 
-  const handleUpload = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!file) return
+  useEffect(() => {
+    void loadList(false)
+  }, [loadList])
 
-    setUploading(true)
-    setErrorMessage(null)
+  const hasPending = Boolean(
+    data?.content.some((row) => row.ocrStatus === 'PENDING'),
+  )
+
+  useEffect(() => {
+    if (!hasPending) return
+    const timer = window.setTimeout(() => {
+      void loadList(true)
+    }, 2000)
+    return () => window.clearTimeout(timer)
+  }, [hasPending, data, loadList])
+
+  async function handleRunOcr(row: OcrAttachmentSummary) {
+    if (submittingId !== null) return
+    actionAbortRef.current?.abort()
+    const controller = new AbortController()
+    actionAbortRef.current = controller
+    setSubmittingId(row.attachmentId)
+    setError('')
+    setNotice('')
     try {
-      await ocrApi.uploadDocument(file, title)
-      setTitle('')
-      setFile(null)
-      if (fileInputRef.current) fileInputRef.current.value = ''
-      await loadDocuments()
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Document upload failed.',
-      )
+      await ocrApi.run(row.documentId, row.attachmentId, controller.signal)
+      if (controller.signal.aborted) return
+      setNotice(`OCR queued for "${row.fileName}".`)
+      await loadList(true)
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setError(documentError(caught).message)
+      }
     } finally {
-      setUploading(false)
+      if (actionAbortRef.current === controller) {
+        actionAbortRef.current = null
+      }
+      if (!controller.signal.aborted) {
+        setSubmittingId(null)
+      }
     }
   }
 
-  const handleRetry = async (id: number) => {
-    setErrorMessage(null)
-    try {
-      await ocrApi.retryOcr(id)
-      await loadDocuments()
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to run OCR again.',
-      )
-    }
+  function handleStatusChange(nextStatus: OcrAttachmentStatusFilter) {
+    setStatusFilter(nextStatus)
+    setQuery((prev) => ({
+      ...prev,
+      status: nextStatus || undefined,
+      page: 0,
+    }))
   }
 
-  const handleEmbed = async (id: number) => {
-    setErrorMessage(null)
-    try {
-      await ocrApi.embedDocument(id)
-      await loadDocuments()
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Unable to index the document for AI.',
-      )
-    }
+  function handleClearFilters() {
+    setSearchInput('')
+    setStatusFilter('')
+    setQuery((prev) => ({
+      page: 0,
+      size: prev.size,
+    }))
   }
 
-  const handleCopyText = () => {
-    if (!selectedDocText) return
-    void navigator.clipboard.writeText(selectedDocText)
-    setCopySuccess(true)
-    setTimeout(() => setCopySuccess(false), 2000)
-  }
-
-  const selectedDoc = documents.find((d) => d.id === selectedDocId)
-
-  const getStatusBadge = (status: OcrStatus) => {
-    switch (status) {
-      case 'COMPLETED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            OCR complete
-          </span>
-        )
-      case 'PROCESSING':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-            Processing OCR…
-          </span>
-        )
-      case 'PENDING':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-500/10 text-yellow-400 border border-yellow-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-yellow-400" />
-            Queued
-          </span>
-        )
-      case 'FAILED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-            Processing failed
-          </span>
-        )
-    }
-  }
+  const rows = data?.content ?? []
+  const totalElements = data?.totalElements ?? 0
+  const hasFilters = Boolean(searchInput.trim()) || Boolean(statusFilter)
+  const activeTarget = dialogTarget
+    ? (rows.find((row) => row.attachmentId === dialogTarget.attachmentId) ??
+      dialogTarget)
+    : null
 
   return (
-    <section
-      aria-label="OCR & Documents"
-      className="flex h-[calc(100dvh-72px)] flex-col bg-[#0e0e0e] text-white overflow-hidden border-t border-[#292929]"
-    >
-      {/* Top Bar / Header */}
-      <div className="h-14 px-6 border-b border-white/10 flex items-center justify-between bg-black shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[#55b9ff]/10 text-[#55b9ff] flex items-center justify-center border border-[#55b9ff]/20 font-bold text-sm">
-            OCR
-          </div>
+    <section className="p-6 sm:p-10 min-w-0">
+      <div className="max-w-[1440px] mx-auto">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-sm font-semibold text-white tracking-wide">
-              Documents &amp; Text Extraction (OCR Demo)
+            <h1 className="text-3xl font-semibold tracking-tight">
+              OCR &amp; Scanned Attachments
             </h1>
-            <p className="text-[11px] text-[#8e8e8e]">
-              MinIO Storage &bull; RabbitMQ Pipeline &bull; Tesseract OCR &bull;
-              Qdrant Vector
+            <p className="mt-1 text-sm text-neutral-400">
+              Extract searchable text on demand from PDF and image attachments
+              across your documents.
             </p>
           </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={loadDocuments}
-          disabled={loading}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-[#b4b4b4] hover:text-white border border-white/10 transition-colors"
-        >
-          <svg
-            className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-          <span>Refresh list</span>
-        </button>
-      </div>
-
-      {errorMessage && (
-        <div
-          role="alert"
-          className="mx-6 mt-3 px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300"
-        >
-          {errorMessage}
-        </div>
-      )}
-
-      {/* Main Grid: 2 columns */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 lg:p-6 overflow-hidden min-h-0">
-        {/* Left Column (5 cols): Upload form & Documents List */}
-        <div className="lg:col-span-5 flex flex-col gap-4 overflow-hidden min-h-0">
-          {/* Card: Upload New File */}
-          <div className="bg-[#181818] border border-white/10 rounded-xl p-4 shrink-0">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#b4b4b4] mb-3 flex items-center gap-2">
-              <svg
-                className="w-4 h-4 text-[#55b9ff]"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-                />
-              </svg>
-              Upload a document
-            </h2>
-
-            <form onSubmit={handleUpload} className="space-y-3">
-              <div>
-                <input
-                  type="text"
-                  placeholder="Document title (e.g. Academic Regulations 2026)"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full !min-h-[38px] !bg-[#212121] !border-white/10 !rounded-lg !px-3 !py-2 !text-xs text-white placeholder:!text-[#666] focus:outline-none focus:!border-[#55b9ff]"
-                />
-              </div>
-
-              <div>
-                <input
-                  ref={fileInputRef}
-                  id="ocr-file-input"
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
-                  required
-                  onChange={(e) => setFile(e.target.files?.[0] || null)}
-                  className="w-full !min-h-[38px] !p-1.5 !text-xs text-[#8e8e8e] file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-white/10 file:text-white hover:file:bg-white/20 cursor-pointer"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={uploading || !file}
-                className="w-full py-2 px-3 bg-[#55b9ff] hover:bg-[#43a5e8] text-black font-semibold rounded-lg text-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {uploading ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                    <span>Uploading and queuing…</span>
-                  </>
-                ) : (
-                  <>
-                    <svg
-                      className="w-4 h-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                      />
-                    </svg>
-                    <span>Upload &amp; Run OCR</span>
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-
-          {/* List of Documents */}
-          <div className="flex-1 bg-[#181818] border border-white/10 rounded-xl p-4 flex flex-col overflow-hidden min-h-0">
-            <div className="flex items-center justify-between mb-3 shrink-0">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#b4b4b4]">
-                Stored documents ({documents.length})
-              </h2>
-              <span className="text-[11px] text-[#666]">
-                View extracted text
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {documents.map((doc) => {
-                const isSelected = doc.id === selectedDocId
-                return (
-                  <div
-                    key={doc.id}
-                    onClick={() => setSelectedDocId(doc.id)}
-                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#262626] border-[#55b9ff]/60 shadow-sm shadow-[#55b9ff]/10'
-                        : 'bg-[#212121] border-white/5 hover:border-white/15 hover:bg-[#252525]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <h3 className="text-xs font-medium text-white truncate flex-1">
-                        {doc.title}
-                      </h3>
-                      {getStatusBadge(doc.ocrStatus)}
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-[#8e8e8e]">
-                      <span className="truncate">
-                        {doc.fileName || 'file.pdf'}
-                      </span>
-                      <span>{doc.fileSize || '1 MB'}</span>
-                    </div>
-
-                    {/* Action Bar inside item */}
-                    <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-between">
-                      <span className="text-[10px] text-[#666]">
-                        {doc.createdAt}
-                      </span>
-
-                      <div
-                        className="flex items-center gap-1.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {doc.ocrStatus === 'COMPLETED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleEmbed(doc.id)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                              doc.isEmbedded
-                                ? 'bg-[#55b9ff]/20 text-[#55b9ff] border border-[#55b9ff]/30'
-                                : 'bg-white/10 hover:bg-white/20 text-white'
-                            }`}
-                          >
-                            {doc.isEmbedded
-                              ? '✓ Indexed for AI'
-                              : '+ Index for AI'}
-                          </button>
-                        )}
-
-                        {doc.ocrStatus === 'FAILED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleRetry(doc.id)}
-                            className="px-2 py-0.5 rounded text-[10px] bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors"
-                          >
-                            Try again
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              variant="secondary"
+              disabled={loading}
+              onClick={() => void loadList(false)}
+            >
+              <RegenerateIcon
+                className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+              />
+              <span>Refresh</span>
+            </Button>
+            <Link
+              to="/documents/incoming"
+              className="button button--primary !rounded-full px-5 py-2 font-medium"
+            >
+              Browse documents
+            </Link>
           </div>
         </div>
 
-        {/* Right Column (7 cols): Extracted Text Preview Reader */}
-        <div className="lg:col-span-7 bg-[#181818] border border-white/10 rounded-xl p-5 flex flex-col overflow-hidden min-h-0">
-          {/* Header of reader */}
-          <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#55b9ff]">
-                  Extracted text
-                </span>
-                {selectedDoc && getStatusBadge(selectedDoc.ocrStatus)}
-              </div>
-              <h2 className="text-sm font-medium text-white truncate max-w-md mt-0.5">
-                {selectedDoc?.title || 'No document selected'}
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyText}
-                disabled={!selectedDocText}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-white border border-white/10 transition-colors disabled:opacity-40"
-              >
-                <svg
-                  className="w-3.5 h-3.5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-                  />
-                </svg>
-                <span>{copySuccess ? 'Copied!' : 'Copy text'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Text Content Area */}
-          <div className="flex-1 mt-4 bg-[#121212] border border-white/5 rounded-lg p-4 overflow-y-auto font-mono text-xs leading-relaxed text-[#d4d4d4] selection:bg-[#55b9ff]/30">
-            {loadingText ? (
-              <div className="h-full flex items-center justify-center text-[#666] gap-2">
-                <span className="w-4 h-4 border-2 border-[#55b9ff] border-t-transparent rounded-full animate-spin" />
-                <span>Loading extracted text…</span>
-              </div>
-            ) : selectedDocText ? (
-              <pre className="whitespace-pre-wrap font-sans text-sm text-[#e0e0e0] leading-relaxed">
-                {selectedDocText}
-              </pre>
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center text-[#666]">
-                <p>No extracted text is available for this document.</p>
-              </div>
-            )}
-          </div>
-
-          {/* Footer note for Demo */}
-          <div className="pt-3 mt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-[#666] shrink-0">
-            <span>Resolution: 300 DPI &bull; Tesseract v5.x</span>
-            <span>
-              Once OCR is complete, the text is ready for AI search and
-              citations
+        <div className="flex flex-wrap items-center gap-3 mb-6">
+          <div className="relative flex-1 min-w-[220px] max-w-[340px]">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8e8e8e] pointer-events-none">
+              <SearchIcon />
             </span>
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search document, filename, or OCR text…"
+              aria-label="Search scanned attachments"
+              className="!min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-[#121212] !border-[#292929] !text-sm placeholder:!text-[#8e8e8e]"
+            />
           </div>
+
+          <Select
+            value={statusFilter}
+            onChange={(e) =>
+              handleStatusChange(e.target.value as OcrAttachmentStatusFilter)
+            }
+            aria-label="Filter by OCR status"
+            className={crudFilterClassName}
+          >
+            <option value="">All statuses</option>
+            <option value="NOT_RUN">Not run</option>
+            <option value="PENDING">Processing</option>
+            <option value="DONE">Done</option>
+            <option value="FAILED">Failed</option>
+          </Select>
+
+          {hasFilters && (
+            <Button variant="secondary" onClick={handleClearFilters}>
+              Clear filters
+            </Button>
+          )}
+
+          <span className="text-sm text-[#8e8e8e] ml-2" role="status">
+            {totalElements} {totalElements === 1 ? 'file' : 'files'}
+          </span>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-800 bg-red-950/40 p-4 text-sm text-red-200"
+          >
+            <span>{error}</span>
+            <Button variant="secondary" onClick={() => void loadList(false)}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {notice && (
+          <p role="status" className="mb-4 text-sm text-emerald-300">
+            {notice}
+          </p>
+        )}
+
+        <div aria-busy={loading}>
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Scanned attachments table"
+            className="overflow-x-auto rounded-xl border border-neutral-800 bg-[#0c0c0c]"
+          >
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">File &amp; Document</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">OCR status</th>
+                  <th scope="col">Updated</th>
+                  <th scope="col" className="text-right">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading && !data ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="py-12 text-center text-neutral-400"
+                    >
+                      Loading scanned attachments…
+                    </td>
+                  </tr>
+                ) : rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="py-12 text-center text-neutral-400"
+                    >
+                      {hasFilters
+                        ? 'No scanned attachments match your filters.'
+                        : 'No scanned PDF or image attachments found.'}
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((row) => {
+                    const badge = statusBadge(row.ocrStatus)
+                    const timestamp = row.ocrUpdatedAt ?? row.uploadedAt
+                    const isBusy = submittingId === row.attachmentId
+                    return (
+                      <tr key={row.attachmentId}>
+                        <td>
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setDialogTarget(row)}
+                                className="font-medium text-left text-neutral-100 hover:underline underline-offset-4"
+                              >
+                                {row.fileName}
+                              </button>
+                              <span className="rounded-full border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300">
+                                v{row.versionNo}
+                              </span>
+                            </div>
+                            <div className="text-xs text-neutral-400">
+                              <Link
+                                to={`/documents/${row.documentId}`}
+                                className="text-link !min-h-0 !p-0 text-xs"
+                              >
+                                {row.documentSummary ||
+                                  `Document #${row.documentId}`}
+                              </Link>{' '}
+                              · {documentDirections[row.documentDirection]}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap text-neutral-400">
+                          {formatFileSize(row.fileSize)}
+                        </td>
+                        <td>
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-block rounded-full border px-2.5 py-0.5 text-xs ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                            {row.ocrStatus === 'PENDING' && (
+                              <progress
+                                aria-label={`OCR progress for ${row.fileName}`}
+                                className="block h-1.5 w-32 accent-emerald-400"
+                              />
+                            )}
+                            {row.ocrStatus === 'FAILED' && row.ocrError && (
+                              <p className="max-w-xs text-xs text-red-300 break-words">
+                                {row.ocrError}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap text-xs text-neutral-400">
+                          {timestamp
+                            ? new Date(timestamp).toLocaleString('en-GB')
+                            : '—'}
+                        </td>
+                        <td className="text-right">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                            {!row.ocrStatus ? (
+                              <Button
+                                variant="secondary"
+                                disabled={isBusy || submittingId !== null}
+                                onClick={() => void handleRunOcr(row)}
+                              >
+                                {isBusy ? 'Queueing…' : 'Run OCR'}
+                              </Button>
+                            ) : row.ocrStatus === 'PENDING' ? (
+                              <Button variant="secondary" disabled>
+                                Running…
+                              </Button>
+                            ) : row.ocrStatus === 'DONE' ? (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => setDialogTarget(row)}
+                                >
+                                  <EyeIcon />
+                                  View text
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  disabled={isBusy || submittingId !== null}
+                                  onClick={() => void handleRunOcr(row)}
+                                >
+                                  Re-run
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  disabled={isBusy || submittingId !== null}
+                                  onClick={() => void handleRunOcr(row)}
+                                >
+                                  Retry OCR
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => setDialogTarget(row)}
+                                >
+                                  <EyeIcon />
+                                  View text
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <CrudPagination
+            page={query.page}
+            totalPages={data?.totalPages ?? 0}
+            size={query.size}
+            disabled={loading}
+            onPageChange={(nextPage) =>
+              setQuery((prev) => ({ ...prev, page: nextPage }))
+            }
+            onSizeChange={(nextSize) =>
+              setQuery((prev) => ({
+                ...prev,
+                size: nextSize as 10 | 20 | 50,
+                page: 0,
+              }))
+            }
+          />
         </div>
       </div>
+
+      {activeTarget && (
+        <OcrResultDialog
+          documentId={activeTarget.documentId}
+          attachmentId={activeTarget.attachmentId}
+          fileName={activeTarget.fileName}
+          fileSize={activeTarget.fileSize}
+          ocrStatus={activeTarget.ocrStatus}
+          canUseAsSummary={false}
+          retrying={submittingId === activeTarget.attachmentId}
+          onRetry={() => void handleRunOcr(activeTarget)}
+          onClose={() => setDialogTarget(null)}
+        />
+      )}
     </section>
   )
 }

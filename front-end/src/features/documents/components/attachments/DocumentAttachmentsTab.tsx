@@ -14,12 +14,14 @@ import {
   ACCEPT_ATTR,
   attachmentsApi,
   formatFileSize,
+  isOcrSupportedMime,
   isPreviewableMime,
   validateClientFile,
 } from '@/features/documents/api/attachmentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import AttachmentPreviewDialog from '@/features/documents/components/attachments/AttachmentPreviewDialog.tsx'
 import AttachmentVersionsPanel from '@/features/documents/components/attachments/AttachmentVersionsPanel.tsx'
+import OcrResultDialog from '@/features/documents/components/attachments/OcrResultDialog.tsx'
 import type {
   AttachmentSignedUrl,
   DocumentAttachment,
@@ -35,9 +37,11 @@ interface PreviewState {
 export default function DocumentAttachmentsTab({
   documentId,
   canManage,
+  onUseOcrSummary,
 }: {
   documentId: number
   canManage: boolean
+  onUseOcrSummary?: (text: string) => void
 }) {
   const { data, error, loading, retry, setData } = useFetch(
     useCallback(
@@ -54,12 +58,16 @@ export default function DocumentAttachmentsTab({
   const mutationControllerRef = useRef<AbortController | null>(null)
   const presignControllerRef = useRef<AbortController | null>(null)
   const downloadControllerRef = useRef<AbortController | null>(null)
+  const ocrControllerRef = useRef<AbortController | null>(null)
   const currentListRef = useRef(data)
+  const setDataRef = useRef(setData)
+  setDataRef.current = setData
 
   const [dragActive, setDragActive] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [ocrSubmittingId, setOcrSubmittingId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
@@ -70,8 +78,13 @@ export default function DocumentAttachmentsTab({
   )
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined)
   const [previewState, setPreviewState] = useState<PreviewState | null>(null)
+  const [ocrDialogTarget, setOcrDialogTarget] =
+    useState<DocumentAttachment | null>(null)
 
   const busy = uploading || deleting
+  const hasPendingOcr = Boolean(
+    data?.some((file) => file.ocrStatus === 'PENDING'),
+  )
 
   useEffect(() => {
     currentListRef.current = data
@@ -82,8 +95,34 @@ export default function DocumentAttachmentsTab({
       mutationControllerRef.current?.abort()
       presignControllerRef.current?.abort()
       downloadControllerRef.current?.abort()
+      ocrControllerRef.current?.abort()
     }
   }, [])
+
+  useEffect(() => {
+    if (!hasPendingOcr) return
+    let timer: number | undefined
+    const controller = new AbortController()
+    const poll = async () => {
+      try {
+        const fresh = await attachmentsApi.list(documentId, controller.signal)
+        if (controller.signal.aborted) return
+        setDataRef.current(fresh)
+        if (fresh.some((file) => file.ocrStatus === 'PENDING')) {
+          timer = window.setTimeout(() => void poll(), 2000)
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          timer = window.setTimeout(() => void poll(), 2000)
+        }
+      }
+    }
+    timer = window.setTimeout(() => void poll(), 2000)
+    return () => {
+      controller.abort()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [documentId, hasPendingOcr])
 
   async function runUpload(file: File, target?: DocumentAttachment) {
     if (mutationControllerRef.current) return
@@ -334,6 +373,9 @@ export default function DocumentAttachmentsTab({
       if (previewState?.attachment.fileGroupId === target.fileGroupId) {
         closePreview()
       }
+      if (ocrDialogTarget?.fileGroupId === target.fileGroupId) {
+        setOcrDialogTarget(null)
+      }
       if (confirmModalRef.current?.open) confirmModalRef.current.close()
       setDeleteTarget(null)
       setStatusMessage(`Deleted "${target.fileName}".`)
@@ -348,6 +390,50 @@ export default function DocumentAttachmentsTab({
       if (!controller.signal.aborted) setDeleting(false)
     }
   }
+
+  async function handleRunOcr(file: DocumentAttachment) {
+    if (ocrControllerRef.current) return
+    const controller = new AbortController()
+    ocrControllerRef.current = controller
+    setOcrSubmittingId(file.id)
+    setActionError(null)
+    setStatusMessage(null)
+    try {
+      const queued = await attachmentsApi.runOcr(
+        documentId,
+        file.id,
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      const nextList = (currentListRef.current ?? []).map((item) =>
+        item.id === file.id
+          ? {
+              ...item,
+              ocrStatus: queued.ocrStatus,
+              ocrError: queued.ocrError,
+              ocrUpdatedAt: queued.ocrUpdatedAt,
+            }
+          : item,
+      )
+      setDataRef.current(nextList)
+      setStatusMessage(`OCR queued for "${file.fileName}".`)
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setActionError(documentError(caught).message)
+      }
+    } finally {
+      if (ocrControllerRef.current === controller) {
+        ocrControllerRef.current = null
+      }
+      if (!controller.signal.aborted) {
+        setOcrSubmittingId(null)
+      }
+    }
+  }
+
+  const activeOcrAttachment = ocrDialogTarget
+    ? (data?.find((item) => item.id === ocrDialogTarget.id) ?? ocrDialogTarget)
+    : null
 
   return (
     <div className="space-y-5">
@@ -446,6 +532,24 @@ export default function DocumentAttachmentsTab({
                       <span className="rounded-full border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300">
                         v{file.versionNo}
                       </span>
+                      {isOcrSupportedMime(file.mimeType) &&
+                        file.ocrStatus === 'PENDING' && (
+                          <span className="rounded-full border border-amber-700/70 bg-amber-950/50 px-2 py-0.5 text-xs text-amber-300">
+                            OCR queued…
+                          </span>
+                        )}
+                      {isOcrSupportedMime(file.mimeType) &&
+                        file.ocrStatus === 'DONE' && (
+                          <span className="rounded-full border border-emerald-700/70 bg-emerald-950/50 px-2 py-0.5 text-xs text-emerald-300">
+                            OCR ready
+                          </span>
+                        )}
+                      {isOcrSupportedMime(file.mimeType) &&
+                        file.ocrStatus === 'FAILED' && (
+                          <span className="rounded-full border border-red-700/70 bg-red-950/50 px-2 py-0.5 text-xs text-red-300">
+                            OCR failed
+                          </span>
+                        )}
                     </div>
                     <p className="text-sm text-neutral-400">
                       {formatFileSize(file.fileSize)} · {file.mimeType}
@@ -456,6 +560,18 @@ export default function DocumentAttachmentsTab({
                         {new Date(file.uploadedAt).toLocaleString('en-GB')}
                       </time>
                     </p>
+                    {isOcrSupportedMime(file.mimeType) &&
+                      file.ocrStatus === 'PENDING' && (
+                        <progress
+                          aria-label={`OCR progress for ${file.fileName}`}
+                          className="mt-1 h-1.5 w-48 accent-emerald-400"
+                        />
+                      )}
+                    {isOcrSupportedMime(file.mimeType) &&
+                      file.ocrStatus === 'FAILED' &&
+                      file.ocrError && (
+                        <p className="text-xs text-red-300">{file.ocrError}</p>
+                      )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {isPreviewableMime(file.mimeType) && (
@@ -466,6 +582,54 @@ export default function DocumentAttachmentsTab({
                         Preview
                       </Button>
                     )}
+                    {isOcrSupportedMime(file.mimeType) &&
+                      (!file.ocrStatus ? (
+                        <Button
+                          variant="secondary"
+                          disabled={ocrSubmittingId === file.id}
+                          onClick={() => void handleRunOcr(file)}
+                        >
+                          {ocrSubmittingId === file.id
+                            ? 'Queueing…'
+                            : 'Run OCR'}
+                        </Button>
+                      ) : file.ocrStatus === 'PENDING' ? (
+                        <Button variant="secondary" disabled>
+                          Running OCR…
+                        </Button>
+                      ) : file.ocrStatus === 'DONE' ? (
+                        <>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setOcrDialogTarget(file)}
+                          >
+                            View OCR
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={ocrSubmittingId === file.id}
+                            onClick={() => void handleRunOcr(file)}
+                          >
+                            Re-run OCR
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            variant="secondary"
+                            disabled={ocrSubmittingId === file.id}
+                            onClick={() => void handleRunOcr(file)}
+                          >
+                            Retry OCR
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setOcrDialogTarget(file)}
+                          >
+                            View error
+                          </Button>
+                        </>
+                      ))}
                     <Button
                       variant="secondary"
                       onClick={() => void handleDownload(file)}
@@ -524,6 +688,24 @@ export default function DocumentAttachmentsTab({
           onClose={closePreview}
           onRefreshLink={() => void openPreview(previewState.attachment)}
           onDownload={(file) => void handleDownload(file, true)}
+        />
+      )}
+
+      {activeOcrAttachment && (
+        <OcrResultDialog
+          documentId={documentId}
+          attachmentId={activeOcrAttachment.id}
+          fileName={activeOcrAttachment.fileName}
+          fileSize={activeOcrAttachment.fileSize}
+          ocrStatus={activeOcrAttachment.ocrStatus ?? null}
+          canUseAsSummary={Boolean(canManage && onUseOcrSummary)}
+          retrying={ocrSubmittingId === activeOcrAttachment.id}
+          onClose={() => setOcrDialogTarget(null)}
+          onRetry={() => void handleRunOcr(activeOcrAttachment)}
+          onUseAsSummary={(text) => {
+            setOcrDialogTarget(null)
+            onUseOcrSummary?.(text)
+          }}
         />
       )}
 

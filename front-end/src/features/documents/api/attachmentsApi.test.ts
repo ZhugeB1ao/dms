@@ -4,6 +4,7 @@ import { delay, http, HttpResponse } from 'msw'
 import {
   attachmentsApi,
   formatFileSize,
+  isOcrSupportedMime,
   isPreviewableMime,
   MAX_ATTACHMENT_BYTES,
   validateClientFile,
@@ -160,4 +161,57 @@ it('validates client file types, sizes, previewability, and formatting', () => {
   expect(formatFileSize(2048)).toBe('2 KB')
   expect(formatFileSize(1536)).toBe('1.5 KB')
   expect(formatFileSize(5 * 1024 * 1024)).toBe('5 MB')
+})
+
+it('triggers and fetches OCR results and validates scan MIME types', async () => {
+  expect(isOcrSupportedMime('application/pdf')).toBe(true)
+  expect(isOcrSupportedMime('image/png')).toBe(true)
+  expect(isOcrSupportedMime('image/jpeg')).toBe(true)
+  expect(isOcrSupportedMime('image/webp')).toBe(true)
+  expect(
+    isOcrSupportedMime(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ),
+  ).toBe(false)
+
+  server.use(
+    http.post('/api/documents/5/attachments/2/ocr', () =>
+      HttpResponse.json(
+        {
+          attachmentId: 2,
+          documentId: 5,
+          fileName: 'memo.pdf',
+          mimeType: 'application/pdf',
+          fileSize: 120,
+          ocrStatus: 'PENDING',
+          ocrText: null,
+          ocrError: null,
+          ocrUpdatedAt: '2026-11-20T10:06:00Z',
+          ocrQueuedAt: '2026-11-20T10:06:00Z',
+        },
+        { status: 202 },
+      ),
+    ),
+    http.get('/api/documents/5/attachments/2/ocr', () =>
+      HttpResponse.json({
+        attachmentId: 2,
+        documentId: 5,
+        fileName: 'memo.pdf',
+        mimeType: 'application/pdf',
+        fileSize: 120,
+        ocrStatus: 'DONE',
+        ocrText: 'Sample OCR text',
+        ocrError: null,
+        ocrUpdatedAt: '2026-11-20T10:06:05Z',
+        ocrQueuedAt: '2026-11-20T10:06:00Z',
+      }),
+    ),
+  )
+
+  const queued = await attachmentsApi.runOcr(5, 2)
+  expect(queued.ocrStatus).toBe('PENDING')
+
+  const result = await attachmentsApi.getOcr(5, 2)
+  expect(result.ocrStatus).toBe('DONE')
+  expect(result.ocrText).toBe('Sample OCR text')
 })

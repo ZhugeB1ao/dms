@@ -10,6 +10,8 @@ import com.example.documentservice.entity.*;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.DossierRepository;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -23,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Service
@@ -39,10 +42,11 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentResponse> list(Caller caller, DocumentDirection direction, DocumentStatus status,
-                                               Long docTypeId, Long departmentId, int page, int size) {
+                                               Long docTypeId, Long departmentId, String keyword, int page, int size) {
         Specification<Document> spec = visibleTo(caller)
                 .and(equal("direction", direction)).and(equal("status", status))
-                .and(equal("docTypeId", docTypeId)).and(equal("departmentId", departmentId));
+                .and(equal("docTypeId", docTypeId)).and(equal("departmentId", departmentId))
+                .and(matchesKeyword(keyword));
         return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")))
                 .map(DocumentResponse::from));
     }
@@ -107,6 +111,37 @@ public class DocumentService {
 
     private static Specification<Document> equal(String field, Object value) {
         return (root, query, cb) -> value == null ? cb.conjunction() : cb.equal(root.get(field), value);
+    }
+
+    private static Specification<Document> matchesKeyword(String keyword) {
+        return (root, query, cb) -> {
+            if (keyword == null || keyword.isBlank()) {
+                return cb.conjunction();
+            }
+            // ponytail: upgrade LIKE scan on ocr_text to PostgreSQL GIN tsvector/pg_trgm index when corpus exceeds ~50k attachments
+            String pattern = "%" + escapeLike(keyword.trim().toLowerCase(Locale.ROOT)) + "%";
+            Subquery<Long> ocrSub = query.subquery(Long.class);
+            Root<Attachment> attRoot = ocrSub.from(Attachment.class);
+            ocrSub.select(attRoot.get("id")).where(
+                    cb.equal(attRoot.get("documentId"), root.get("id")),
+                    cb.isTrue(attRoot.get("isCurrent")),
+                    cb.equal(attRoot.get("ocrStatus"), OcrStatus.DONE),
+                    cb.isNotNull(attRoot.get("ocrText")),
+                    cb.like(cb.lower(attRoot.get("ocrText")), pattern, '\\'));
+            return cb.or(
+                    cb.like(cb.lower(root.get("summary")), pattern, '\\'),
+                    cb.and(cb.isNotNull(root.get("docNumber")),
+                            cb.like(cb.lower(root.get("docNumber")), pattern, '\\')),
+                    cb.and(cb.isNotNull(root.get("incomingNumber")),
+                            cb.like(cb.lower(root.get("incomingNumber")), pattern, '\\')),
+                    cb.exists(ocrSub));
+        };
+    }
+
+    public static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     public static Specification<Document> visibleToSpec(Caller c) {

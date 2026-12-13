@@ -50,16 +50,28 @@ export const documentStore = {
   histories: new Map<number, StatusHistoryEntry[]>(),
   attachments: new Map<number, DocumentAttachment[]>(),
   attachmentDataUrls: new Map<number, string>(),
+  ocrTexts: new Map<number, string>(),
+  ocrTimers: new Set<ReturnType<typeof setTimeout>>(),
   nextId: 91,
   nextDocumentNumber: 1,
   nextAttachmentId: 91,
 }
 export function resetDocuments() {
+  for (const timer of documentStore.ocrTimers) {
+    clearTimeout(timer)
+  }
+  documentStore.ocrTimers.clear()
   documentStore.documents = seed()
   documentStore.nextId = 91
   documentStore.nextDocumentNumber = 1
   documentStore.nextAttachmentId = 91
   documentStore.attachmentDataUrls = new Map()
+  documentStore.ocrTexts = new Map([
+    [
+      1,
+      'Decision No. 101/QD-HSU regarding academic regulation update and scholarship review.',
+    ],
+  ])
   documentStore.attachments = new Map(
     documentStore.documents
       .filter((d) => d.id <= 90)
@@ -77,6 +89,11 @@ export function resetDocuments() {
             isCurrent: true,
             uploadedBy: 1,
             uploadedAt: d.createdAt,
+            ocrStatus: d.id === 1 ? 'DONE' : d.id === 5 ? 'FAILED' : null,
+            ocrError: d.id === 5 ? 'Corrupted PDF page stream' : null,
+            ocrUpdatedAt:
+              d.id === 1 || d.id === 5 ? '2026-11-14T03:00:00Z' : null,
+            hasOcrText: d.id === 1,
           },
         ],
       ]),

@@ -49,6 +49,7 @@ type Options = Record<keyof DocumentDetail['lookups'], Lookup[]> & {
 type Props = {
   document: DocumentDetail | null
   direction: DocumentDirection
+  initialSummary?: string
   onClose: () => void
   onSaved: (document: DocumentDetail) => void
   onReloaded: (document: DocumentDetail) => void
@@ -59,6 +60,7 @@ type Props = {
 export default function DocumentFormDialog({
   document: initialDocument,
   direction,
+  initialSummary,
   onClose,
   onSaved,
   onReloaded,
@@ -312,7 +314,7 @@ export default function DocumentFormDialog({
       modalRef={modalRef}
       titleId="document-form-title"
       title={document ? 'Edit draft' : 'Create draft'}
-      formKey={`${document?.id ?? 'new'}-${document?.version ?? 0}-${initialDossierClosed ? 'closed' : 'open'}`}
+      formKey={`${document?.id ?? 'new'}-${document?.version ?? 0}-${initialDossierClosed ? 'closed' : 'open'}-${initialSummary ? 'ocr' : ''}`}
       modalMessage={error?.message}
       submitting={submitting}
       submitDisabled={unavailable || stale}
@@ -353,7 +355,7 @@ export default function DocumentFormDialog({
               required
               maxLength={1000}
               rows={3}
-              defaultValue={document?.summary ?? ''}
+              defaultValue={initialSummary ?? document?.summary ?? ''}
               aria-invalid={Boolean(fields.summary)}
               aria-describedby={fields.summary ? 'summary-error' : undefined}
               className="w-full rounded-lg border border-neutral-700 bg-neutral-950 p-3"

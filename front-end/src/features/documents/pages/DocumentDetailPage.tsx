@@ -77,6 +77,9 @@ function DocumentDetailView({ id }: { id: number }) {
   const [tabRevision, setTabRevision] = useState(0)
   const [tab, setTab] = useState(0)
   const [modal, setModal] = useState<'edit' | 'delete' | null>(null)
+  const [ocrSummaryPrefill, setOcrSummaryPrefill] = useState<
+    string | undefined
+  >(undefined)
   const [workflowLocked, setWorkflowLocked] = useState(false)
   const [workflowNotice, setWorkflowNotice] = useState('')
   const [workflowReadError, setWorkflowReadError] = useState('')
@@ -374,6 +377,14 @@ function DocumentDetailView({ id }: { id: number }) {
                   key={`${id}-${tabRevision}`}
                   documentId={id}
                   canManage={canEditDraft(user, doc)}
+                  onUseOcrSummary={
+                    canEditDraft(user, doc) && !workflowLocked
+                      ? (text) => {
+                          setOcrSummaryPrefill(text.trim().slice(0, 1000))
+                          setModal('edit')
+                        }
+                      : undefined
+                  }
                 />
               )}
               {tab === 2 &&
@@ -393,10 +404,15 @@ function DocumentDetailView({ id }: { id: number }) {
               <DocumentFormDialog
                 document={doc}
                 direction={doc.direction}
-                onClose={() => setModal(null)}
+                initialSummary={ocrSummaryPrefill}
+                onClose={() => {
+                  setModal(null)
+                  setOcrSummaryPrefill(undefined)
+                }}
                 onReloaded={setData}
                 onSaved={(document) => {
                   setModal(null)
+                  setOcrSummaryPrefill(undefined)
                   setData(document)
                   setTabRevision((n) => n + 1)
                 }}

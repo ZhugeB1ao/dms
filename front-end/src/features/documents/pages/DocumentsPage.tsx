@@ -81,6 +81,13 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
       : undefined
   const documentTypeId = positive(params.get('documentTypeId'))
   const departmentId = positive(params.get('departmentId'))
+  const keyword = params.get('keyword')?.trim() || undefined
+  const [searchInput, setSearchInput] = useState(keyword ?? '')
+  const [prevKeyword, setPrevKeyword] = useState(keyword)
+  if (keyword !== prevKeyword) {
+    setPrevKeyword(keyword)
+    setSearchInput(keyword ?? '')
+  }
   const normalized = new URLSearchParams({
     page: String(page),
     size: String(size),
@@ -89,6 +96,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   if (overdueOnly) normalized.set('overdueOnly', 'true')
   if (documentTypeId) normalized.set('documentTypeId', String(documentTypeId))
   if (departmentId) normalized.set('departmentId', String(departmentId))
+  if (keyword) normalized.set('keyword', keyword)
   const queryString = normalized.toString()
   const originalQuery = params.toString()
   const list = useFetch(
@@ -103,6 +111,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
             documentTypeId,
             departmentId,
             overdueOnly,
+            keyword,
           },
           signal,
         ),
@@ -114,6 +123,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         documentTypeId,
         departmentId,
         overdueOnly,
+        keyword,
       ],
     ),
   )
@@ -159,6 +169,20 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
       void navigate({ search: targetQuery, hash }, { replace: true })
   }, [originalQuery, targetQuery, hash, navigate])
   useEffect(() => () => action.current?.abort(), [queryString])
+  const trimmedSearch = searchInput.trim()
+  useEffect(() => {
+    if (trimmedSearch === (keyword ?? '')) return
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams(queryString)
+      if (trimmedSearch) next.set('keyword', trimmedSearch)
+      else next.delete('keyword')
+      next.set('page', '0')
+      setBusyKey(null)
+      setActionError('')
+      setParams(next)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [trimmedSearch, keyword, queryString, setParams])
   function change(key: string, value: string) {
     const next = new URLSearchParams(queryString)
     if (value) next.set(key, value)
@@ -246,6 +270,9 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         ))}
       </nav>
       <CrudToolbar
+        search={searchInput}
+        onSearchChange={setSearchInput}
+        searchAriaLabel="Search documents and OCR text"
         statusFilter={status ?? ''}
         onStatusFilterChange={(value) => change('status', value)}
         statusOptions={[

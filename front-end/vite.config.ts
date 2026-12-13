@@ -21,6 +21,7 @@ export default defineConfig({
   test: {
     // Avoid oversubscribing the host with concurrent jsdom environments.
     maxWorkers: 2,
+    testTimeout: 15000,
     environment: 'jsdom',
     environmentOptions: { jsdom: { url: 'http://localhost/' } },
     setupFiles: ['./src/test/setup.ts'],

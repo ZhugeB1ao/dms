@@ -340,3 +340,76 @@ it('disables Download while preview loads and surfaces preview download errors i
   expect(await dialog.findByRole('alert')).toHaveTextContent(/permission/)
   expect(dialog.getByTitle('Sample document.pdf')).toBeInTheDocument()
 })
+
+it('hides OCR controls on DOCX, runs on-demand OCR to DONE on scan files, and wires Use as summary', async () => {
+  const onUseOcrSummary = vi.fn()
+  const { data } = await authHttp.post('/auth/login', {
+    username: 'admin',
+    password: 'Demo12345!',
+  })
+  session.set(data.accessToken, data.refreshToken)
+  render(
+    <DocumentAttachmentsTab
+      documentId={4}
+      canManage={true}
+      onUseOcrSummary={onUseOcrSummary}
+    />,
+  )
+  const user = userEvent.setup()
+  await screen.findByText('Sample document.pdf')
+
+  await user.upload(
+    screen.getByLabelText(/Upload attachment/i),
+    new File(['docx-bytes'], 'report.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }),
+  )
+  const docxRow = (await screen.findByText('report.docx')).closest('li')!
+  expect(within(docxRow).queryByRole('button', { name: /OCR/i })).toBeNull()
+
+  const pdfRow = screen.getByText('Sample document.pdf').closest('li')!
+  await user.click(within(pdfRow).getByRole('button', { name: 'Run OCR' }))
+  expect(
+    await within(pdfRow).findByRole('progressbar', {
+      name: /OCR progress for Sample document\.pdf/,
+    }),
+  ).toBeInTheDocument()
+
+  const viewOcrBtn = await within(pdfRow).findByRole(
+    'button',
+    { name: 'View OCR' },
+    { timeout: 3500 },
+  )
+  await user.click(viewOcrBtn)
+
+  const ocrDialogEl = await screen.findByRole('dialog', {
+    name: /Sample document\.pdf/,
+  })
+  const ocrDialog = within(ocrDialogEl)
+  await ocrDialog.findByText(/Extracted OCR text from Sample document\.pdf/)
+  await user.click(ocrDialog.getByRole('button', { name: 'Use as summary' }))
+  expect(onUseOcrSummary).toHaveBeenCalledWith(
+    expect.stringContaining('Extracted OCR text from Sample document.pdf'),
+  )
+})
+
+it('shows failed OCR error and Retry OCR on read-only documents without exposing Upload/Replace/Delete', async () => {
+  await renderAttachmentsTab(5, false)
+  const user = userEvent.setup()
+  await screen.findByText('Sample document.pdf')
+  expect(screen.getByText('OCR failed')).toBeVisible()
+  expect(screen.getByText('Corrupted PDF page stream')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'View error' }))
+  const dialog = within(
+    await screen.findByRole('dialog', { name: /Sample document\.pdf/ }),
+  )
+  expect(await dialog.findByRole('alert')).toHaveTextContent(
+    'Original file is intact.',
+  )
+  expect(dialog.queryByRole('button', { name: 'Use as summary' })).toBeNull()
+  expect(dialog.getByRole('button', { name: 'Retry OCR' })).toBeEnabled()
+})
