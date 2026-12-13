@@ -52,7 +52,7 @@ class AuthFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         refreshTokens.deleteAll();
-        bob.set(AccountInfo.newBuilder().setId(7).setUsername("bob").setRole("EMPLOYEE").setDepartmentId(2)
+        bob.set(AccountInfo.newBuilder().setId(7).setUsername("bob").setRole("USER").setDepartmentId(2)
                 .setActive(true).setMustChangePassword(true).build());
         when(accounts.credentials(any())).thenReturn(Optional.empty());
         when(accounts.credentials("bob")).thenAnswer(i ->
@@ -111,7 +111,7 @@ class AuthFlowIntegrationTest {
         assertThat(v.getIsValid()).isTrue();
         assertThat(v.getUserId()).isEqualTo(7);
         assertThat(v.getUsername()).isEqualTo("bob");
-        assertThat(v.getRole()).isEqualTo("EMPLOYEE");
+        assertThat(v.getRole()).isEqualTo("USER");
         assertThat(v.getDepartmentId()).isEqualTo(2);
         assertThat(refreshTokens.count()).isEqualTo(1);
     }
@@ -198,6 +198,34 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
+    void logout_withNullOrBlankToken_returns200WithoutError() throws Exception {
+        mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"  \"}"))
+                .andExpect(status().isOk());
+        verify(accounts, never()).bumpTokenVersion(anyLong());
+    }
+
+    @Test
+    void replayRevokedOrRepeatedLogoutDoesNotBumpNewSession() throws Exception {
+        String[] s1 = loginAsBob();
+        mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"%s\"}".formatted(s1[1]))).andExpect(status().isOk());
+
+        // Đăng nhập phiên mới (tokenVersion = 1)
+        String[] s2 = loginAsBob();
+        assertThat(validate(s2[0]).getIsValid()).isTrue();
+
+        // Gọi lại logout hoặc refresh bằng token đã thu hồi từ phiên trước không làm văng s2
+        mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"%s\"}".formatted(s1[1]))).andExpect(status().isOk());
+        refresh(s1[1]).andExpect(status().isUnauthorized());
+        verify(accounts, times(1)).bumpTokenVersion(7L);
+        assertThat(validate(s2[0]).getIsValid()).isTrue();
+    }
+
+    @Test
     void refresh_unknownOrBlankToken() throws Exception {
         refresh("not-a-real-token").andExpect(status().isUnauthorized());
         refresh("").andExpect(status().isBadRequest());
@@ -245,5 +273,37 @@ class AuthFlowIntegrationTest {
         });
 
         assertThat(Status.fromThrowable(error.get()).getCode()).isEqualTo(Status.Code.UNAVAILABLE);
+    }
+
+    // ── Nhật ký sự kiện xác thực ───────────────────────────────────────────────
+
+    @Test
+    void auditLinesCoverLoginFailureSuccessReuseAndLogout_withoutSecretsOrLogInjection() throws Exception {
+        var audit = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("AUDIT");
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        audit.addAppender(appender);
+        try {
+            login("bob", "wrong-password-123").andExpect(status().isUnauthorized());
+            login("ev\\nil" + "x".repeat(100), "Temp@1234").andExpect(status().isUnauthorized());
+            String[] t = loginAsBob();
+            String used = t[1];
+            refresh(used).andExpect(status().isOk());
+            refresh(used).andExpect(status().isUnauthorized()); // dùng lại token đã xoay vòng
+            String[] again = loginAsBob();
+            mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"refreshToken\":\"%s\"}".formatted(again[1]))).andExpect(status().isOk());
+        } finally {
+            audit.detachAppender(appender);
+        }
+
+        var lines = appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
+        assertThat(lines).anyMatch(l -> l.equals("auth.login-failed bob reason=bad-credentials"));
+        assertThat(lines).anyMatch(l -> l.equals("auth.login bob userId=7"));
+        assertThat(lines).anyMatch(l -> l.startsWith("auth.token-reuse user:7"));
+        assertThat(lines).anyMatch(l -> l.startsWith("auth.logout user:7"));
+        // username lạ: không còn ký tự điều khiển và bị cắt còn 64 ký tự
+        assertThat(lines).anyMatch(l -> l.startsWith("auth.login-failed ev_il") && l.split(" ")[1].length() == 64);
+        assertThat(lines).noneMatch(l -> l.contains("wrong-password-123") || l.contains("Temp@1234"));
     }
 }

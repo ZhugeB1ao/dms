@@ -41,27 +41,38 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest req) {
         if (req.username() == null || req.password() == null) throw badCredentials();
-        Credentials credentials = accounts.credentials(req.username()).orElseThrow(AuthService::badCredentials);
-        if (!passwordEncoder.matches(req.password(), credentials.getPasswordHash())) throw badCredentials();
+        Credentials credentials = accounts.credentials(req.username()).orElse(null);
+        if (credentials == null || !passwordEncoder.matches(req.password(), credentials.getPasswordHash())) {
+            Audit.log("auth.login-failed", req.username(), "reason=bad-credentials");
+            throw badCredentials();
+        }
 
         AccountInfo user = credentials.getAccount();
         if (!user.getActive()) {
+            Audit.log("auth.login-failed", req.username(), "reason=inactive");
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account has been unactivated!");
         }
 
         String rawRefreshToken = UUID.randomUUID().toString();
         saveRefreshToken(user, rawRefreshToken);
+        Audit.log("auth.login", req.username(), "userId=" + user.getId());
         return respond(user, rawRefreshToken);
     }
 
     @Transactional
     public void logout(RefreshTokenRequest req) {
+        if (req == null || req.refreshToken() == null || req.refreshToken().isBlank()) {
+            return;
+        }
         String tokenHash = hashSha256(req.refreshToken());
 
-        refreshTokenRepository.findByTokenHash(tokenHash).ifPresent(token -> {
-            token.setRevokedAt(Instant.now());
-            refreshTokenRepository.save(token);
-            accounts.bumpTokenVersion(token.getUserId());
+        refreshTokenRepository.findByTokenHashForUpdate(tokenHash).ifPresent(token -> {
+            if (!token.isRevoked() && !token.isExpired()) {
+                token.setRevokedAt(Instant.now());
+                refreshTokenRepository.save(token);
+                accounts.bumpTokenVersion(token.getUserId());
+                Audit.log("auth.logout", "user:" + token.getUserId(), "sessions=revoked");
+            }
         });
     }
 
@@ -72,16 +83,20 @@ public class AuthService {
         }
 
         String tokenHash = hashSha256(req.refreshToken());
-        RefreshToken oldToken = refreshTokenRepository.findByTokenHash(tokenHash)
+        RefreshToken oldToken = refreshTokenRepository.findByTokenHashForUpdate(tokenHash)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token is invalid!"));
-        if (oldToken.isRevoked() || oldToken.getReplacedBy() != null) {
-            accounts.bumpTokenVersion(oldToken.getUserId());
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
-                    "Security warning: Token has been used. All login session has been revoked!");
-        }
-
         if (oldToken.isExpired()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token has expired, please login again!");
+        }
+
+        if (oldToken.isRevoked() || oldToken.getReplacedBy() != null) {
+            // Chỉ thu hồi toàn bộ phiên nếu token cũ vẫn thuộc tokenVersion hiện tại (tránh DoS từ token đã thu hồi ở phiên trước)
+            accounts.find(oldToken.getUserId())
+                    .filter(u -> u.getTokenVersion() == oldToken.getTokenVersion())
+                    .ifPresent(u -> accounts.bumpTokenVersion(u.getId()));
+            Audit.log("auth.token-reuse", "user:" + oldToken.getUserId(), "sessions=revoked");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Security warning: Token has been used. All login session has been revoked!");
         }
 
         AccountInfo user = accounts.find(oldToken.getUserId())
