@@ -198,7 +198,10 @@ export const chatApi = {
     }
   },
 
-  async synthesizeSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
+  async synthesizeSpeech(
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<Blob | null> {
     const endpoint = `${env.apiBaseUrl}/ai/tts`
     const res = await fetchWithAuthRetry(endpoint, (bearer) => ({
       method: 'POST',
@@ -210,6 +213,8 @@ export const chatApi = {
       signal,
     }))
 
-    return res.blob()
+    if (res.status === 204) return null
+    const blob = await res.blob()
+    return blob.size > 0 ? blob : null
   },
 }

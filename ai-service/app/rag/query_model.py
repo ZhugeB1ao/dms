@@ -27,37 +27,39 @@ def get_qdrant() -> QdrantClient:
     return _qdrant
 
 
-def build_acl_filter(caller: Optional[Caller]) -> Optional[models.Filter]:
-    """Build mandatory fail-closed Qdrant ACL filter from authenticated Caller."""
-    if caller is None:
-        raise PermissionError("Caller is required for ACL filtering")
+def build_acl_filter(caller: Optional[Caller]) -> models.Filter:
+    """Build mandatory fail-closed Qdrant ACL filter matching DocumentService.visibleTo."""
+    if caller is None or caller.user_id is None:
+        raise PermissionError("Caller with user_id is required for ACL filtering")
     role = (caller.role or "").strip().upper()
+    non_draft = models.FieldCondition(
+        key=cfg.FIELD_STATUS,
+        match=models.MatchAny(any=list(cfg.VISIBLE_NON_DRAFT_STATUSES)),
+    )
+    mine = models.FieldCondition(key=cfg.FIELD_OWNER_ID, match=models.MatchValue(value=caller.user_id))
     if role == "ADMIN":
-        return None
-    if role == "MANAGER":
+        return models.Filter(should=[mine, non_draft])
+    if role in ("MANAGER", "EMPLOYEE"):
         if caller.department_id is None:
-            raise PermissionError("MANAGER caller must have department_id")
+            raise PermissionError(f"{role} caller must have department_id")
         return models.Filter(
             should=[
-                models.FieldCondition(
-                    key=cfg.FIELD_DEPARTMENT_ID, match=models.MatchValue(value=caller.department_id)
-                ),
-                models.FieldCondition(key=cfg.FIELD_STATUS, match=models.MatchValue(value=cfg.STATUS_PUBLISHED)),
-            ]
-        )
-    if role == "EMPLOYEE":
-        if caller.user_id is None or caller.department_id is None:
-            raise PermissionError("EMPLOYEE caller must have user_id and department_id")
-        return models.Filter(
-            should=[
-                models.FieldCondition(key=cfg.FIELD_OWNER_ID, match=models.MatchValue(value=caller.user_id)),
-                models.FieldCondition(key=cfg.FIELD_ASSIGNEE_IDS, match=models.MatchValue(value=caller.user_id)),
+                mine,
                 models.Filter(
                     must=[
-                        models.FieldCondition(
-                            key=cfg.FIELD_DEPARTMENT_ID, match=models.MatchValue(value=caller.department_id)
+                        non_draft,
+                        models.Filter(
+                            should=[
+                                models.FieldCondition(
+                                    key=cfg.FIELD_DEPARTMENT_ID,
+                                    match=models.MatchValue(value=caller.department_id),
+                                ),
+                                models.FieldCondition(
+                                    key=cfg.FIELD_ASSIGNEE_IDS,
+                                    match=models.MatchValue(value=caller.user_id),
+                                ),
+                            ]
                         ),
-                        models.FieldCondition(key=cfg.FIELD_STATUS, match=models.MatchValue(value=cfg.STATUS_PUBLISHED)),
                     ]
                 ),
             ]
@@ -133,6 +135,8 @@ def retrieve(
     legs = [(leg, query) for text in search_texts for leg, query in _legs(text).items()]
     ef = models.SearchParams(hnsw_ef=cfg.HNSW_EF)
     qdrant = get_qdrant()
+    if hasattr(qdrant, "collection_exists") and not qdrant.collection_exists(cfg.QDRANT_COLLECTION):
+        return []
 
     if len(legs) == 1:
         (leg, query), = legs

@@ -59,7 +59,7 @@ def _parse_department_id(raw: Optional[str], role: str) -> Optional[int]:
 def _verify_gateway_secret(headers: Mapping[str, str]) -> None:
     expected = cfg.GATEWAY_SHARED_SECRET
     if not expected:
-        return
+        raise HTTPException(status_code=401, detail="Gateway shared secret is not configured")
     provided = headers.get("X-Gateway-Secret")
     if provided is None or not _const_eq(provided, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing gateway secret")

@@ -238,7 +238,10 @@ def _extract_pdf(data: bytes) -> Result:
             )
             if is_scan:
                 ocr_pages += 1
-                pix = page.get_pixmap(dpi=cfg.OCR_DPI, alpha=False)
+                max_pt = max(float(page.rect.width), float(page.rect.height), 1.0)
+                zoom = min(cfg.OCR_DPI / 72.0, 4000.0 / max_pt)
+                effective_dpi = max(1, round(zoom * 72))
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
                 if cfg.OCR_ENGINE == "paddle_vl":
                     page_text = paddle_vl.parse(pix.tobytes("png"), pdf=False)
                 else:
@@ -247,7 +250,7 @@ def _extract_pdf(data: bytes) -> Result:
                     )
                     if pix.n == 3:
                         img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-                    page_text = _ocr_array(img, source_dpi=cfg.OCR_DPI)
+                    page_text = _ocr_array(img, source_dpi=effective_dpi)
             else:
                 page_text = _extract_digital_page(page, raw_text)
 

@@ -8,12 +8,14 @@ import com.example.documentservice.dto.HistoryResponse;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.entity.*;
 import com.example.documentservice.messaging.EmbedJobPublisher;
+import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.DossierRepository;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -29,12 +31,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DocumentService {
     private final DocumentRepository documents;
     private final DocumentHistoryRepository histories;
     private final DossierRepository dossiers;
+    private final AttachmentRepository attachments;
     private final CatalogClient catalog;
     private final EmbedJobPublisher embedJobPublisher;
     private final TransactionTemplate tx;
@@ -76,13 +80,24 @@ public class DocumentService {
 
     public DocumentResponse update(Caller caller, long id, DocumentRequest req) {
         validate(req);
-        return tx.execute(s -> {
+        DocumentResponse updated = tx.execute(s -> {
             Document existing = findEditableDraft(caller, id);
             validateDossierChange(caller, existing.getDossierId(), req.dossierId());
             Document d = save(apply(existing, req));
             record(d, HistoryAction.UPDATE, DocumentStatus.DRAFT, caller);
             return DocumentResponse.from(d);
         });
+        for (Attachment att : attachments.findByDocumentIdAndIsCurrentTrueOrderByIdDesc(id)) {
+            if (att.getOcrStatus() == OcrStatus.DONE) {
+                try {
+                    embedJobPublisher.publishUpsert(att.getId(), id);
+                } catch (RuntimeException e) {
+                    log.warn("Best-effort embed job publish failed on document {} update for attachment {}: {}",
+                            id, att.getId(), e.getMessage());
+                }
+            }
+        }
+        return updated;
     }
 
     /** Xóa mềm: chỉ đặt deleted_at, dòng và history vẫn còn trong DB. */

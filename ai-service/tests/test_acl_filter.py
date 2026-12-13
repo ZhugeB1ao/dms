@@ -38,19 +38,19 @@ def qdrant_acl_client(monkeypatch):
             "text": "Noi dung du thao noi bo phong 1 cua nhan vien 10",
             "paragraph_index": 0,
         },
-        # Dept 1 assigned to employee 10 (owned by someone else, DRAFT)
+        # Dept 1 PENDING_PUBLICATION owned by 20, assigned to 30
         {
             "id": 102,
             "document_id": 2,
             "attachment_id": 12,
-            "file_name": "dept1_assigned_to_10.pdf",
-            "summary": "Assigned to employee 10",
+            "file_name": "dept1_pending.pdf",
+            "summary": "Dept 1 pending publication",
             "department_id": 1,
             "owner_id": 20,
-            "assignee_ids": [10, 30],
-            "status": "DRAFT",
+            "assignee_ids": [30],
+            "status": "PENDING_PUBLICATION",
             "direction": "INCOMING",
-            "text": "Cong van giao cho nhan vien 10 xu ly",
+            "text": "Cong van cho cong bo phong 1",
             "paragraph_index": 0,
         },
         # Dept 1 PUBLISHED owned by employee 20
@@ -68,7 +68,7 @@ def qdrant_acl_client(monkeypatch):
             "text": "Thong bao ban hanh chinh thuc cua phong 1",
             "paragraph_index": 0,
         },
-        # Dept 1 colleague DRAFT (owner 20, not assigned to 10)
+        # Dept 1 colleague DRAFT (owner 20, assignee 10 ignored while DRAFT)
         {
             "id": 104,
             "document_id": 4,
@@ -77,7 +77,7 @@ def qdrant_acl_client(monkeypatch):
             "summary": "Dept 1 colleague draft",
             "department_id": 1,
             "owner_id": 20,
-            "assignee_ids": [30],
+            "assignee_ids": [10],
             "status": "DRAFT",
             "direction": "INTERNAL",
             "text": "Du thao rieng cua nhan vien 20 phong 1",
@@ -111,6 +111,36 @@ def qdrant_acl_client(monkeypatch):
             "status": "PUBLISHED",
             "direction": "OUTGOING",
             "text": "Quyet dinh ban hanh cong khai cua phong 2",
+            "paragraph_index": 0,
+        },
+        # Dept 2 PENDING_PUBLICATION assigned to employee 10 in Dept 1 as approver
+        {
+            "id": 203,
+            "document_id": 7,
+            "attachment_id": 17,
+            "file_name": "dept2_approver_10.pdf",
+            "summary": "Cross-dept assigned to employee 10",
+            "department_id": 2,
+            "owner_id": 99,
+            "assignee_ids": [10],
+            "status": "PENDING_PUBLICATION",
+            "direction": "INCOMING",
+            "text": "Cong van phong 2 gui nhan vien 10 duyet",
+            "paragraph_index": 0,
+        },
+        # Admin user 1 own DRAFT
+        {
+            "id": 301,
+            "document_id": 8,
+            "attachment_id": 18,
+            "file_name": "admin_own_draft.pdf",
+            "summary": "Admin own draft",
+            "department_id": 1,
+            "owner_id": 1,
+            "assignee_ids": [],
+            "status": "DRAFT",
+            "direction": "INTERNAL",
+            "text": "Du thao rieng cua quan tri vien",
             "paragraph_index": 0,
         },
     ]
@@ -164,8 +194,8 @@ def _query_dense_doc_ids(client: QdrantClient, caller: Caller) -> set[int]:
 def test_employee_acl_filter_in_memory_qdrant(qdrant_acl_client):
     emp = Caller(user_id=10, role="EMPLOYEE", department_id=1)
 
-    expected = {1, 2, 3}  # own DRAFT (1), assigned (2), dept 1 PUBLISHED (3)
-    forbidden = {4, 5, 6}  # colleague dept 1 DRAFT (4), dept 2 DRAFT (5), dept 2 PUBLISHED (6)
+    expected = {1, 2, 3, 7}  # own DRAFT (1), dept1 PENDING (2), dept1 PUBLISHED (3), assigned cross-dept PENDING (7)
+    forbidden = {4, 5, 6, 8}  # colleague/other DRAFTs (4,5,8), cross-dept unassigned PUBLISHED (6)
 
     assert _scroll_doc_ids(qdrant_acl_client, emp) == expected
     assert _query_dense_doc_ids(qdrant_acl_client, emp) == expected
@@ -175,12 +205,15 @@ def test_employee_acl_filter_in_memory_qdrant(qdrant_acl_client):
     assert retrieved_doc_ids == expected
     assert retrieved_doc_ids.isdisjoint(forbidden)
 
+    emp_dept2 = Caller(user_id=88, role="EMPLOYEE", department_id=2)
+    assert _scroll_doc_ids(qdrant_acl_client, emp_dept2) == {6, 7}
+
 
 def test_manager_acl_filter_in_memory_qdrant(qdrant_acl_client):
     mgr = Caller(user_id=50, role="MANAGER", department_id=1)
 
-    expected = {1, 2, 3, 4, 6}  # all dept 1 (1,2,3,4) + dept 2 PUBLISHED (6)
-    forbidden = {5}  # dept 2 DRAFT (5)
+    expected = {2, 3}  # same-dept non-DRAFT docs (PENDING_PUBLICATION=2, PUBLISHED=3)
+    forbidden = {1, 4, 5, 6, 7, 8}  # colleague DRAFTs (1,4), cross-dept unassigned/other (5,6,7,8)
 
     assert _scroll_doc_ids(qdrant_acl_client, mgr) == expected
     assert _query_dense_doc_ids(qdrant_acl_client, mgr) == expected
@@ -191,15 +224,27 @@ def test_manager_acl_filter_in_memory_qdrant(qdrant_acl_client):
     assert retrieved_doc_ids.isdisjoint(forbidden)
 
 
-def test_admin_acl_filter_sees_all_documents(qdrant_acl_client):
+def test_admin_acl_filter_sees_non_draft_and_own_draft(qdrant_acl_client):
     admin = Caller(user_id=1, role="ADMIN", department_id=None)
 
-    assert qm.build_acl_filter(admin) is None
-    assert _scroll_doc_ids(qdrant_acl_client, admin) == {1, 2, 3, 4, 5, 6}
-    assert _query_dense_doc_ids(qdrant_acl_client, admin) == {1, 2, 3, 4, 5, 6}
+    expected = {2, 3, 6, 7, 8}  # all non-DRAFT (2,3,6,7) + own DRAFT (8), never others' DRAFTs (1,4,5)
+    assert qm.build_acl_filter(admin) is not None
+    assert _scroll_doc_ids(qdrant_acl_client, admin) == expected
+    assert _query_dense_doc_ids(qdrant_acl_client, admin) == expected
 
     hits = qm.retrieve("cong van du thao", caller=admin, top_k=20)
-    assert {h["payload"]["document_id"] for h in hits} == {1, 2, 3, 4, 5, 6}
+    assert {h["payload"]["document_id"] for h in hits} == expected
+
+
+def test_missing_identity_fields_fail_closed():
+    for bad in (
+        Caller(user_id=None, role="ADMIN", department_id=None),
+        Caller(user_id=None, role="MANAGER", department_id=1),
+        Caller(user_id=10, role="MANAGER", department_id=None),
+        Caller(user_id=10, role="EMPLOYEE", department_id=None),
+    ):
+        with pytest.raises(PermissionError):
+            qm.build_acl_filter(bad)
 
 
 @pytest.mark.parametrize("bad_role", ["GUEST", "USER", "", "SUPERADMIN", None])

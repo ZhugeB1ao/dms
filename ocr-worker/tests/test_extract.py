@@ -123,3 +123,24 @@ def test_extract_permanent_errors_raise_expected_exceptions(monkeypatch):
     monkeypatch.setattr(cfg, "OCR_MAX_PAGES", 2)
     with pytest.raises(extract.UnreadableFile):
         extract.extract(big.tobytes(), "too-many.pdf")
+
+
+def test_extract_caps_oversized_pdf_page_rasterization(monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page(width=3000, height=3000)
+    png_bytes = _build_png_with_text("LARGE PAGE")
+    page.insert_image(pymupdf.Rect(50, 50, 500, 200), stream=png_bytes)
+
+    seen_shapes = []
+    monkeypatch.setattr(
+        extract.preprocess,
+        "preprocess_image",
+        lambda image, source_dpi=None, target_dpi=300: (seen_shapes.append(image.shape[:2]) or image),
+    )
+    monkeypatch.setattr(extract.pytesseract, "image_to_string", lambda *_a, **_kw: "Oversized OK")
+
+    result = extract.extract(doc.tobytes(), "oversized.pdf")
+
+    assert len(seen_shapes) == 1
+    assert max(seen_shapes[0]) <= 4000
+    assert result.text == "Oversized OK"

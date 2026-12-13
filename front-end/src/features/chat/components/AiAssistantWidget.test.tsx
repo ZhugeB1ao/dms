@@ -491,4 +491,38 @@ describe('AiAssistantWidget', () => {
       '/documents/1',
     )
   })
+
+  it('shows a notice instead of playing audio when TTS returns 204 No Content', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.post('/api/ai/ask/stream', () => {
+        const sse = [
+          'data: {"event":"delta","text":"[doc.pdf, document_id: 1]"}',
+          'data: [DONE]',
+          '',
+        ].join('\n\n')
+        return new HttpResponse(sse, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }),
+      http.post('/api/ai/tts', () => new HttpResponse(null, { status: 204 })),
+    )
+
+    renderWidget()
+    await user.click(screen.getByRole('button', { name: 'Open AI Assistant' }))
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Enter your question' }),
+      'Citation only',
+    )
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(await screen.findByText('[doc.pdf, document_id: 1]')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Listen' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No speakable text available for this response.',
+    )
+    expect(audioInstances).toHaveLength(0)
+  })
 })

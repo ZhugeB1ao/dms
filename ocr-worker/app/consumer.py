@@ -129,6 +129,13 @@ def _safe_nack(ch, delivery_tag: int) -> None:
         ch.basic_nack(delivery_tag, requeue=True)
 
 
+def _dispatch_callback(conn, callback) -> None:
+    try:
+        conn.add_callback_threadsafe(callback)
+    except Exception as exc:
+        logger.warning("Could not schedule RabbitMQ ack/nack: %s", exc)
+
+
 def _work(conn, ch, delivery_tag: int, body: bytes) -> None:
     try:
         payload = json.loads(body.decode("utf-8"))
@@ -138,7 +145,7 @@ def _work(conn, ch, delivery_tag: int, body: bytes) -> None:
         queued_at = payload.get("queuedAt")
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         logger.warning("Discarding malformed OCR job payload (tag=%s): %s", delivery_tag, exc)
-        conn.add_callback_threadsafe(functools.partial(_safe_ack, ch, delivery_tag))
+        _dispatch_callback(conn, functools.partial(_safe_ack, ch, delivery_tag))
         return
 
     try:
@@ -147,10 +154,10 @@ def _work(conn, ch, delivery_tag: int, body: bytes) -> None:
         logger.exception("Transient OCR failure for attachment %s; backing off %ss", attachment_id, cfg.OCR_JOB_BACKOFF_S)
         if cfg.OCR_JOB_BACKOFF_S > 0:
             time.sleep(cfg.OCR_JOB_BACKOFF_S)
-        conn.add_callback_threadsafe(functools.partial(_safe_nack, ch, delivery_tag))
+        _dispatch_callback(conn, functools.partial(_safe_nack, ch, delivery_tag))
         return
 
-    conn.add_callback_threadsafe(functools.partial(_safe_ack, ch, delivery_tag))
+    _dispatch_callback(conn, functools.partial(_safe_ack, ch, delivery_tag))
 
 
 def run_forever() -> None:

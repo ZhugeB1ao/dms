@@ -318,4 +318,28 @@ class InternalAttachmentControllerTest {
 
         verify(embedJobPublisher).publishDelete(null, doc.getId());
     }
+
+    @Test
+    void draftUpdate_republishesUpsertEmbedJobsOnlyForDoneCurrentAttachments() throws Exception {
+        Document doc = createDoc(DocumentStatus.DRAFT, null);
+        Attachment doneAtt = createAttachment(doc.getId(), "done.pdf", OcrStatus.DONE, Instant.now());
+        Attachment pendingAtt = createAttachment(doc.getId(), "pending.pdf", null, null);
+
+        mvc.perform(asOwner(put("/api/documents/" + doc.getId()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "direction": "INCOMING",
+                                  "docTypeId": 1,
+                                  "summary": "Trích yếu đã cập nhật",
+                                  "urgencyId": 2,
+                                  "confidentialityId": 3
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary").value("Trích yếu đã cập nhật"));
+
+        verify(embedJobPublisher).publishUpsert(doneAtt.getId(), doc.getId());
+        verify(embedJobPublisher, never()).publishUpsert(pendingAtt.getId(), doc.getId());
+    }
 }

@@ -217,6 +217,14 @@ export function AiAssistantWidget() {
     try {
       const blob = await chatApi.synthesizeSpeech(text, controller.signal)
       if (controller.signal.aborted) return
+      if (!blob) {
+        stopTts()
+        setTtsError({
+          messageId: message.id,
+          text: 'No speakable text available for this response.',
+        })
+        return
+      }
 
       const url = URL.createObjectURL(blob)
       audioUrlRef.current = url

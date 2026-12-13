@@ -142,3 +142,16 @@ def test_work_nacks_with_requeue_on_transient_failure_and_acks_invalid_json(monk
     consumer._work(conn, ch, 2, json.dumps({"attachmentId": 42, "queuedAt": "2026-12-13T10:00:00Z"}).encode())
     scheduled.pop()()
     assert ch.actions[-1] == ("nack", 2, True)
+
+
+def test_work_handles_closed_connection_callback_without_crashing(monkeypatch):
+    class ClosedConn:
+        def add_callback_threadsafe(self, _fn):
+            raise RuntimeError("Stream connection closed")
+
+    monkeypatch.setattr(cfg, "OCR_JOB_BACKOFF_S", 0)
+    monkeypatch.setattr(consumer, "process", lambda *_a, **_kw: None)
+    consumer._work(ClosedConn(), object(), 10, json.dumps({"attachmentId": 42}).encode())
+
+    monkeypatch.setattr(consumer, "process", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("transient")))
+    consumer._work(ClosedConn(), object(), 11, json.dumps({"attachmentId": 42}).encode())

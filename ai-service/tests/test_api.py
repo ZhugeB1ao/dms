@@ -388,3 +388,35 @@ def test_stt_silence_and_tts_elevenlabs_fallback_to_google(client, monkeypatch):
     assert r_tts.status_code == 200
     assert r_tts.headers["content-type"] == "audio/mpeg"
     assert r_tts.content == b"ID3-GOOGLE-FALLBACK"
+
+
+def test_blank_gateway_secret_fails_closed(client, monkeypatch):
+    monkeypatch.setattr(cfg, "GATEWAY_SHARED_SECRET", "")
+    headers = gateway_headers(user_id=1, role="ADMIN", department_id=None, secret="")
+    assert client.post("/ask", json={"question": "test"}, headers=headers).status_code == 401
+    assert client.post("/ask/stream", json={"question": "test"}, headers=headers).status_code == 401
+    assert client.post("/stt", headers=headers).status_code == 401
+    assert client.post("/tts", json={"text": "hello"}, headers=headers).status_code == 401
+    assert client.post("/embed", json={"document_id": 1, "attachment_id": 1, "text": "x"}, headers=headers).status_code == 401
+
+
+def test_missing_qdrant_collection_returns_no_result_not_502(client, monkeypatch):
+    empty_qdrant = qm.QdrantClient(":memory:")
+    monkeypatch.setattr(qm, "get_qdrant", lambda: empty_qdrant)
+    monkeypatch.setattr(qm.query_rewrite, "rewrite", lambda q: None)
+    monkeypatch.setattr(
+        encoders,
+        "encode_texts",
+        lambda texts, batch_size=None: np.ones((len(texts), cfg.EMBED_DIM), dtype=np.float32),
+    )
+
+    resp = client.post(
+        "/ask",
+        json={"question": "Quy định xử lý công văn đến là gì?"},
+        headers=gateway_headers(user_id=10, role="EMPLOYEE", department_id=1),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["in_scope"] is False
+    assert body["answer"] == cfg.NO_RESULT_ANSWER
+    assert body["sources"] == []
