@@ -1,0 +1,23 @@
+# Normalize administrative abbreviations and citations before TTS
+{"pattern": "\\b(\\d+)\\s*/\\s*(\\d{4})\\s*/\\s*(?=(?:TT|NĐ|QĐ|VBHN)-)", "replace": "\\1 năm \\2 "}
+{"pattern": "\\b(\\d+)\\s*/\\s*(?=(?:QĐ|TB|NQ|TT|VBHN|NĐ|QC)-)", "replace": "\\1 "}
+{"pattern": "\\bQĐ\\s*-\\s*ĐHHS\\b", "replace": "Quyết định Đại học Hoa Sen"}
+{"pattern": "\\bTB-ĐHHS\\b", "replace": "Thông báo Đại học Hoa Sen"}
+{"pattern": "\\bNQ-ĐHHS\\b", "replace": "Nghị quyết Đại học Hoa Sen"}
+{"pattern": "\\bQĐ-BGH\\b", "replace": "Quyết định Ban Giám hiệu"}
+{"pattern": "\\bP\\.\\s*HCNS\\b", "replace": "Phòng Hành chính Nhân sự"}
+{"pattern": "\\bP\\.\\s*TC-?KT\\b", "replace": "Phòng Tài chính Kế toán"}
+{"pattern": "\\bP\\.\\s*CNTT\\b", "replace": "Phòng Công nghệ thông tin"}
+{"pattern": "\\bP\\.\\s*ĐTĐH\\b", "replace": "Phòng Đào tạo đại học"}
+{"pattern": "\\bĐHHS\\b", "replace": "Đại học Hoa Sen"}
+{"pattern": "\\bHSU\\b", "replace": "Đại học Hoa Sen"}
+{"pattern": "\\bBGH\\b", "replace": "Ban Giám hiệu"}
+{"pattern": "(?<!\\d)0?([1-9]|[12]\\d|3[01])/0?([1-9]|1[0-2])/(\\d{4})(?!\\d)", "replace": "\\1 tháng \\2 năm \\3"}
+{"pattern": "(\\d{4})\\s*-\\s*(\\d{4})", "replace": "\\1 đến \\2"}
+{"pattern": ">=\\s*(\\d+(?:[.,]\\d+)?)", "replace": "lớn hơn hoặc bằng \\1"}
+{"pattern": "<=\\s*(\\d+(?:[.,]\\d+)?)", "replace": "nhỏ hơn hoặc bằng \\1"}
+{"pattern": "(?<![\\w<])<\\s*(\\d+(?:[.,]\\d+)?)", "replace": "nhỏ hơn \\1"}
+{"pattern": "(\\d+(?:[.,]\\d+)?)\\s*%", "replace": "\\1 phần trăm"}
+{"pattern": "\\[([^\\]]+)\\]\\([^)]+\\)", "replace": "\\1"}
+{"pattern": "\\[\\s*[^\\]]+\\s*\\]", "replace": ""}
+{"pattern": "[*_`#>-]{2,}", "replace": " "}

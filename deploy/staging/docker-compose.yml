@@ -175,6 +175,7 @@ services:
       DEPARTMENT_SERVICE_URL: http://department-service:8082
       ORGANIZATION_SERVICE_URL: http://organization-service:8083
       DOCUMENT_SERVICE_URL: http://document-service:8085
+      AI_SERVICE_URL: http://ai-service:8000
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
@@ -231,7 +232,48 @@ services:
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8888}:80"
 
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    restart: unless-stopped
+    profiles: ["ai"]
+    mem_limit: 512m
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  ai-service:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-ai-service:${IMAGE_TAG:-latest}
+    mem_limit: 2048m
+    profiles: ["ai"]
+    depends_on:
+      qdrant:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      document-service:
+        condition: service_started
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-dms}:${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}@rabbitmq:5672/
+      DOCUMENT_SERVICE_URL: http://document-service:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
+      SESSION_STORE: memory
+      RERANK_ENABLED: ${RERANK_ENABLED:-false}
+      HF_HOME: /data/hf
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_QWEN_MODEL: ${GROQ_QWEN_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      STT_PROVIDER: ${STT_PROVIDER:-elevenlabs}
+      TTS_PROVIDER: ${TTS_PROVIDER:-elevenlabs}
+    volumes:
+      - hf_cache:/data/hf
+
 volumes:
   postgres_data:
   minio_data:
   rabbitmq_data:
+  qdrant_data:
+  hf_cache:

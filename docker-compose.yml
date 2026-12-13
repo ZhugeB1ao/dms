@@ -168,6 +168,7 @@ services:
       DEPARTMENT_SERVICE_URL: http://department-service:8082
       ORGANIZATION_SERVICE_URL: http://organization-service:8083
       DOCUMENT_SERVICE_URL: http://document-service:8085
+      AI_SERVICE_URL: http://ai-service:8000
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}
@@ -221,5 +222,50 @@ services:
     volumes:
       - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
 
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    container_name: dms-qdrant
+    restart: unless-stopped
+    profiles: ["ai"]
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  ai-service:
+    build: ./ai-service
+    container_name: dms-ai-service
+    restart: unless-stopped
+    profiles: ["ai"]
+    depends_on:
+      qdrant:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      document-service:
+        condition: service_started
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672/
+      DOCUMENT_SERVICE_URL: http://document-service:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}
+      SESSION_STORE: memory
+      RERANK_ENABLED: ${RERANK_ENABLED:-false}
+      HF_HOME: /data/hf
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_QWEN_MODEL: ${GROQ_QWEN_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      STT_PROVIDER: ${STT_PROVIDER:-elevenlabs}
+      TTS_PROVIDER: ${TTS_PROVIDER:-elevenlabs}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - hf_cache:/data/hf
+
 volumes:
   minio_data:
+  qdrant_data:
+  hf_cache:

@@ -104,9 +104,30 @@ jobs:
           PYTHONPATH: .
         run: pytest -v
 
+  ai-service:
+    name: AI Service - unit test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install unit test dependencies
+        run: pip install fastapi uvicorn pydantic qdrant-client pika httpx groq numpy python-dotenv python-multipart pytest
+
+      - name: Unit Test
+        env:
+          PYTHONPATH: .
+        run: pytest -v -m "not integration and not live"
+
   docker:
     name: Docker (${{ matrix.image }})
-    needs: [backend, frontend, ocr-worker]
+    needs: [backend, frontend, ocr-worker, ai-service]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -137,6 +158,8 @@ jobs:
             context: nginx
           - image: ocr-worker
             context: ocr-worker
+          - image: ai-service
+            context: ai-service
     steps:
       - uses: actions/checkout@v4
 
@@ -170,13 +193,14 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [backend, frontend, ocr-worker, docker]
+    needs: [backend, frontend, ocr-worker, ai-service, docker]
     runs-on: ubuntu-latest
     steps:
       - name: Kiểm tra kết quả các job
         run: |
-          echo "backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }} ocr-worker=${{ needs.ocr-worker.result }} docker=${{ needs.docker.result }}"
+          echo "backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }} ocr-worker=${{ needs.ocr-worker.result }} ai-service=${{ needs.ai-service.result }} docker=${{ needs.docker.result }}"
           test "${{ needs.backend.result }}" = success
           test "${{ needs.frontend.result }}" = success
           test "${{ needs.ocr-worker.result }}" = success
+          test "${{ needs.ai-service.result }}" = success
           test "${{ needs.docker.result }}" = success

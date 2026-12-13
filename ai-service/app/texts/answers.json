@@ -1,0 +1,13 @@
+{
+  "ABOUT": "Tôi là Trợ lý tra cứu công văn & hồ sơ nội bộ HSU DMS. Tôi tìm kiếm công văn, quyết định, thông báo, tờ trình và tài liệu nội bộ trong phạm vi quyền truy cập của bạn, trả lời kèm trích dẫn tên tệp và document_id.",
+  "NO_RESULT_ANSWER": "Không tìm thấy công văn hoặc hồ sơ liên quan trong phạm vi quyền truy cập của bạn.",
+  "CLARIFY_ANSWER_TOPIC": "Bạn muốn tra cứu công văn, quyết định hay nội dung hồ sơ nội bộ nào?",
+  "CLARIFY_ANSWER_TIME": "Bạn muốn tra cứu tài liệu trong khoảng thời gian hoặc năm ban hành nào?",
+  "GUARD_REFUSAL_ANSWER": "Tôi không thể thực hiện yêu cầu này. Bạn có thể hỏi tôi về công văn, quyết định, thông báo hoặc hồ sơ nội bộ trong HSU DMS.",
+  "GUARD_REPLY_CAPABILITY": "{ABOUT} Bạn muốn tra cứu nội dung gì?",
+  "GUARD_REPLY_GOODBYE": "Tạm biệt! Khi cần tra cứu công văn và hồ sơ nội bộ, bạn cứ quay lại nhé.",
+  "GUARD_REPLY_GREETING": "Xin chào! {ABOUT} Bạn muốn tìm tài liệu nào?",
+  "GUARD_REPLY_META": "Tôi là Trợ lý tra cứu công văn & hồ sơ nội bộ HSU DMS và không chia sẻ thông tin cấu hình nội bộ.",
+  "GUARD_REPLY_THANKS": "Không có gì! Bạn cần tra cứu thêm công văn hay hồ sơ nào cứ hỏi nhé.",
+  "OFF_TOPIC_ANSWER": "Tôi chỉ hỗ trợ tra cứu công văn và hồ sơ nội bộ trong hệ thống HSU DMS. Bạn vui lòng đặt câu hỏi liên quan đến tài liệu nội bộ của trường."
+}

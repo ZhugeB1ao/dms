@@ -1,0 +1,11 @@
+# Phonetic normalization rules for Vietnamese HSU DMS speech recognition
+{"pattern": "\\bhắt\\s*ét\\s*u\\b", "replace": "HSU", "ignorecase": true}
+{"pattern": "\\bhát\\s*ét\\s*u\\b", "replace": "HSU", "ignorecase": true}
+{"pattern": "\\bđê\\s*em\\s*ét\\b", "replace": "DMS", "ignorecase": true}
+{"pattern": "\\bcông\\s+văn\\s+đến\\b", "replace": "công văn đến", "ignorecase": true}
+{"pattern": "\\bcông\\s+văn\\s+đi\\b", "replace": "công văn đi", "ignorecase": true}
+{"pattern": "\\bphê\\s+duyệt\\b", "replace": "phê duyệt", "ignorecase": true}
+{"pattern": "\\bban\\s+hành\\b", "replace": "ban hành", "ignorecase": true}
+{"pattern": "\\bquyết\\s+định\\b", "replace": "quyết định", "ignorecase": true}
+{"pattern": "\\btờ\\s+trình\\b", "replace": "tờ trình", "ignorecase": true}
+{"pattern": "\\bbiểu\\s+mẩu\\b", "replace": "biểu mẫu", "ignorecase": true}

@@ -30,6 +30,13 @@ output/
 target/
 !.mvn/wrapper/maven-wrapper.jar
 
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.groq_cache/
+
 # AI / Assistant tool files
 .claude/
 .gitnexus/

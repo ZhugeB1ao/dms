@@ -1,0 +1,4 @@
+{"question": "Thời hạn phản hồi công văn đến là bao nhiêu ngày?", "intent": "rag", "confidence": 0.97, "query": "Thời hạn phản hồi công văn đến theo quy định nội bộ"}
+{"question": "còn công văn khẩn thì sao?", "intent": "rag", "confidence": 0.93, "query": "Thời hạn xử lý công văn khẩn là bao nhiêu?", "history": [["user", "Thời hạn phản hồi công văn đến là bao nhiêu ngày?"], ["assistant", "Công văn đến thông thường được phản hồi trong 3 ngày làm việc."]]}
+{"question": "quy trinh trinh ky quyet dinh noi bo", "intent": "rag", "confidence": 0.96, "query": "Quy trình trình ký và ban hành quyết định nội bộ"}
+{"question": "Phòng Hành chính Nhân sự ban hành thông báo nghỉ lễ chưa?", "intent": "rag", "confidence": 0.94, "query": "Thông báo nghỉ lễ do Phòng Hành chính Nhân sự ban hành"}

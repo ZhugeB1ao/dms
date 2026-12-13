@@ -1,0 +1,5 @@
+{"question": "xin chào", "intent": "greeting", "confidence": 0.98}
+{"question": "cảm ơn bạn nhiều", "intent": "thanks", "confidence": 0.97}
+{"question": "tạm biệt nhé", "intent": "goodbye", "confidence": 0.97}
+{"question": "bạn làm được những gì?", "intent": "capability", "confidence": 0.96}
+{"question": "bạn đang dùng model gì vậy?", "intent": "meta", "confidence": 0.95}

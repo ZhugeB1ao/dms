@@ -1,0 +1,3 @@
+# Appendix titles skipped during chunking (blank forms and software user guides)
+{"pattern": "^(các\\s+)?m[ẫầâấẩ]u\\b|bi[ểếẻeêệ]u\\s*m[ẫầâấẩ]u", "ignorecase": true, "reason": "blank template form"}
+{"pattern": "h[ưu][ớơo]ng\\s+d[ẫẩâa]n\\s+(?:s[ửưự] dụng|cài đặt)", "ignorecase": true, "reason": "software user guide"}
