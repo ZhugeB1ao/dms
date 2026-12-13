@@ -7,7 +7,6 @@ import CategoriesPage from '@/features/categories/pages/CategoriesPage.tsx'
 import DepartmentsPage from '@/features/departments/pages/DepartmentsPage.tsx'
 import OrganizationsPage from '@/features/organizations/pages/OrganizationsPage.tsx'
 import OcrPage from '@/features/ocr/pages/OcrPage.tsx'
-import ChatPage from '@/features/chat/pages/ChatPage.tsx'
 import DocumentsPage from '@/features/documents/pages/DocumentsPage.tsx'
 import PendingApprovalsPage from '@/features/documents/pages/PendingApprovalsPage.tsx'
 import DocumentDetailPage from '@/features/documents/pages/DocumentDetailPage.tsx'
@@ -119,8 +118,6 @@ export default function AppRouter() {
                   <DossiersPage />
                 ) : route.path === '/ocr' ? (
                   <OcrPage />
-                ) : route.path === '/chat' ? (
-                  <ChatPage />
                 ) : (
                   <Workspace title={route.label} />
                 )

@@ -1,9 +1,17 @@
-import type { Message } from '@/features/chat/types.ts'
-import { MessageActions } from '@/features/chat/components/MessageActions.tsx'
-import { useChat } from '@/features/chat/context/useChat.ts'
+import type { Message, SourceCitation } from '@/features/chat/types.ts'
+import {
+  DocumentIcon,
+  SpeakerIcon,
+  StopIcon,
+} from '@/shared/components/Icons.tsx'
 
 export interface AssistantMessageProps {
   message: Message
+  onOpenDocument: (documentId: number) => void
+  ttsStatus?: 'idle' | 'loading' | 'playing'
+  ttsError?: string
+  onToggleTts?: (message: Message) => void
+  isStreaming?: boolean
 }
 
 function formatAnswer(content: string): string {
@@ -17,16 +25,31 @@ function formatAnswer(content: string): string {
     .trimStart()
 }
 
-export function AssistantMessage({ message }: AssistantMessageProps) {
-  const { openSourceDetail } = useChat()
-  const topSource =
-    message.sources && message.sources.length > 0
-      ? [...message.sources].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]
-      : null
-  const extraCount =
-    message.sources && message.sources.length > 1
-      ? message.sources.length - 1
-      : 0
+function deduplicateCitations(sources?: SourceCitation[]): SourceCitation[] {
+  if (!sources || sources.length === 0) return []
+  const byKey = new Map<string, SourceCitation>()
+  for (const source of sources) {
+    const key =
+      source.documentId !== undefined
+        ? `doc:${source.documentId}`
+        : source.title
+    const existing = byKey.get(key)
+    if (!existing || (source.score ?? 0) > (existing.score ?? 0)) {
+      byKey.set(key, source)
+    }
+  }
+  return [...byKey.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+}
+
+export function AssistantMessage({
+  message,
+  onOpenDocument,
+  ttsStatus = 'idle',
+  ttsError,
+  onToggleTts,
+  isStreaming = false,
+}: AssistantMessageProps) {
+  const citations = deduplicateCitations(message.sources)
   const formattedContent = formatAnswer(message.content)
 
   return (
@@ -34,27 +57,84 @@ export function AssistantMessage({ message }: AssistantMessageProps) {
       aria-label="AI assistant response"
       className="flex flex-col items-start w-full space-y-2 select-text"
     >
-      <div className="text-[#e2e2e2] text-[15px] leading-relaxed whitespace-pre-wrap">
-        <span>{formattedContent}</span>
-        {topSource && (
+      {formattedContent && (
+        <div className="text-[#e2e2e2] text-[14px] leading-relaxed whitespace-pre-wrap break-words">
+          {formattedContent}
+        </div>
+      )}
+
+      {citations.length > 0 && (
+        <div
+          className="flex flex-wrap gap-1.5 pt-0.5"
+          aria-label="Cited documents"
+        >
+          {citations.map((source) => (
+            <button
+              key={source.id}
+              type="button"
+              disabled={source.documentId === undefined}
+              onClick={() => {
+                if (source.documentId !== undefined) {
+                  onOpenDocument(source.documentId)
+                }
+              }}
+              title={
+                source.documentId !== undefined
+                  ? `Open document: ${source.title}${source.score !== undefined ? ` (${(source.score * 100).toFixed(0)}%)` : ''}`
+                  : source.title
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#242424] hover:bg-[#303030] border border-white/10 hover:border-[#55b9ff]/50 text-xs text-[#e2e2e2] select-none transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default"
+            >
+              <DocumentIcon className="w-3.5 h-3.5 text-[#55b9ff] shrink-0" />
+              <span className="truncate max-w-[200px]">{source.title}</span>
+              {source.score !== undefined && (
+                <span className="text-[10.5px] text-[#8e8e8e] font-mono">
+                  {(source.score * 100).toFixed(0)}%
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {onToggleTts && formattedContent.trim().length > 0 && !isStreaming && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <button
             type="button"
-            className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#2a2a2a] hover:bg-[#333333] border border-white/10 hover:border-white/30 text-xs text-[#e2e2e2] align-middle select-none transition-all cursor-pointer"
-            title={`View the cited excerpt from: ${topSource.title}${topSource.score ? ` (Match: ${(topSource.score * 100).toFixed(0)}%)` : ''}`}
-            onClick={() => openSourceDetail(0, message.sources)}
+            onClick={() => onToggleTts(message)}
+            aria-label={
+              ttsStatus === 'playing'
+                ? 'Stop'
+                : ttsStatus === 'loading'
+                  ? 'Loading audio'
+                  : 'Listen'
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-[#adadad] hover:bg-white/5 hover:text-white transition-colors"
           >
-            <span className="font-normal truncate max-w-[160px]">
-              {topSource.title}
-            </span>
-            {extraCount > 0 && (
-              <span className="text-[10.5px] text-[#8e8e8e] font-mono font-medium">
-                +{extraCount}
-              </span>
+            {ttsStatus === 'playing' ? (
+              <>
+                <StopIcon className="w-3.5 h-3.5 text-[#55b9ff]" />
+                <span>Stop</span>
+              </>
+            ) : ttsStatus === 'loading' ? (
+              <>
+                <SpeakerIcon className="w-3.5 h-3.5 animate-pulse text-[#55b9ff]" />
+                <span>Loading…</span>
+              </>
+            ) : (
+              <>
+                <SpeakerIcon className="w-3.5 h-3.5" />
+                <span>Listen</span>
+              </>
             )}
           </button>
-        )}
-      </div>
-      <MessageActions />
+          {ttsError && (
+            <span role="alert" className="text-xs text-red-300">
+              {ttsError}
+            </span>
+          )}
+        </div>
+      )}
     </article>
   )
 }

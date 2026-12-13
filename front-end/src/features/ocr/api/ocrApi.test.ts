@@ -163,10 +163,14 @@ describe('ocrApi & chatApi real API integration via env.apiBaseUrl (/api)', () =
     server.use(
       http.post('/api/ai/ask/stream', async ({ request }) => {
         expect(request.headers.get('authorization')).toBe('Bearer valid-jwt')
-        const body = (await request.json()) as { question: string }
+        const body = (await request.json()) as {
+          question: string
+          session_id?: string
+        }
         expect(body.question).toBe('Điều kiện tốt nghiệp?')
+        expect(body.session_id).toBe('test-session-1')
         const sse = [
-          'data: {"event":"sources","in_scope":true,"sources":[{"source":"quy_che.pdf","text":"Điều 3","score":0.92}]}',
+          'data: {"event":"sources","in_scope":true,"sources":[{"document_id":7,"attachment_id":42,"file_name":"quy_che.pdf","text":"Điều 3","score":0.92}]}',
           'data: {"event":"delta","text":"Tích lũy đủ "}',
           'data: {"event":"delta","text":"tín chỉ."}',
           'data: [DONE]',
@@ -178,7 +182,7 @@ describe('ocrApi & chatApi real API integration via env.apiBaseUrl (/api)', () =
       }),
     )
 
-    await chatApi.askQuestionStream('Điều kiện tốt nghiệp?', {
+    await chatApi.askQuestionStream('Điều kiện tốt nghiệp?', 'test-session-1', {
       onSources: (sources) => {
         receivedSourcesCount = sources.length
       },
@@ -199,7 +203,7 @@ describe('ocrApi & chatApi real API integration via env.apiBaseUrl (/api)', () =
 
     const errorDeltas: string[] = []
     await expect(
-      chatApi.askQuestionStream('Câu hỏi lỗi', {
+      chatApi.askQuestionStream('Câu hỏi lỗi', 'test-session-1', {
         onDelta: (chunk) => errorDeltas.push(chunk),
       }),
     ).rejects.toThrow('Qdrant connection refused')

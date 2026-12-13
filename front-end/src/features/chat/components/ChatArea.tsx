@@ -6,9 +6,22 @@ import { AssistantMessage } from '@/features/chat/components/AssistantMessage.ts
 export interface ChatAreaProps {
   messages: Message[]
   isLoading?: boolean
+  onOpenDocument: (documentId: number) => void
+  ttsMessageId?: string | null
+  ttsStatus?: 'idle' | 'loading' | 'playing'
+  ttsError?: { messageId: string; text: string } | null
+  onToggleTts?: (message: Message) => void
 }
 
-export function ChatArea({ messages, isLoading = false }: ChatAreaProps) {
+export function ChatArea({
+  messages,
+  isLoading = false,
+  onOpenDocument,
+  ttsMessageId = null,
+  ttsStatus = 'idle',
+  ttsError = null,
+  onToggleTts,
+}: ChatAreaProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -23,13 +36,23 @@ export function ChatArea({ messages, isLoading = false }: ChatAreaProps) {
     (!lastMessage || lastMessage.role === 'user' || !lastMessage.content)
 
   return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6">
-      <div className="max-w-[760px] mx-auto w-full pt-3 pb-8 flex flex-col space-y-6">
+    <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3">
+      <div className="w-full flex flex-col space-y-4">
         {messages.map((msg) =>
           msg.role === 'user' ? (
             <UserMessage key={msg.id} message={msg} />
           ) : (
-            <AssistantMessage key={msg.id} message={msg} />
+            <AssistantMessage
+              key={msg.id}
+              message={msg}
+              onOpenDocument={onOpenDocument}
+              ttsStatus={ttsMessageId === msg.id ? ttsStatus : 'idle'}
+              ttsError={
+                ttsError?.messageId === msg.id ? ttsError.text : undefined
+              }
+              onToggleTts={onToggleTts}
+              isStreaming={isLoading && msg.id === lastMessage?.id}
+            />
           ),
         )}
 
@@ -43,7 +66,7 @@ export function ChatArea({ messages, isLoading = false }: ChatAreaProps) {
               <span className="w-2 h-2 rounded-full bg-white animate-pulse [animation-delay:200ms]" />
               <span className="w-2 h-2 rounded-full bg-white animate-pulse [animation-delay:400ms]" />
               <span className="text-xs text-[#8e8e8e] ml-2 font-mono">
-                Searching documents and preparing a response…
+                Searching documents…
               </span>
             </div>
           </article>

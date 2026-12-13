@@ -67,6 +67,7 @@ it('logs Employee in via username + /auth/me with scoped menu and logs out', asy
   await screen.findByRole('heading', { name: 'Log in' })
   expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull()
   expect(screen.queryByRole('button', { name: /sidebar/i })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open AI Assistant' })).toBeNull()
   await user.type(screen.getByRole('textbox', { name: 'Username' }), 'employee')
   const loginForm = within(screen.getByRole('region', { name: 'Log in' }))
   await user.type(loginForm.getByLabelText('Password'), 'Demo12345!')
@@ -79,12 +80,16 @@ it('logs Employee in via username + /auth/me with scoped menu and logs out', asy
   expect(
     within(nav).getByRole('link', { name: 'OCR & Documents' }),
   ).toBeVisible()
-  expect(within(nav).getByRole('link', { name: 'AI Assistant' })).toBeVisible()
+  expect(within(nav).queryByRole('link', { name: 'AI Assistant' })).toBeNull()
   expect(within(nav).queryByRole('link', { name: 'Users' })).toBeNull()
+  expect(
+    screen.getByRole('button', { name: 'Open AI Assistant' }),
+  ).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Log out' }))
   await screen.findByRole('heading', { name: 'Log in' })
   expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull()
   expect(screen.queryByRole('button', { name: /sidebar/i })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open AI Assistant' })).toBeNull()
 })
 
 it('shows 404 for unknown routes', async () => {

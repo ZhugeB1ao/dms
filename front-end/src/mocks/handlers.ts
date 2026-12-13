@@ -934,6 +934,74 @@ export const coreHandlers = [
   }),
 ]
 
+const createAiHandlers = (prefix: string) => [
+  http.post(`${prefix}/ai/ask/stream`, async ({ request }) => {
+    const user = userFor(request)
+    if (!user) return unauthorized()
+    const body = (await request.json().catch(() => ({}))) as {
+      question?: string
+    }
+    const question = body.question?.trim()
+    if (!question) {
+      return fail(422, 'VALIDATION', 'Question must not be blank.')
+    }
+    const sse = [
+      `data: ${JSON.stringify({
+        event: 'sources',
+        in_scope: true,
+        sources: [
+          {
+            document_id: 1,
+            attachment_id: 1,
+            file_name: 'document-1-attachment.pdf',
+            source: 'document-1-attachment.pdf',
+            text: 'Decision No. 101/QD-HSU regarding academic regulation update and scholarship review.',
+            score: 0.94,
+          },
+        ],
+      })}`,
+      `data: ${JSON.stringify({
+        event: 'delta',
+        text: 'Based on Decision No. 101/QD-HSU, ',
+      })}`,
+      `data: ${JSON.stringify({
+        event: 'delta',
+        text: `this record addresses "${question}".`,
+      })}`,
+      'data: [DONE]',
+      '',
+    ].join('\n\n')
+    return new HttpResponse(sse, {
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  }),
+  http.post(`${prefix}/ai/stt`, async ({ request }) => {
+    const user = userFor(request)
+    if (!user) return unauthorized()
+    const formData = await request
+      .clone()
+      .formData()
+      .catch(() => null)
+    const file = formData?.get('file')
+    const rawBody = file ? '' : await request.text().catch(() => '')
+    if (!file && !/\bname="file"/.test(rawBody)) {
+      return fail(400, 'BAD_REQUEST', 'Audio file is required.')
+    }
+    return HttpResponse.json({ text: 'What are the scholarship review rules?' })
+  }),
+  http.post(`${prefix}/ai/tts`, async ({ request }) => {
+    const user = userFor(request)
+    if (!user) return unauthorized()
+    const body = (await request.json().catch(() => ({}))) as { text?: string }
+    if (!body.text?.trim()) {
+      return fail(400, 'BAD_REQUEST', 'Text is required.')
+    }
+    return new HttpResponse(new Uint8Array([0x49, 0x44, 0x33]), {
+      headers: { 'Content-Type': 'audio/mpeg' },
+    })
+  }),
+]
+
 export const handlers = [
   ...coreHandlers,
   ...createMasterDataHandlers(base),
@@ -945,6 +1013,7 @@ export const handlers = [
     organizations,
   })),
   ...createDossierHandlers(base, userFor),
+  ...createAiHandlers(base),
 ]
 
 export const browserHandlers = handlers

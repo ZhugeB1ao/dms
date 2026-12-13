@@ -2,6 +2,8 @@ export interface SourceCitation {
   id: string
   type: 'link' | 'document'
   title: string
+  documentId?: number
+  attachmentId?: number
   description?: string
   url?: string
   fileType?: string
@@ -19,12 +21,3 @@ export interface Message {
   timestamp?: string
   sources?: SourceCitation[]
 }
-
-export interface Conversation {
-  id: string
-  title: string
-  messages: Message[]
-  createdAt?: string
-}
-
-export type SidePanelTab = 'hidden' | 'history' | 'sources' | 'detail'

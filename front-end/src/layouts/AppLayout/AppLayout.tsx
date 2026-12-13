@@ -5,6 +5,7 @@ import SignupDemoModal from '@/features/auth/components/SignupDemoModal.tsx'
 import type { DemoAuthMode } from '@/features/auth/components/SignupDemoForm.tsx'
 import { Outlet, useNavigate } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
+import { AiAssistantWidget } from '@/features/chat/components/AiAssistantWidget.tsx'
 
 export default function AppLayout() {
   const navigate = useNavigate()
@@ -121,6 +122,7 @@ export default function AppLayout() {
           <Sidebar mobile onClose={closeMobileSidebar} />
         </dialog>
       )}
+      {auth.user && <AiAssistantWidget />}
       <SignupDemoModal
         open={authOpen}
         mode={authMode}
