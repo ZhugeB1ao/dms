@@ -1,0 +1,144 @@
+import json
+
+import httpx
+import pytest
+
+from app import config as cfg
+from app import consumer, extract, paddle_vl
+
+
+def test_process_happy_path_parses_rfc5987_filename_and_sends_internal_token(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cfg, "INTERNAL_TOKEN", "secret-token-123")
+    monkeypatch.setattr(cfg, "DOCUMENT_SERVICE_URL", "http://document-service:8085")
+
+    def fake_put(url, headers=None, json=None, timeout=None):
+        calls.append(("PUT", url, dict(headers or {}), dict(json or {})))
+        return httpx.Response(200, request=httpx.Request("PUT", url))
+
+    def fake_get(url, headers=None, timeout=None):
+        calls.append(("GET", url, dict(headers or {}), None))
+        return httpx.Response(
+            200,
+            content=b"%PDF-1.4\nfake",
+            headers={
+                "Content-Type": "application/pdf",
+                "Content-Disposition": "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''C%C3%B4ng%20v%C4%83n.pdf",
+            },
+            request=httpx.Request("GET", url),
+        )
+
+    extracted_args = {}
+
+    def fake_extract(data, filename, content_type=""):
+        extracted_args["data"] = data
+        extracted_args["filename"] = filename
+        extracted_args["content_type"] = content_type
+        return extract.Result(text="Noi dung cong van", pages=1, ocr_pages=1)
+
+    monkeypatch.setattr(consumer.httpx, "put", fake_put)
+    monkeypatch.setattr(consumer.httpx, "get", fake_get)
+    monkeypatch.setattr(consumer.extract, "extract", fake_extract)
+
+    consumer.process(42, queued_at="2026-12-13T10:00:00Z")
+
+    assert extracted_args["filename"] == "Công văn.pdf"
+    assert extracted_args["content_type"] == "application/pdf"
+    assert [c[0] for c in calls] == ["PUT", "GET", "PUT"]
+    assert all(c[2].get("X-Internal-Token") == "secret-token-123" for c in calls)
+    assert calls[0][1].endswith("/internal/attachments/42/ocr")
+    assert calls[0][3] == {"status": "PROCESSING", "queuedAt": "2026-12-13T10:00:00Z"}
+    assert calls[1][1].endswith("/internal/attachments/42/content")
+    assert calls[2][3] == {
+        "status": "DONE",
+        "ocrText": "Noi dung cong van",
+        "queuedAt": "2026-12-13T10:00:00Z",
+    }
+
+
+def test_process_permanent_error_reports_failed_and_acks(monkeypatch):
+    put_payloads = []
+    monkeypatch.setattr(cfg, "INTERNAL_TOKEN", "tok")
+
+    def fake_put(url, headers=None, json=None, timeout=None):
+        put_payloads.append(json)
+        return httpx.Response(200, request=httpx.Request("PUT", url))
+
+    def fake_get(url, headers=None, timeout=None):
+        return httpx.Response(
+            200,
+            content=b"corrupt",
+            headers={"Content-Type": "application/pdf"},
+            request=httpx.Request("GET", url),
+        )
+
+    def fake_extract(data, filename, content_type=""):
+        raise extract.UnreadableFile("Corrupted PDF stream")
+
+    monkeypatch.setattr(consumer.httpx, "put", fake_put)
+    monkeypatch.setattr(consumer.httpx, "get", fake_get)
+    monkeypatch.setattr(consumer.extract, "extract", fake_extract)
+
+    consumer.process(7, queued_at="2026-12-13T10:00:00Z")
+
+    assert len(put_payloads) == 2
+    assert put_payloads[0]["status"] == "PROCESSING"
+    assert put_payloads[1]["status"] == "FAILED"
+    assert "Corrupted PDF stream" in put_payloads[1]["ocrError"]
+
+
+@pytest.mark.parametrize("status_code", [404, 409])
+def test_process_skips_download_on_404_or_409(monkeypatch, status_code):
+    def fake_put(url, headers=None, json=None, timeout=None):
+        return httpx.Response(status_code, request=httpx.Request("PUT", url))
+
+    def fail_get(*args, **kwargs):
+        raise AssertionError("GET should not be called when PROCESSING returns 404/409")
+
+    monkeypatch.setattr(consumer.httpx, "put", fake_put)
+    monkeypatch.setattr(consumer.httpx, "get", fail_get)
+
+    consumer.process(99, queued_at="2026-12-13T10:00:00Z")
+
+
+def test_process_transient_error_raises_for_retry(monkeypatch):
+    def fake_put(url, headers=None, json=None, timeout=None):
+        return httpx.Response(503, request=httpx.Request("PUT", url))
+
+    monkeypatch.setattr(consumer.httpx, "put", fake_put)
+
+    with pytest.raises(RuntimeError):
+        consumer.process(11, queued_at="2026-12-13T10:00:00Z")
+
+
+def test_work_nacks_with_requeue_on_transient_failure_and_acks_invalid_json(monkeypatch):
+    scheduled = []
+
+    class FakeConnection:
+        def add_callback_threadsafe(self, fn):
+            scheduled.append(fn)
+
+    class FakeChannel:
+        def __init__(self):
+            self.actions = []
+
+        def basic_ack(self, tag):
+            self.actions.append(("ack", tag))
+
+        def basic_nack(self, tag, requeue=True):
+            self.actions.append(("nack", tag, requeue))
+
+    conn = FakeConnection()
+    ch = FakeChannel()
+
+    # Invalid JSON -> ACK immediately
+    consumer._work(conn, ch, 1, b"not-json")
+    scheduled.pop()()
+    assert ch.actions[-1] == ("ack", 1)
+
+    # Transient failure -> sleep backoff & NACK requeue=True
+    monkeypatch.setattr(cfg, "OCR_JOB_BACKOFF_S", 0)
+    monkeypatch.setattr(consumer, "process", lambda *_a, **_kw: (_ for _ in ()).throw(paddle_vl.OcrUnavailable("down")))
+    consumer._work(conn, ch, 2, json.dumps({"attachmentId": 42, "queuedAt": "2026-12-13T10:00:00Z"}).encode())
+    scheduled.pop()()
+    assert ch.actions[-1] == ("nack", 2, True)

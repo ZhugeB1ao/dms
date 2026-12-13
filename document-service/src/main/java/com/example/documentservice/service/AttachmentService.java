@@ -5,6 +5,7 @@ import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.AttachmentResponse;
 import com.example.documentservice.dto.PresignedUrlResponse;
 import com.example.documentservice.entity.Attachment;
+import com.example.documentservice.messaging.EmbedJobPublisher;
 import com.example.documentservice.repository.AttachmentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -31,6 +33,7 @@ public class AttachmentService {
     private final ObjectStorage storage;
     private final FileValidator fileValidator;
     private final AttachmentProperties properties;
+    private final EmbedJobPublisher embedJobPublisher;
     private final TransactionTemplate tx;
     private final String bucket;
 
@@ -40,6 +43,7 @@ public class AttachmentService {
             ObjectStorage storage,
             FileValidator fileValidator,
             AttachmentProperties properties,
+            EmbedJobPublisher embedJobPublisher,
             TransactionTemplate tx,
             @Value("${minio.bucket}") String bucket) {
         this.attachments = attachments;
@@ -47,6 +51,7 @@ public class AttachmentService {
         this.storage = storage;
         this.fileValidator = fileValidator;
         this.properties = properties;
+        this.embedJobPublisher = embedJobPublisher;
         this.tx = tx;
         this.bucket = bucket;
     }
@@ -112,6 +117,7 @@ public class AttachmentService {
         String newKey = buildStorageKey(docId, groupId, nextVersion, validated.extension());
         putToStorage(newKey, file, validated);
         try {
+            List<Long> supersededIds = new ArrayList<>();
             Attachment saved = tx.execute(status -> {
                 documentService.requireEditableDraft(caller, docId);
                 List<Attachment> currentVersions = attachments.findByDocumentIdAndFileGroupIdOrderByVersionNoDesc(docId, groupId);
@@ -124,6 +130,7 @@ public class AttachmentService {
                 }
                 for (Attachment existing : currentVersions) {
                     if (existing.isCurrent()) {
+                        supersededIds.add(existing.getId());
                         existing.setCurrent(false);
                         attachments.saveAndFlush(existing);
                     }
@@ -141,6 +148,9 @@ public class AttachmentService {
                         .uploadedBy(caller.id())
                         .build());
             });
+            for (Long oldId : supersededIds) {
+                embedJobPublisher.publishDelete(oldId, docId);
+            }
             return AttachmentResponse.from(saved);
         } catch (DataIntegrityViolationException e) {
             safeDelete(bucket, newKey);
@@ -165,6 +175,7 @@ public class AttachmentService {
         if (deletedRows != null) {
             for (Attachment row : deletedRows) {
                 safeDelete(row.getBucket(), row.getStorageKey());
+                embedJobPublisher.publishDelete(row.getId(), docId);
             }
         }
     }

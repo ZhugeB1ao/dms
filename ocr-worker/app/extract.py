@@ -1,0 +1,268 @@
+"""Hybrid PDF and image text extraction with PyMuPDF, OpenCV preprocessing, and Tesseract/PaddleVL."""
+import io
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pymupdf
+import pytesseract
+from PIL import Image, ImageOps, ImageSequence
+
+from app import config as cfg
+from app import markdown, paddle_vl, preprocess
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
+PDF_MIMES = {"application/pdf", "application/x-pdf"}
+IMAGE_MIMES = {
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/tiff",
+    "image/x-tiff",
+    "image/bmp",
+    "image/x-ms-bmp",
+}
+
+
+class UnsupportedFormat(ValueError):
+    """Raised when the attachment is not a supported PDF or image format."""
+
+
+class UnreadableFile(ValueError):
+    """Raised when the attachment is corrupt, encrypted, empty, or exceeds OCR_MAX_PAGES."""
+
+
+@dataclass
+class Result:
+    text: str
+    pages: int
+    ocr_pages: int
+
+
+def _detect_kind(filename: str, content_type: str) -> str:
+    ext = Path(filename or "").suffix.lower()
+    mime = (content_type or "").split(";")[0].strip().lower()
+    if ext == ".pdf":
+        return "pdf"
+    if ext in IMAGE_EXTS:
+        return "image"
+    if ext:
+        raise UnsupportedFormat(f"Unsupported file extension: {ext}")
+    if mime in PDF_MIMES:
+        return "pdf"
+    if mime in IMAGE_MIMES:
+        return "image"
+    raise UnsupportedFormat(f"Unsupported format (filename={filename!r}, content_type={content_type!r})")
+
+
+def _alnum_len(text: str) -> int:
+    return sum(1 for ch in text if ch.isalnum())
+
+
+def _visible_chars(text: str) -> int:
+    return sum(1 for ch in text if not ch.isspace())
+
+
+def _image_cover(page: pymupdf.Page) -> float:
+    page_rect = page.rect
+    page_area = abs(page_rect.width * page_rect.height)
+    if page_area <= 0:
+        return 0.0
+    covered = 0.0
+    for info in page.get_image_info(xrefs=False):
+        bbox = info.get("bbox")
+        if not bbox:
+            continue
+        clipped = pymupdf.Rect(bbox) & page_rect
+        if not clipped.is_empty:
+            covered += clipped.get_area()
+    return min(1.0, covered / page_area)
+
+
+def _extract_digital_page(page: pymupdf.Page, raw_text: str) -> str:
+    table_finder = page.find_tables()
+    tables = list(table_finder.tables) if table_finder else []
+    if not tables:
+        return raw_text
+
+    table_entries: list[tuple[pymupdf.Rect, str]] = []
+    for table in tables:
+        md = markdown.md_table(table.extract())
+        if md:
+            table_entries.append((pymupdf.Rect(table.bbox), md))
+    if not table_entries:
+        return raw_text
+
+    items: list[tuple[float, float, str]] = [
+        (rect.y0, rect.x0, md) for rect, md in table_entries
+    ]
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        kept_lines: list[str] = []
+        for line in block.get("lines", []):
+            lx0, ly0, lx1, ly1 = line["bbox"]
+            center = pymupdf.Point((lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0)
+            if any(rect.contains(center) for rect, _ in table_entries):
+                continue
+            line_text = "".join(span.get("text", "") for span in line.get("spans", []))
+            if line_text.strip():
+                kept_lines.append(line_text.rstrip())
+        if kept_lines:
+            bx0, by0 = block["bbox"][:2]
+            items.append((by0, bx0, "\n".join(kept_lines)))
+
+    items.sort(key=lambda item: (round(item[0], 1), item[1]))
+    merged = "\n\n".join(text for _, _, text in items)
+
+    raw_alnum = _alnum_len(raw_text)
+    if raw_alnum > 0 and _alnum_len(merged) < 0.98 * raw_alnum:
+        return raw_text
+    return merged
+
+
+def _ocr_array(image: np.ndarray, source_dpi: int | float | None = None) -> str:
+    if cfg.OCR_PREPROCESS:
+        prepared = preprocess.preprocess_image(image, source_dpi=source_dpi, target_dpi=cfg.OCR_DPI)
+    else:
+        prepared = preprocess.to_grayscale(image)
+    return pytesseract.image_to_string(
+        prepared,
+        lang=cfg.OCR_TESSERACT_LANG,
+        config=f"--psm {cfg.OCR_TESSERACT_PSM}",
+    )
+
+
+def _pil_to_cv(pil_img: Image.Image) -> np.ndarray:
+    img = ImageOps.exif_transpose(pil_img)
+    if img.mode == "RGBA":
+        return cv2.cvtColor(np.array(img), cv2.COLOR_RGBA2BGRA)
+    if img.mode == "L":
+        return np.array(img)
+    return cv2.cvtColor(np.array(img.convert("RGB")), cv2.COLOR_RGB2BGR)
+
+
+def _image_dpi(data: bytes) -> float | None:
+    try:
+        with Image.open(io.BytesIO(data)) as pil_img:
+            dpi = pil_img.info.get("dpi")
+            if isinstance(dpi, (tuple, list)) and dpi and dpi[0] > 0:
+                return float(dpi[0])
+    except Exception:
+        pass
+    return None
+
+
+def _extract_image(data: bytes) -> Result:
+    if not data:
+        raise UnreadableFile("Empty image file")
+
+    if cfg.OCR_ENGINE == "paddle_vl":
+        text = paddle_vl.parse(data, pdf=False).replace("\x00", "").strip()
+        return Result(text=text, pages=1, ocr_pages=1)
+
+    source_dpi = _image_dpi(data)
+    arr = np.frombuffer(data, dtype=np.uint8)
+    decoded = cv2.imdecode(arr, cv2.IMREAD_UNCHANGED)
+
+    if decoded is not None:
+        # Check if multi-frame TIFF via Pillow when decoding succeeded or TIFF magic bytes exist
+        if data[:4] in (b"II*\x00", b"MM\x00*"):
+            try:
+                with Image.open(io.BytesIO(data)) as pil_img:
+                    n_frames = getattr(pil_img, "n_frames", 1)
+                    if n_frames > 1:
+                        if n_frames > cfg.OCR_MAX_PAGES:
+                            raise UnreadableFile(
+                                f"Image has {n_frames} frames, exceeding OCR_MAX_PAGES={cfg.OCR_MAX_PAGES}"
+                            )
+                        texts = [
+                            _ocr_array(_pil_to_cv(frame), source_dpi=source_dpi)
+                            for frame in ImageSequence.Iterator(pil_img)
+                        ]
+                        joined = "\n\n".join(t.replace("\x00", "").strip() for t in texts if t.strip())
+                        return Result(text=joined, pages=n_frames, ocr_pages=n_frames)
+            except UnreadableFile:
+                raise
+            except Exception:
+                pass
+        text = _ocr_array(decoded, source_dpi=source_dpi).replace("\x00", "").strip()
+        return Result(text=text, pages=1, ocr_pages=1)
+
+    try:
+        with Image.open(io.BytesIO(data)) as pil_img:
+            n_frames = getattr(pil_img, "n_frames", 1)
+            if n_frames > cfg.OCR_MAX_PAGES:
+                raise UnreadableFile(
+                    f"Image has {n_frames} frames, exceeding OCR_MAX_PAGES={cfg.OCR_MAX_PAGES}"
+                )
+            texts = [_ocr_array(_pil_to_cv(frame), source_dpi=source_dpi) for frame in ImageSequence.Iterator(pil_img)]
+            joined = "\n\n".join(t.replace("\x00", "").strip() for t in texts if t.strip())
+            return Result(text=joined, pages=n_frames, ocr_pages=n_frames)
+    except UnreadableFile:
+        raise
+    except Exception as exc:
+        raise UnreadableFile(f"Unable to decode image: {exc}") from exc
+
+
+def _extract_pdf(data: bytes) -> Result:
+    if not data:
+        raise UnreadableFile("Empty PDF file")
+
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as exc:
+        raise UnreadableFile(f"Invalid or corrupted PDF: {exc}") from exc
+
+    try:
+        if doc.needs_pass:
+            raise UnreadableFile("Encrypted PDF requires a password")
+
+        page_count = doc.page_count
+        if page_count == 0:
+            raise UnreadableFile("PDF has 0 pages")
+        if page_count > cfg.OCR_MAX_PAGES:
+            raise UnreadableFile(
+                f"PDF has {page_count} pages, exceeding OCR_MAX_PAGES={cfg.OCR_MAX_PAGES}"
+            )
+
+        page_texts: list[str] = []
+        ocr_pages = 0
+        for page in doc:
+            raw_text = page.get_text("text") or ""
+            is_scan = (
+                _visible_chars(raw_text) < cfg.OCR_MIN_VISIBLE_CHARS
+                or _image_cover(page) >= cfg.OCR_SCAN_IMAGE_COVER
+            )
+            if is_scan:
+                ocr_pages += 1
+                pix = page.get_pixmap(dpi=cfg.OCR_DPI, alpha=False)
+                if cfg.OCR_ENGINE == "paddle_vl":
+                    page_text = paddle_vl.parse(pix.tobytes("png"), pdf=False)
+                else:
+                    img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                        pix.height, pix.width, pix.n
+                    )
+                    if pix.n == 3:
+                        img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+                    page_text = _ocr_array(img, source_dpi=cfg.OCR_DPI)
+            else:
+                page_text = _extract_digital_page(page, raw_text)
+
+            cleaned = page_text.replace("\x00", "").strip()
+            if cleaned:
+                page_texts.append(cleaned)
+
+        return Result(text="\n\n".join(page_texts), pages=page_count, ocr_pages=ocr_pages)
+    finally:
+        doc.close()
+
+
+def extract(data: bytes, filename: str = "", content_type: str = "") -> Result:
+    """Extract text from PDF or image bytes using hybrid digital extraction and OCR."""
+    kind = _detect_kind(filename, content_type)
+    if kind == "pdf":
+        return _extract_pdf(data)
+    return _extract_image(data)

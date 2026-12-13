@@ -124,10 +124,28 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
-      APP_OCR_ENGINE: ${APP_OCR_ENGINE:-tesseract}
-      APP_OCR_PADDLE_VL_BASE_URL: ${APP_OCR_PADDLE_VL_BASE_URL:-http://host.docker.internal:8118/v1}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}
     ports:
       - "127.0.0.1:8085:8085"
+
+  ocr-worker:
+    build: ./ocr-worker
+    container_name: dms-ocr-worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      document-service:
+        condition: service_started
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672/
+      DOCUMENT_SERVICE_URL: http://document-service:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}
+      OCR_ENGINE: ${OCR_ENGINE:-tesseract}
+      OCR_DPI: ${OCR_DPI:-300}
+      OCR_MAX_PAGES: ${OCR_MAX_PAGES:-50}
+      OCR_PREPROCESS: ${OCR_PREPROCESS:-true}
+      PADDLE_VL_BASE_URL: ${PADDLE_VL_BASE_URL:-}
 
   api-gateway:
     build: ./api-gateway

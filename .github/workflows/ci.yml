@@ -77,9 +77,36 @@ jobs:
       - name: Build
         run: npm run build
 
+  ocr-worker:
+    name: OCR Worker - test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ocr-worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tesseract and OpenCV runtime libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng libgl1 libglib2.0-0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ocr-worker/requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - name: Test
+        env:
+          PYTHONPATH: .
+        run: pytest -v
+
   docker:
     name: Docker (${{ matrix.image }})
-    needs: [backend, frontend]
+    needs: [backend, frontend, ocr-worker]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,6 +135,8 @@ jobs:
               VITE_API_BASE_URL=/api
           - image: nginx
             context: nginx
+          - image: ocr-worker
+            context: ocr-worker
     steps:
       - uses: actions/checkout@v4
 
@@ -141,12 +170,13 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [backend, frontend, docker]
+    needs: [backend, frontend, ocr-worker, docker]
     runs-on: ubuntu-latest
     steps:
       - name: Kiểm tra kết quả các job
         run: |
-          echo "backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }} docker=${{ needs.docker.result }}"
+          echo "backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }} ocr-worker=${{ needs.ocr-worker.result }} docker=${{ needs.docker.result }}"
           test "${{ needs.backend.result }}" = success
           test "${{ needs.frontend.result }}" = success
+          test "${{ needs.ocr-worker.result }}" = success
           test "${{ needs.docker.result }}" = success

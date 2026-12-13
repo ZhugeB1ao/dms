@@ -3,11 +3,14 @@ package com.example.documentservice.service;
 import com.example.documentservice.config.Caller;
 import com.example.documentservice.config.OcrProperties;
 import com.example.documentservice.dto.AttachmentOcrResponse;
+import com.example.documentservice.dto.InternalEmbedContextResponse;
+import com.example.documentservice.dto.InternalOcrUpdateRequest;
 import com.example.documentservice.dto.OcrAttachmentSummaryResponse;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.entity.Attachment;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.OcrStatus;
+import com.example.documentservice.messaging.EmbedJobPublisher;
 import com.example.documentservice.messaging.OcrJobMessage;
 import com.example.documentservice.messaging.OcrJobPublisher;
 import com.example.documentservice.repository.AttachmentRepository;
@@ -27,12 +30,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.InputStream;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -40,6 +45,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class OcrApiService {
+    private static final int MAX_ERROR_LENGTH = 1000;
     private static final List<String> OCR_MIME_TYPES = List.of(
             "application/pdf",
             "image/png",
@@ -53,7 +59,11 @@ public class OcrApiService {
     private final FileValidator fileValidator;
     private final OcrProperties props;
     private final OcrJobPublisher publisher;
+    private final EmbedJobPublisher embedJobPublisher;
+    private final ObjectStorage storage;
     private final TransactionTemplate tx;
+
+    public record InternalContent(String fileName, String mimeType, long fileSize, InputStream stream) {}
 
     public AttachmentOcrResponse triggerOcr(Caller caller, long documentId, long attachmentId) {
         documentService.requireVisible(caller, documentId);
@@ -161,6 +171,120 @@ public class OcrApiService {
                         .collect(Collectors.toMap(Document::getId, Function.identity()));
 
         return PageResponse.of(result.map(a -> OcrAttachmentSummaryResponse.from(a, docById.get(a.getDocumentId()))));
+    }
+
+    @Transactional(readOnly = true)
+    public InternalContent loadInternalContent(long attachmentId) {
+        Attachment att = attachments.findById(attachmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        Document doc = documents.findById(att.getDocumentId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
+        if (doc.getDeletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found");
+        }
+        return new InternalContent(
+                att.getFileName(),
+                att.getMimeType(),
+                att.getFileSize(),
+                storage.get(att.getBucket(), att.getStorageKey()));
+    }
+
+    public AttachmentOcrResponse handleInternalOcrUpdate(long attachmentId, InternalOcrUpdateRequest req) {
+        Attachment att = attachments.findById(attachmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        Document doc = documents.findById(att.getDocumentId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
+        if (doc.getDeletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found");
+        }
+        if (!att.isCurrent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "OCR can only be updated for the current attachment version");
+        }
+        if (att.getOcrStatus() != OcrStatus.PENDING) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "OCR job is not pending");
+        }
+        if (req.queuedAt() != null && !Objects.equals(att.getOcrQueuedAt(), req.queuedAt())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "OCR job version mismatch");
+        }
+
+        String status = req.status().trim().toUpperCase(Locale.ROOT);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        Integer updated = switch (status) {
+            case "PROCESSING" -> tx.execute(txStatus -> req.queuedAt() != null
+                    ? attachments.touchOcrUpdatedAt(att.getId(), req.queuedAt(), now)
+                    : attachments.touchOcrUpdatedAtAnyPending(att.getId(), now));
+            case "DONE" -> {
+                String cleanText = req.ocrText() == null ? "" : req.ocrText().replace("\u0000", "").trim();
+                yield tx.execute(txStatus -> req.queuedAt() != null
+                        ? attachments.markOcrDone(att.getId(), req.queuedAt(), cleanText, now)
+                        : attachments.markOcrDoneAnyPending(att.getId(), cleanText, now));
+            }
+            case "FAILED" -> {
+                String safeError = truncateError(req.ocrError());
+                yield tx.execute(txStatus -> req.queuedAt() != null
+                        ? attachments.markOcrFailed(att.getId(), req.queuedAt(), safeError, now)
+                        : attachments.markOcrFailedAnyPending(att.getId(), safeError, now));
+            }
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported OCR status: " + req.status());
+        };
+        if (updated == null || updated == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "OCR job state changed concurrently");
+        }
+        if ("DONE".equals(status)) {
+            try {
+                embedJobPublisher.publishUpsert(att.getId(), att.getDocumentId());
+            } catch (RuntimeException e) {
+                log.warn("Best-effort embed job publish failed for attachment {}: {}", att.getId(), e.getMessage());
+            }
+        }
+        Attachment refreshed = attachments.findById(attachmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        return AttachmentOcrResponse.from(refreshed);
+    }
+
+    @Transactional(readOnly = true)
+    public InternalEmbedContextResponse getInternalEmbedContext(long attachmentId) {
+        Attachment att = attachments.findById(attachmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        Document doc = documents.findById(att.getDocumentId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
+        if (doc.getDeletedAt() != null
+                || !att.isCurrent()
+                || att.getOcrStatus() != OcrStatus.DONE
+                || att.getOcrText() == null
+                || att.getOcrText().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Embed context not available");
+        }
+        List<Long> assigneeIds = doc.getCurrentApproverId() == null ? List.of() : List.of(doc.getCurrentApproverId());
+        return new InternalEmbedContextResponse(
+                att.getId(),
+                doc.getId(),
+                att.getFileName(),
+                doc.getSummary(),
+                att.getOcrText(),
+                doc.getDepartmentId(),
+                doc.getOwnerId(),
+                assigneeIds,
+                doc.getStatus().name(),
+                doc.getDirection().name());
+    }
+
+    public void markDeadLetterFailed(OcrJobMessage msg) {
+        if (msg == null || msg.attachmentId() == null || msg.queuedAt() == null) {
+            return;
+        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        tx.executeWithoutResult(txStatus -> attachments.markOcrFailed(
+                msg.attachmentId(),
+                msg.queuedAt(),
+                "OCR failed after multiple attempts. Original file is intact.",
+                now));
+    }
+
+    private static String truncateError(String reason) {
+        String safe = (reason == null || reason.isBlank()) ? "OCR processing failed" : reason.trim();
+        return safe.length() <= MAX_ERROR_LENGTH ? safe : safe.substring(0, MAX_ERROR_LENGTH);
     }
 
     private record StatusFilter(boolean notRunOnly, OcrStatus status) {}

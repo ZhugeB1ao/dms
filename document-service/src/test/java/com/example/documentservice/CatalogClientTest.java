@@ -19,6 +19,8 @@ class CatalogClientTest {
     private HttpServer server;
     private volatile int status;
     private volatile String lastAuth;
+    private volatile String lastRoleHeader;
+    private volatile String lastSecretHeader;
     private volatile String lastQuery;
     private CatalogClient client;
 
@@ -28,6 +30,8 @@ class CatalogClientTest {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/api/categories/active", ex -> {
             lastAuth = ex.getRequestHeaders().getFirst("Authorization");
+            lastRoleHeader = ex.getRequestHeaders().getFirst("X-User-Role");
+            lastSecretHeader = ex.getRequestHeaders().getFirst("X-Gateway-Secret");
             lastQuery = ex.getRequestURI().getQuery();
             // Dạng thật của CategoryResponse (có thêm trường mà client không dùng)
             byte[] body = """
@@ -54,6 +58,16 @@ class CatalogClientTest {
         assertThat(client.isActive(CatalogClient.Type.URGENCY, 2)).isFalse();
         assertThat(lastQuery).isEqualTo("type=URGENCY");
         assertThat(lastAuth).isEqualTo("Bearer tok");
+        assertThat(lastRoleHeader).isNull();
+        assertThat(lastSecretHeader).isNull();
+    }
+
+    @Test
+    void isActive_sendsGatewayHeadersWhenSecretConfigured() {
+        var gatewayClient = new CatalogClient("http://localhost:" + server.getAddress().getPort(), "tok", "gw-secret");
+        assertThat(gatewayClient.isActive(CatalogClient.Type.URGENCY, 3)).isTrue();
+        assertThat(lastRoleHeader).isEqualTo("EMPLOYEE");
+        assertThat(lastSecretHeader).isEqualTo("gw-secret");
     }
 
     @Test

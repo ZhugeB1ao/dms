@@ -133,8 +133,25 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-dms}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}
-      APP_OCR_ENGINE: ${APP_OCR_ENGINE:-tesseract}
-      APP_OCR_PADDLE_VL_BASE_URL: ${APP_OCR_PADDLE_VL_BASE_URL:-http://localhost:8118/v1}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
+
+  ocr-worker:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-ocr-worker:${IMAGE_TAG:-latest}
+    mem_limit: 512m
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      document-service:
+        condition: service_started
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-dms}:${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}@rabbitmq:5672/
+      DOCUMENT_SERVICE_URL: http://document-service:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
+      OCR_ENGINE: ${OCR_ENGINE:-tesseract}
+      OCR_DPI: ${OCR_DPI:-300}
+      OCR_MAX_PAGES: ${OCR_MAX_PAGES:-50}
+      OCR_PREPROCESS: ${OCR_PREPROCESS:-true}
 
   api-gateway:
     <<: *app

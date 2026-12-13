@@ -7,6 +7,7 @@ import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.HistoryResponse;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.entity.*;
+import com.example.documentservice.messaging.EmbedJobPublisher;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.DossierRepository;
@@ -35,6 +36,7 @@ public class DocumentService {
     private final DocumentHistoryRepository histories;
     private final DossierRepository dossiers;
     private final CatalogClient catalog;
+    private final EmbedJobPublisher embedJobPublisher;
     private final TransactionTemplate tx;
 
     // Ghi dùng TransactionTemplate chứ không @Transactional cả hàm: gọi category-service (qua mạng) xong mới mở transaction,
@@ -90,6 +92,7 @@ public class DocumentService {
             d.setDeletedAt(Instant.now());
             record(save(d), HistoryAction.DELETE, DocumentStatus.DRAFT, caller);
         });
+        embedJobPublisher.publishDelete(null, id);
     }
 
     // ── Quyền xem ──────────────────────────────────────────────────────────────

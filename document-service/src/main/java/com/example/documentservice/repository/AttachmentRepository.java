@@ -42,6 +42,29 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long>, J
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE Attachment a
+            SET a.ocrUpdatedAt = :now
+            WHERE a.id = :id
+              AND a.isCurrent = TRUE
+              AND a.ocrStatus = com.example.documentservice.entity.OcrStatus.PENDING
+              AND a.ocrQueuedAt = :expectedQueuedAt
+            """)
+    int touchOcrUpdatedAt(@Param("id") Long id,
+                          @Param("expectedQueuedAt") Instant expectedQueuedAt,
+                          @Param("now") Instant now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Attachment a
+            SET a.ocrUpdatedAt = :now
+            WHERE a.id = :id
+              AND a.isCurrent = TRUE
+              AND a.ocrStatus = com.example.documentservice.entity.OcrStatus.PENDING
+            """)
+    int touchOcrUpdatedAtAnyPending(@Param("id") Long id, @Param("now") Instant now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Attachment a
             SET a.ocrStatus = com.example.documentservice.entity.OcrStatus.DONE,
                 a.ocrText = :text,
                 a.ocrError = NULL,
@@ -59,6 +82,21 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long>, J
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE Attachment a
+            SET a.ocrStatus = com.example.documentservice.entity.OcrStatus.DONE,
+                a.ocrText = :text,
+                a.ocrError = NULL,
+                a.ocrUpdatedAt = :now
+            WHERE a.id = :id
+              AND a.isCurrent = TRUE
+              AND a.ocrStatus = com.example.documentservice.entity.OcrStatus.PENDING
+            """)
+    int markOcrDoneAnyPending(@Param("id") Long id,
+                              @Param("text") String text,
+                              @Param("now") Instant now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Attachment a
             SET a.ocrStatus = com.example.documentservice.entity.OcrStatus.FAILED,
                 a.ocrError = :error,
                 a.ocrUpdatedAt = :now
@@ -70,6 +108,19 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long>, J
                       @Param("expectedQueuedAt") Instant expectedQueuedAt,
                       @Param("error") String error,
                       @Param("now") Instant now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Attachment a
+            SET a.ocrStatus = com.example.documentservice.entity.OcrStatus.FAILED,
+                a.ocrError = :error,
+                a.ocrUpdatedAt = :now
+            WHERE a.id = :id
+              AND a.ocrStatus = com.example.documentservice.entity.OcrStatus.PENDING
+            """)
+    int markOcrFailedAnyPending(@Param("id") Long id,
+                                @Param("error") String error,
+                                @Param("now") Instant now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

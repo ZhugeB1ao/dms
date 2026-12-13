@@ -1,6 +1,7 @@
 package com.example.documentservice.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
@@ -27,11 +28,24 @@ public class CatalogClient {
 
     private final RestClient http;
 
-    public CatalogClient(@Value("${catalog.base-url}") String baseUrl, @Value("${catalog.token}") String token) {
+    public CatalogClient(String baseUrl, String token) {
+        this(baseUrl, token, "");
+    }
+
+    @Autowired
+    public CatalogClient(
+            @Value("${catalog.base-url}") String baseUrl,
+            @Value("${catalog.token}") String token,
+            @Value("${app.security.gateway-secret:}") String gatewaySecret) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
-        this.http = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
-                .defaultHeader("Authorization", "Bearer " + token).build();
+        RestClient.Builder builder = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                .defaultHeader("Authorization", "Bearer " + token);
+        if (gatewaySecret != null && !gatewaySecret.isBlank()) {
+            builder.defaultHeader("X-User-Role", "EMPLOYEE")
+                    .defaultHeader("X-Gateway-Secret", gatewaySecret.trim());
+        }
+        this.http = builder.build();
     }
 
     /** @throws ResponseStatusException 503 nếu category-service không trả lời, để không nhầm với "danh mục không hợp lệ" */
