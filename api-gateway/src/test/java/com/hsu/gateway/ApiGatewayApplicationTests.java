@@ -7,9 +7,11 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.RouteProperties;
+import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -31,6 +33,9 @@ class ApiGatewayApplicationTests {
 
 	@Autowired
 	private JwtAuthFilter jwtAuthFilter;
+
+	@Autowired
+	private ApplicationContext applicationContext;
 
 	@Test
 	void contextLoads() {
@@ -71,6 +76,54 @@ class ApiGatewayApplicationTests {
 			assertThat(response.getStatus()).isEqualTo(401);
 			assertThat(filterChain.getRequest()).isNull();
 		}
+	}
+
+	@Test
+	void internalPathsAreNotRouted() {
+		for (String[] methodAndPath : List.of(
+				new String[]{"GET", "/internal/attachments/1/content"},
+				new String[]{"PUT", "/internal/attachments/1/ocr"},
+				new String[]{"GET", "/api/internal/attachments/1/content"}
+		)) {
+			assertThat(gatewayCompositeRouterFunction.route(
+					ServerRequest.create(new MockHttpServletRequest(methodAndPath[0], methodAndPath[1]), List.of())))
+					.isEmpty();
+		}
+	}
+
+	@Test
+	void aiRoutesOnlyExposeSupportedEndpoints() {
+		for (String[] methodAndPath : List.of(
+				new String[]{"GET", "/api/ai/health"},
+				new String[]{"POST", "/api/ai/ask"},
+				new String[]{"POST", "/api/ai/ask/stream"},
+				new String[]{"POST", "/api/ai/stt"},
+				new String[]{"POST", "/api/ai/tts"},
+				new String[]{"POST", "/api/ai/embed"},
+				new String[]{"DELETE", "/api/ai/embed/42"}
+		)) {
+			assertThat(gatewayCompositeRouterFunction.route(
+					ServerRequest.create(new MockHttpServletRequest(methodAndPath[0], methodAndPath[1]), List.of())))
+					.as("Expected route for %s %s", methodAndPath[0], methodAndPath[1])
+					.isPresent();
+		}
+
+		for (String[] removedEndpoint : List.of(
+				new String[]{"GET", "/api/ai/conversations"},
+				new String[]{"GET", "/api/ai/conversations/123"},
+				new String[]{"POST", "/api/ai/ask/voice/stream"}
+		)) {
+			assertThat(gatewayCompositeRouterFunction.route(
+					ServerRequest.create(new MockHttpServletRequest(removedEndpoint[0], removedEndpoint[1]), List.of())))
+					.as("Expected no route for %s %s", removedEndpoint[0], removedEndpoint[1])
+					.isEmpty();
+		}
+	}
+
+	@Test
+	void rateLimitFilterIsNotRegistered() {
+		assertThat(applicationContext.getBeanNamesForType(OncePerRequestFilter.class))
+				.doesNotContain("rateLimitFilter");
 	}
 
 }

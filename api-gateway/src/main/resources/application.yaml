@@ -65,7 +65,7 @@ spring:
           - id: ai-service-ask
             uri: ${AI_SERVICE_URL:http://localhost:8000}
             predicates:
-              - Path=/api/ai/health, /api/ai/ask, /api/ai/ask/stream, /api/ai/ask/voice/stream, /api/ai/stt, /api/ai/tts, /api/ai/conversations, /api/ai/conversations/**
+              - Path=/api/ai/health, /api/ai/ask, /api/ai/ask/stream, /api/ai/stt, /api/ai/tts
             filters:
               - StripPrefix=2
               - RemoveRequestHeader=Origin
@@ -106,18 +106,6 @@ info:
 
 gateway:
   shared-secret: ${GATEWAY_SHARED_SECRET:}
-  # Cấu hình rate limiting (in-memory token bucket, mỗi IP)
-  rate-limit:
-    # Requests per second được phép
-    ai-service-rps: ${GATEWAY_AI_RPS:10}
-    file-service-rps: ${GATEWAY_FILE_RPS:20}
-    auth-service-rps: ${GATEWAY_AUTH_RPS:5}
-
-    # Burst tối đa
-    ai-service-burst: ${GATEWAY_AI_BURST:20}
-    file-service-burst: ${GATEWAY_FILE_BURST:40}
-    auth-service-burst: ${GATEWAY_AUTH_BURST:5}
-
   cors:
     allowed-origins: ${GATEWAY_CORS_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:5174}
 

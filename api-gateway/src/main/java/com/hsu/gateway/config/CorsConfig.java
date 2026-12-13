@@ -23,7 +23,7 @@ public class CorsConfig {
     private String allowedOriginsStr;
 
     /**
-     * Phải chạy trước RateLimitFilter / JwtAuthFilter: hai filter này tự trả 429 / 401 mà không gọi tiếp chuỗi filter,
+     * Phải chạy trước JwtAuthFilter: filter này tự trả 401 mà không gọi tiếp chuỗi filter,
      * nên nếu CORS đứng sau thì response lỗi không có Access-Control-Allow-Origin, trình duyệt chặn và FE chỉ thấy
      * "Failed to fetch" (không refresh token, không đăng xuất được).
      */

@@ -116,7 +116,7 @@ services:
       SPRING_DATASOURCE_URL: ${DOCUMENT_DB_URL:-jdbc:postgresql://document-postgres:5432/document_db}
       CATEGORY_SERVICE_URL: http://category-service:8080
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:3000}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-attachments}
@@ -131,8 +131,9 @@ services:
 
   api-gateway:
     build: ./api-gateway
-    container_name: dms-api-gateway
     restart: unless-stopped
+    deploy:
+      replicas: ${GATEWAY_REPLICAS:-1}
     depends_on:
       - auth-service
       - account-service
@@ -152,8 +153,6 @@ services:
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}
-    ports:
-      - "9090:9090"
 
   minio:
     image: cgr.dev/chainguard/minio:latest
@@ -186,12 +185,23 @@ services:
         VITE_API_BASE_URL: /api
     container_name: dms-front-end
     restart: unless-stopped
+
+  nginx:
+    build: ./nginx
+    container_name: dms-edge-nginx
+    restart: unless-stopped
     depends_on:
       - api-gateway
+      - front-end
+      - minio
     environment:
-      API_UPSTREAM: http://api-gateway:9090
+      AUTH_RPS: ${AUTH_RPS:-5}
+      AI_RPS: ${AI_RPS:-10}
+      FILE_RPS: ${FILE_RPS:-20}
     ports:
-      - "3000:80"
+      - "${EDGE_PORT:-3000}:80"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
 
 volumes:
   minio_data:

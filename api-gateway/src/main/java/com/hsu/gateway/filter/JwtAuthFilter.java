@@ -20,7 +20,7 @@ import java.util.*;
 
 @Slf4j
 @Component
-@Order(3) // Chạy sau RequestLoggingFilter (@Order(2)) và RateLimitFilter (@Order(1))
+@Order(3) // Chạy sau RequestLoggingFilter (@Order(2)); rate limiting được xử lý tại Edge Nginx
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     @GrpcClient("auth-service")

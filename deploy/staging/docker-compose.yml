@@ -123,7 +123,7 @@ services:
       # Service noi chuyen voi MinIO qua mang noi bo...
       MINIO_ENDPOINT: http://minio:9000
       # ...nhung presigned URL tra cho trinh duyet phai ky theo dia chi cong khai.
-      # Nginx (front-end) chuyen "/<bucket>/..." sang MinIO va giu nguyen Host,
+      # Edge Nginx (nginx) chuyen "/<bucket>/..." sang MinIO va giu nguyen Host,
       # nen chu ky khop. Ten bucket phai trung voi location /attachments/ trong Nginx.
       MINIO_PUBLIC_ENDPOINT: ${STAGING_ORIGIN:?Thieu STAGING_ORIGIN trong .env.staging}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?Thieu MINIO_ROOT_USER trong .env.staging}
@@ -140,6 +140,8 @@ services:
     <<: *app
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-api-gateway:${IMAGE_TAG:-latest}
     mem_limit: 768m
+    deploy:
+      replicas: ${GATEWAY_REPLICAS:-1}
     depends_on:
       - auth-service
       - account-service
@@ -197,12 +199,18 @@ services:
   front-end:
     <<: *app
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-front-end:${IMAGE_TAG:-latest}
+
+  nginx:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-nginx:${IMAGE_TAG:-latest}
     depends_on:
       - api-gateway
+      - front-end
       - minio
     environment:
-      API_UPSTREAM: http://api-gateway:9090
-      MINIO_UPSTREAM: http://minio:9000
+      AUTH_RPS: ${AUTH_RPS:-5}
+      AI_RPS: ${AI_RPS:-10}
+      FILE_RPS: ${FILE_RPS:-20}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8888}:80"
 

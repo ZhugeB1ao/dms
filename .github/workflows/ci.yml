@@ -106,6 +106,8 @@ jobs:
             context: front-end
             build-args: |
               VITE_API_BASE_URL=/api
+          - image: nginx
+            context: nginx
     steps:
       - uses: actions/checkout@v4
 
