@@ -356,7 +356,7 @@ class WorkflowApiIntegrationTest {
     }
 
     @Test
-    void publish_adminOrDepartmentManager_revoke_departmentManagerOnly() throws Exception {
+    void publishAndRevoke_adminOrDepartmentManager() throws Exception {
         long approved = approved(1);
         long published = doc(User.OWNER, DocumentStatus.PUBLISHED, null, 1).getId();
 
@@ -368,12 +368,11 @@ class WorkflowApiIntegrationTest {
         act(User.OTHER_MANAGER, published, "revoke", REASON).andExpect(status().isNotFound());
         assertThat(lastNumber(1)).isZero();
 
-        act(User.ADMIN, published, "revoke", REASON).andExpect(status().isForbidden());
-        assertThat(reload(published).getStatus()).isEqualTo(DocumentStatus.PUBLISHED);
         assertThat(histories.count()).isZero();
 
         act(User.ADMIN, approved, "publish", null).andExpect(status().isOk());
         act(User.MANAGER2, published, "revoke", REASON).andExpect(status().isOk());
+        act(User.ADMIN, approved, "revoke", REASON).andExpect(status().isOk()); // US23: Admin cũng thu hồi được
     }
 
     /** ai-service giữ bản sao quyền xem, nên thu hồi phải gửi lại ngay, không thì nội dung vẫn hỏi đáp được cho cả đơn vị. */

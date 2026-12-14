@@ -144,10 +144,7 @@ public class WorkflowService {
     public DocumentResponse revoke(Caller caller, long id, String reason) {
         return documents.inTransaction(() -> {
             Document d = documents.lockVisible(caller, id);
-            // Theo card BE-4: chỉ Manager, Admin cũng không được (SRS FR5.5 và US23 còn ghi cả Admin)
-            if (!"MANAGER".equals(caller.role()) || caller.departmentId() != d.getDepartmentId()) {
-                throw error(HttpStatus.FORBIDDEN, "Only a Manager of the document's department can revoke it");
-            }
+            requireAuthority(caller, d); // US23: Manager của đơn vị ban hành hoặc Admin
             requireState(d, HistoryAction.REVOKE);
             String revokedNumber = d.getDocNumber();
             d.setStatus(DocumentStatus.DRAFT);

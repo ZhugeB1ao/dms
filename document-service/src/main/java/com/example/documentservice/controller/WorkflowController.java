@@ -22,8 +22,7 @@ import org.springframework.web.bind.annotation.*;
         đã duyệt --publish--> PUBLISHED;
         PUBLISHED --revoke--> DRAFT (revoked = true).
         Loại văn bản đã cấu hình nhiều cấp (xem Approval flows): approve chuyển lượt sang cấp kế tiếp, cấp cuối duyệt là PUBLISHED luôn.
-        Mọi bước ghi một dòng ở GET /api/documents/{id}/history. "Quyền đơn vị" = ADMIN, hoặc MANAGER của đơn vị ban hành.
-        Riêng thu hồi chỉ dành cho MANAGER của đơn vị ban hành.""")
+        Mọi bước ghi một dòng ở GET /api/documents/{id}/history. "Quyền đơn vị" = ADMIN, hoặc MANAGER của đơn vị ban hành.""")
 @RestController
 @RequestMapping("/api/documents/{id}")
 @RequiredArgsConstructor
@@ -71,9 +70,9 @@ public class WorkflowController {
         return workflow.publish(caller, id);
     }
 
-    @Operation(summary = "Thu hồi văn bản đã công bố, lý do bắt buộc (chỉ MANAGER của đơn vị ban hành). Về DRAFT, revoked = true, gỡ số hiệu (số cũ lưu ở history)")
+    @Operation(summary = "Thu hồi văn bản đã công bố, lý do bắt buộc (quyền đơn vị). Về DRAFT, revoked = true, gỡ số hiệu (số cũ lưu ở history)")
     @ApiResponse(responseCode = "400", description = "Thiếu lý do", content = @Content)
-    @ApiResponse(responseCode = "403", description = "Không phải MANAGER của đơn vị ban hành (ADMIN cũng không được)", content = @Content)
+    @ApiResponse(responseCode = "403", description = "Không có quyền đơn vị", content = @Content)
     @ApiResponse(responseCode = "409", description = "Văn bản chưa công bố", content = @Content)
     @ApiResponse(responseCode = "503", description = "Văn bản đang bận, thử lại", content = @Content)
     @PostMapping("/revoke")
