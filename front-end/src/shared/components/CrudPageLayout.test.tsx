@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import {
   CrudFormDialog,
+  CrudToolbar,
   ConfirmDeactivateDialog,
 } from '@/shared/components/CrudPageLayout.tsx'
 
@@ -85,3 +86,11 @@ it.each([false, true])(
     expect(onClose).toHaveBeenCalledTimes(submitting ? 0 : 3)
   },
 )
+
+it('hides the count while the total is unknown and keeps a confirmed zero', () => {
+  const props = { statusFilter: '', onStatusFilterChange: vi.fn() }
+  const { rerender } = render(<CrudToolbar {...props} />)
+  expect(screen.queryByRole('status')).toBeNull()
+  rerender(<CrudToolbar {...props} resultCount={0} />)
+  expect(screen.getByRole('status')).toHaveTextContent('0 results')
+})

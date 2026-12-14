@@ -80,6 +80,14 @@ function extensionForMime(mimeType: string): string {
 }
 
 export const chatApi = {
+  async health(signal: AbortSignal) {
+    const { data } = await api.get<{ status: string }>('/ai/health', {
+      signal,
+      timeout: 5000,
+    })
+    if (data?.status !== 'ok') throw new Error('AI service unavailable')
+    return true
+  },
   async askQuestionStream(
     question: string,
     sessionId: string | undefined,

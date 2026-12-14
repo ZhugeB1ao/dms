@@ -1,4 +1,5 @@
 import type { User } from '@/shared/types/domain.ts'
+import { env } from '@/config/env.ts'
 import type {
   DocumentDetail,
   DocumentSummary,
@@ -7,8 +8,15 @@ import type {
 } from '@/features/documents/types.ts'
 
 type DocumentScope = Pick<
-  DocumentSummary,
-  'departmentId' | 'createdBy' | 'assigneeIds' | 'status' | 'incoming'
+  DocumentDetail,
+  | 'departmentId'
+  | 'createdBy'
+  | 'assigneeIds'
+  | 'status'
+  | 'incoming'
+  | 'approvalStep'
+  | 'reviewerId'
+  | 'reviewerDepartmentId'
 >
 export function canViewDocument(
   user: User | null,
@@ -17,6 +25,9 @@ export function canViewDocument(
   if (!user) return false
   return (
     user.roles.includes('ADMIN') ||
+    (doc.status === 'PENDING_APPROVAL' &&
+      doc.approvalStep != null &&
+      holdsManagerTurn(user, doc)) ||
     (user.roles.includes('MANAGER') &&
       String(doc.departmentId) === user.departmentId) ||
     (user.roles.includes('EMPLOYEE') &&
@@ -27,6 +38,8 @@ export function canViewDocument(
   )
 }
 export function canEditDraft(user: User | null, doc: DocumentScope): boolean {
+  if (!env.mockEnabled)
+    return doc.status === 'DRAFT' && user?.id === String(doc.createdBy)
   return (
     doc.status === 'DRAFT' &&
     Boolean(
@@ -95,15 +108,48 @@ export function hasWorkflowAuthority(
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  if (!user || !canViewDocument(user, doc)) return false
-  if (action === 'submit') return String(doc.createdBy) === user.id
-  if (action === 'publish') return doc.canPublish === true
+  if (!user || doc.incoming) return false
+  const mock = doc.version !== undefined
+  if (mock && !canViewDocument(user, doc)) return false
   if (
-    !canUseApprovalInbox(user) ||
-    String(doc.departmentId) !== user.departmentId
+    doc.direction === 'INCOMING' &&
+    action !== 'reject' &&
+    action !== 'recall'
   )
     return false
-  return action === 'recall' || String(doc.reviewerId) === user.id
+  const owner = String(doc.createdBy) === user.id
+  if (action === 'submit') return owner
+  const admin = user.roles.includes('ADMIN')
+  const issuingDepartment =
+    user.roles.includes('MANAGER') &&
+    user.departmentId === String(doc.departmentId)
+  if (action === 'recall') return admin || issuingDepartment
+  if (action === 'publish')
+    return mock ? doc.canPublish === true : admin || issuingDepartment
+  if (action === 'approve' && owner) return false
+  // The original single-reviewer mock has no administrator override.
+  return (
+    holdsManagerTurn(user, doc) ||
+    (admin && (!mock || doc.approvalStep != null))
+  )
+}
+
+export function holdsManagerTurn(
+  user: User,
+  doc: Pick<
+    DocumentDetail,
+    'departmentId' | 'reviewerId' | 'reviewerDepartmentId' | 'approvalStep'
+  >,
+) {
+  if (!user.roles.includes('MANAGER')) return false
+  if (
+    doc.approvalStep == null &&
+    user.departmentId !== String(doc.departmentId)
+  )
+    return false
+  return doc.reviewerDepartmentId != null
+    ? user.departmentId === String(doc.reviewerDepartmentId)
+    : doc.reviewerId != null && user.id === String(doc.reviewerId)
 }
 
 export function canRunWorkflowAction(
@@ -111,10 +157,12 @@ export function canRunWorkflowAction(
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  return (
-    doc.status === workflowSourceStatus[action] &&
-    hasWorkflowAuthority(user, doc, action)
-  )
+  if (!hasWorkflowAuthority(user, doc, action)) return false
+  if (doc.version !== undefined || action === 'submit' || action === 'recall')
+    return doc.status === workflowSourceStatus[action]
+  if (doc.status !== 'PENDING_PUBLICATION') return false
+  const awaiting = doc.reviewerId != null || doc.reviewerDepartmentId != null
+  return action === 'publish' ? !awaiting : awaiting
 }
 
 const activeOutgoingStatuses = new Set([

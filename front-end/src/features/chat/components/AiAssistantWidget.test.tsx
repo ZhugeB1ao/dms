@@ -167,6 +167,32 @@ describe('AiAssistantWidget', () => {
     }
   })
 
+  it('checks availability only on open and lets the user retry after an outage', async () => {
+    const user = userEvent.setup()
+    let checks = 0
+    server.use(
+      http.get('/api/ai/health', () =>
+        ++checks === 1
+          ? new HttpResponse(null, { status: 500 })
+          : HttpResponse.json({ status: 'ok' }),
+      ),
+    )
+    renderWidget()
+    expect(checks).toBe(0)
+    await user.click(screen.getByRole('button', { name: 'Open AI Assistant' }))
+    expect(await screen.findByText(/assistant is unavailable/i)).toBeVisible()
+    expect(
+      screen.getByRole('textbox', { name: 'Enter your question' }),
+    ).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Enter your question' }),
+      ).toBeEnabled(),
+    )
+    expect(checks).toBe(2)
+  })
+
   it('opens floating popup with New session, Expand/Collapse, and Close controls', async () => {
     const user = userEvent.setup()
     renderWidget()

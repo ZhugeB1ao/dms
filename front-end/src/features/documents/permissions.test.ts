@@ -1,5 +1,7 @@
+import { documentStore } from '@/mocks/documents.ts'
 import { expect, it } from 'vitest'
 import {
+  canRunWorkflowAction,
   canViewDocument,
   canEditDraft,
   canDeleteDraft,
@@ -8,6 +10,9 @@ import {
   canManageReplyLinks,
 } from '@/features/documents/permissions.ts'
 import type { User } from '@/shared/types/domain.ts'
+import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
+
+enableMockDocumentContract()
 
 const doc = { departmentId: 2, createdBy: 3, assigneeIds: [4], status: 'DRAFT' }
 it.each([
@@ -120,3 +125,33 @@ it('denies outgoing mutations for null or roleless users', () => {
   expect(canMarkRecipientSent(null, published)).toBe(false)
   expect(canManageReplyLinks({ id: '3', roles: [] }, published)).toBe(false)
 })
+it.each([1, undefined])(
+  'separates recall, admin intervention and incoming restrictions with version %s',
+  (version) => {
+    const admin: User = { id: '1', roles: ['ADMIN'], departmentId: '9' }
+    const manager: User = { id: '2', roles: ['MANAGER'], departmentId: '1' }
+    const other: User = { ...manager, id: '11', departmentId: '2' }
+    const target = {
+      ...documentStore.documents[30],
+      version,
+      createdBy: 1,
+      approvalStep: 1,
+      reviewerId: 11,
+      status: version ? 'PENDING_APPROVAL' : 'PENDING_PUBLICATION',
+    }
+    expect(canRunWorkflowAction(admin, target, 'approve')).toBe(false)
+    expect(canRunWorkflowAction(admin, target, 'reject')).toBe(true)
+    expect(canRunWorkflowAction(other, target, 'approve')).toBe(true)
+    expect(canRunWorkflowAction(manager, target, 'approve')).toBe(false)
+    const legacy = { ...target, direction: 'INCOMING' as const }
+    expect(canRunWorkflowAction(other, legacy, 'approve')).toBe(false)
+    expect(canRunWorkflowAction(other, legacy, 'reject')).toBe(true)
+    const published = { ...legacy, status: 'PUBLISHED' }
+    expect(canRunWorkflowAction(admin, published, 'recall')).toBe(true)
+    expect(canRunWorkflowAction(manager, published, 'recall')).toBe(true)
+    expect(canRunWorkflowAction(other, published, 'recall')).toBe(false)
+    expect(
+      canRunWorkflowAction(admin, { ...legacy, status: 'DRAFT' }, 'submit'),
+    ).toBe(false)
+  },
+)

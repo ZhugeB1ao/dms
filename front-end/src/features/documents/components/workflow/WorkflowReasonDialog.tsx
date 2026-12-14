@@ -18,6 +18,7 @@ export default function WorkflowReasonDialog({
           id="reason"
           name="reason"
           rows={4}
+          maxLength={1000}
           required
           autoFocus
           aria-invalid={Boolean(reasonError)}

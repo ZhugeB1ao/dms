@@ -1,3 +1,6 @@
+import { env } from '@/config/env.ts'
+import { createApprovalFlowHandlers } from './approvalFlowHandlers.ts'
+import { resetTemplates } from './templateHandlers.ts'
 import { http, HttpResponse, delay } from 'msw'
 import { createDocumentHandlers } from '@/mocks/documentHandlers.ts'
 import { createOutgoingDocumentHandlers } from '@/mocks/outgoingDocumentHandlers.ts'
@@ -19,7 +22,7 @@ import {
 } from '@/features/departments/api/departmentApi.ts'
 import type { OrganizationItem } from '@/features/organizations/api/organizationApi.ts'
 
-const base = '/api'
+const base = env.mockEnabled ? env.apiBaseUrl : '/api'
 const key = 'dms-mock-session-v1'
 
 // Mirrors account-service `AccountResponse` (passwords are kept separately).
@@ -270,6 +273,7 @@ function save() {
 
 export function resetMock() {
   resetDocuments()
+  resetTemplates()
   resetDossiers()
   state = null
   accounts = initialAccounts.map((a) => ({ ...a }))
@@ -936,6 +940,7 @@ export const coreHandlers = [
 ]
 
 const createAiHandlers = (prefix: string) => [
+  http.get(`${prefix}/ai/health`, () => HttpResponse.json({ status: 'ok' })),
   http.post(`${prefix}/ai/ask/stream`, async ({ request }) => {
     const user = userFor(request)
     if (!user) return unauthorized()
@@ -1006,7 +1011,23 @@ const createAiHandlers = (prefix: string) => [
 export const handlers = [
   ...coreHandlers,
   ...createMasterDataHandlers(base),
-  ...createDocumentWorkflowHandlers(base, userFor, () => accounts),
+  ...createApprovalFlowHandlers(
+    base,
+    userFor,
+    () => accounts,
+    (id) =>
+      categories.some(
+        (c) => c.id === id && c.isActive && c.type === 'DOC_TYPE',
+      ),
+  ),
+  ...createDocumentWorkflowHandlers(
+    base,
+    userFor,
+    () => accounts,
+    (id) =>
+      categories.find((c) => c.id === id && c.isActive && c.type === 'DOC_TYPE')
+        ?.symbol,
+  ),
   ...createIncomingDocumentHandlers(base, userFor, () => accounts),
   ...createOutgoingDocumentHandlers(base, userFor, () => ({
     categories,
@@ -1022,4 +1043,12 @@ export const handlers = [
   ...createAiHandlers(base),
 ]
 
-export const browserHandlers = handlers
+export const browserHandlers = [
+  ...handlers,
+  http.all(`${base}/*`, () =>
+    HttpResponse.json(
+      { message: 'This API is unavailable in mock mode.' },
+      { status: 501 },
+    ),
+  ),
+]

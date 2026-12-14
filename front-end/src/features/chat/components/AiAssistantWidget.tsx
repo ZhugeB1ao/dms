@@ -1,3 +1,5 @@
+import { useFetch } from '@/shared/hooks/useFetch.ts'
+import Button from '@/shared/components/Button.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { chatApi } from '@/features/chat/api/chatApi.ts'
@@ -24,6 +26,13 @@ function createSessionId(): string {
 export function AiAssistantWidget() {
   const navigate = useNavigate()
   const [isOpen, setIsOpen] = useState(false)
+  const health = useFetch(
+    useCallback(
+      (signal: AbortSignal) =>
+        isOpen ? chatApi.health(signal) : Promise.resolve(false),
+      [isOpen],
+    ),
+  )
   const [isExpanded, setIsExpanded] = useState(false)
   const [sessionId, setSessionId] = useState<string>(() => createSessionId())
   const [messages, setMessages] = useState<Message[]>([])
@@ -326,6 +335,22 @@ export function AiAssistantWidget() {
             </div>
           </header>
 
+          {health.loading && (
+            <p role="status" className="px-4 py-2 text-sm">
+              Checking connection…
+            </p>
+          )}
+          {health.error !== undefined && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 bg-amber-950/40 px-4 py-3 text-sm text-amber-100"
+            >
+              <p>AI Assistant is unavailable.</p>
+              <Button variant="secondary" onClick={health.retry}>
+                Retry connection
+              </Button>
+            </div>
+          )}
           {messages.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center px-5 text-center">
               <div className="w-10 h-10 rounded-full bg-[#1e3c66]/50 border border-[#55b9ff]/30 flex items-center justify-center text-[#55b9ff] mb-3">
@@ -355,7 +380,7 @@ export function AiAssistantWidget() {
             <ChatInput
               key={sessionId}
               onSend={(text) => void handleSend(text)}
-              disabled={isLoading}
+              disabled={isLoading || !health.data}
             />
           </footer>
         </section>

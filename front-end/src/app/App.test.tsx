@@ -1,5 +1,7 @@
+import { env } from '@/config/env.ts'
 import { beforeAll, afterAll, afterEach, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { setupServer } from 'msw/node'
@@ -11,6 +13,7 @@ import AppRouter from '@/app/router/AppRouter.tsx'
 import { canAccess, safeDestination } from '@/app/router/access.ts'
 
 const server = setupServer(...handlers)
+enableMockDocumentContract()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
 afterEach(() => {
@@ -224,4 +227,102 @@ it.each([
   session.set(data.accessToken, data.refreshToken)
   renderPage(path)
   expect(await screen.findByRole('heading', { name: title })).toBeVisible()
+})
+
+it('searches from the header and opens advanced search', async () => {
+  const { data } = await authHttp.post('/auth/login', {
+    username: 'employee',
+    password: 'Demo12345!',
+  })
+  session.set(data.accessToken, data.refreshToken)
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <AuthProvider>
+        <NavigationProbe />
+        <AppRouter />
+      </AuthProvider>
+    </MemoryRouter>,
+  )
+  const url = () => screen.getByLabelText('Current URL').textContent
+  const box = await screen.findByRole('searchbox', {
+    name: 'Search documents',
+  })
+  await user.type(box, '   {Enter}')
+  expect(url()).toBe('/dashboard')
+
+  await user.clear(box)
+  await user.type(box, '  a+b <c>  {Enter}')
+  expect(
+    await screen.findByRole('heading', { name: 'Search documents' }),
+  ).toBeVisible()
+  expect(url()).toBe(`/search?${new URLSearchParams({ keyword: 'a+b <c>' })}`)
+  expect(
+    screen.getByRole('searchbox', { name: 'Search documents' }),
+  ).toHaveValue('a+b <c>')
+  const nav = screen.getByRole('navigation', { name: 'Navigation' })
+  expect(within(nav).queryByRole('link', { name: 'Search' })).toBeNull()
+
+  await user.click(screen.getByRole('link', { name: 'Advanced search' }))
+  expect(url()).toBe('/search')
+  expect(
+    await screen.findByRole('heading', { name: 'Find a document' }),
+  ).toBeVisible()
+  expect(
+    screen.getByRole('searchbox', { name: 'Search documents' }),
+  ).toHaveValue('')
+})
+
+it.each(['ADMIN', 'MANAGER', 'EMPLOYEE'])(
+  'lets %s return to a search after logging in',
+  (role) => {
+    expect(safeDestination('/search?keyword=x', { roles: [role] })).toBe(
+      '/search?keyword=x',
+    )
+  },
+)
+
+it.each([
+  ['/admin/categories', '*/categories', 'categories'],
+  ['/admin/departments', '*/departments/tree', 'departments'],
+  ['/admin/organizations', '*/organizations', 'organizations'],
+])('offers a retry when %s cannot load', async (path, endpoint, noun) => {
+  server.use(
+    http.get(endpoint, () => HttpResponse.json({}, { status: 500 }), {
+      once: true,
+    }),
+  )
+  const { data } = await authHttp.post<{
+    accessToken: string
+    refreshToken: string
+  }>('/auth/login', { username: 'admin', password: 'Demo12345!' })
+  session.set(data.accessToken, data.refreshToken)
+  const user = userEvent.setup()
+  renderPage(path)
+
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  expect(screen.queryByText(`No ${noun} found.`)).toBeNull()
+  await user.click(retry)
+
+  const table = screen.getByRole('table', { name: new RegExp(noun, 'i') })
+  await waitFor(() =>
+    expect(within(table).getAllByRole('row').length).toBeGreaterThan(1),
+  )
+  await waitFor(() =>
+    expect(within(table).queryByText(`Loading ${noun}…`)).toBeNull(),
+  )
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(within(table).queryByText(`No ${noun} found.`)).toBeNull()
+})
+
+it('offers administrator recovery without demo registration in real API mode', async () => {
+  env.mockEnabled = false
+  const user = userEvent.setup()
+  renderPage()
+  expect(screen.queryByRole('button', { name: 'Sign up' })).toBeNull()
+  await user.click(screen.getByRole('link', { name: 'Forgot password?' }))
+  expect(await screen.findByText(/contact your administrator/i)).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: 'Email' })).toBeNull()
+  await user.click(screen.getByRole('link', { name: 'Back to log in' }))
+  expect(await screen.findByLabelText('Username')).toBeVisible()
 })

@@ -52,8 +52,11 @@ export default function OrganizationsPage() {
         searchAriaLabel="Search organizations"
         statusFilter={crud.statusFilter}
         onStatusFilterChange={crud.setStatusFilter}
-        resultCount={filtered.length}
+        resultCount={
+          crud.loading || crud.loadFailed ? undefined : filtered.length
+        }
         error={crud.error}
+        onRetry={crud.loadFailed ? crud.retry : undefined}
       />
 
       <div className="overflow-x-auto rounded-xl border border-[#292929]/80 bg-[#121212]/30">
@@ -76,7 +79,7 @@ export default function OrganizationsPage() {
                   Loading organizations…
                 </td>
               </tr>
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && !crud.loadFailed ? (
               <tr>
                 <td colSpan={5} className="text-center py-10 text-[#8e8e8e]">
                   No organizations found.

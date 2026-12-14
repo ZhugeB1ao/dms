@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
+import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
 import { handlers, resetMock } from '@/mocks/handlers.ts'
 import { documentStore } from '@/mocks/documents.ts'
 import { api, authHttp, session } from '@/shared/api/http.ts'
@@ -7,6 +8,7 @@ import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { incomingDocumentsApi } from '@/features/documents/api/incomingDocumentsApi.ts'
 
 const server = setupServer(...handlers)
+enableMockDocumentContract()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
 afterEach(() => {

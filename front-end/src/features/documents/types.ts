@@ -14,6 +14,11 @@ export const documentStatuses: Record<string, string> = {
   REJECTED: 'Rejected',
   RECALLED: 'Recalled',
 }
+export const backendDocumentStatuses = {
+  DRAFT: documentStatuses.DRAFT,
+  PENDING_PUBLICATION: documentStatuses.PENDING_PUBLICATION,
+  PUBLISHED: documentStatuses.PUBLISHED,
+}
 export interface Lookup {
   id: number
   name: string
@@ -53,7 +58,7 @@ export interface IncomingProcessing {
   result?: string
 }
 
-export type IncomingCommand = { version: number } & (
+export type IncomingCommand = { version?: number } & (
   | {
       action: 'assign'
       assigneeId: number
@@ -70,7 +75,7 @@ export interface DraftInput {
   documentTypeId: number
   urgencyId: number
   confidentialityId: number
-  issuingOrganizationId: number
+  issuingOrganizationId?: number
   departmentId: number
   dossierId?: number | null
 }
@@ -83,16 +88,23 @@ export interface DocumentSummary extends DraftInput {
   issuingOrganizationName: string
   departmentName: string
   createdAt: string
-  updatedAt: string
+  updatedAt?: string
   incoming?: IncomingProcessing
+  documentNumber?: string
+  issueDate?: string
+  revoked?: boolean
+  incomingNumber?: string
+  /** Excerpt around a keyword found only in OCR text. Mock only until BE-6. */
+  ocrSnippet?: string
 }
 export interface DocumentDetail extends DocumentSummary {
-  version: number
+  version?: number
   reviewerId?: number
+  reviewerDepartmentId?: number
+  approvalStep?: number
   reviewerName?: string
   submittedAt?: string
   submittedByName?: string
-  documentNumber?: string
   canPublish?: boolean
   dossier?: {
     id: number
@@ -111,12 +123,14 @@ export interface DocumentDetail extends DocumentSummary {
   >
 }
 export interface DocumentQuery {
-  direction: DocumentDirection
+  /** Omit to search every direction. */
+  direction?: DocumentDirection
   status?: string
   documentTypeId?: number
   departmentId?: number
   overdueOnly?: true
   keyword?: string
+  sort?: 'newest' | 'oldest'
   page: number
   size: 10 | 20 | 50
 }
@@ -134,6 +148,7 @@ export interface StatusHistoryEntry {
   actorName: string
   occurredAt: string
   note?: string
+  docNumberSnapshot?: string
   action?: WorkflowCommand['action']
   incomingAction?: IncomingAction
   assigneeName?: string
@@ -203,8 +218,8 @@ export interface OcrAttachmentQuery {
   size: 10 | 20 | 50
 }
 
-export type WorkflowCommand = { version: number } & (
-  | { action: 'submit'; reviewerId: number }
+export type WorkflowCommand = { version?: number } & (
+  | { action: 'submit'; reviewerId?: number }
   | { action: 'approve' | 'publish' }
   | { action: 'reject' | 'recall'; reason: string }
 )
@@ -224,7 +239,7 @@ export type PendingQuery = Pick<
 export interface PendingApprovals extends Omit<DocumentPage, 'content'> {
   content: (DocumentSummary & {
     submittedByName: string
-    submittedAt: string
+    submittedAt?: string
   })[]
   pendingCount: number
 }

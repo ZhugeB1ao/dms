@@ -1,3 +1,4 @@
+import { categoryApi } from '@/features/categories/api/categoryApi.ts'
 import { api } from '@/shared/api/http.ts'
 import type {
   Dossier,
@@ -20,10 +21,26 @@ export const dossiersApi = {
     api
       .post<Dossier>(`/dossiers/${id}/close`, undefined, { signal })
       .then((r) => r.data),
-  listDocuments: (id: number, signal?: AbortSignal) =>
-    api
-      .get<DossierDocument[]>(`/dossiers/${id}/documents`, { signal })
-      .then((r) => r.data),
+  async listDocuments(id: number, signal?: AbortSignal) {
+    const { data } = await api.get<
+      (DossierDocument & { docTypeId?: number })[]
+    >(`/dossiers/${id}/documents`, { signal })
+    if (!data.some((doc) => doc.docTypeId != null && !doc.documentTypeName))
+      return data
+    const categories = await categoryApi
+      .listActive('DOC_TYPE', signal)
+      .catch(() => [])
+    signal?.throwIfAborted()
+    const names = new Map(categories.map((entry) => [entry.id, entry.name]))
+    return data.map((doc) =>
+      doc.documentTypeName || doc.docTypeId == null
+        ? doc
+        : {
+            ...doc,
+            documentTypeName: names.get(doc.docTypeId) ?? `#${doc.docTypeId}`,
+          },
+    )
+  },
   listAvailableDocuments: (id: number, signal?: AbortSignal) =>
     api
       .get<DossierDocument[]>(`/dossiers/${id}/available-documents`, { signal })

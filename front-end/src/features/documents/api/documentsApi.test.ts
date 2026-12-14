@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
+import { env } from '@/config/env.ts'
+import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
 import { setupServer } from 'msw/node'
 import { delay, http, HttpResponse } from 'msw'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
@@ -6,6 +8,7 @@ import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
+enableMockDocumentContract()
 afterEach(() => server.resetHandlers())
 it('sends filters, omits absent params and handles 204 without JSON', async () => {
   let query = ''
@@ -56,6 +59,7 @@ it('rejects the OCR service array that shares /documents', async () => {
 })
 
 it('sends docTypeId on create/list and adapts real backend DocumentResponse & HistoryResponse', async () => {
+  env.mockEnabled = false
   let sentBody: Record<string, unknown> | null = null
   let listQuery = ''
   server.use(
@@ -138,10 +142,16 @@ it('sends docTypeId on create/list and adapts real backend DocumentResponse & Hi
     issuingOrganizationId: 3,
     departmentId: 2,
   })
-  expect(sentBody).toMatchObject({ docTypeId: 1, documentTypeId: 1 })
+  expect(sentBody).toEqual({
+    direction: 'OUTGOING',
+    summary: 'Cong van 01',
+    docTypeId: 1,
+    urgencyId: 4,
+    confidentialityId: 7,
+  })
   expect(created.documentTypeId).toBe(1)
   expect(created.createdBy).toBe(5)
-  expect(created.version).toBe(1)
+  expect(created.version).toBeUndefined()
   expect(created.lookups.documentType.name).toBe('Công văn')
   expect(created.lookups.department.name).toBe('Phòng Hành chính')
 

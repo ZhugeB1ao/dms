@@ -1,15 +1,17 @@
+import {
+  canLoadApprovalInbox,
+  inboxUnavailable,
+} from '@/features/documents/api/approvalInbox.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
-import { categoryApi } from '@/features/categories/api/categoryApi.ts'
-import { departmentApi } from '@/features/departments/api/departmentApi.ts'
+import { env } from '@/config/env.ts'
 import {
   CrudPagination,
   CrudToolbar,
 } from '@/shared/components/CrudPageLayout.tsx'
 import Button from '@/shared/components/Button.tsx'
-import Select from '@/shared/components/Select.tsx'
-import { crudFilterClassName } from '@/shared/components/crudStyles.ts'
+import OverviewBackLink from '@/shared/components/OverviewBackLink.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
@@ -21,21 +23,17 @@ import {
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import {
   documentDirections,
+  backendDocumentStatuses,
   documentStatuses,
   incomingStatuses,
   type DocumentDetail,
   type DocumentDirection,
 } from '@/features/documents/types.ts'
 import DocumentsTable from '@/features/documents/components/DocumentsTable.tsx'
+import DocumentFilters from '@/features/documents/components/DocumentFilters.tsx'
 import DocumentFormDialog from '@/features/documents/components/drafts/DocumentFormDialog.tsx'
 import DeleteDraftDialog from '@/features/documents/components/drafts/DeleteDraftDialog.tsx'
 import RegisterIncomingDialog from '@/features/documents/components/incoming/RegisterIncomingDialog.tsx'
-
-const loadFilterOptions = (signal: AbortSignal) =>
-  Promise.all([
-    categoryApi.listActive('DOC_TYPE', signal),
-    departmentApi.listActive(signal),
-  ]).then(([types, departments]) => ({ types, departments }))
 
 export default function DocumentsPage({
   direction,
@@ -68,10 +66,13 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   const size = [10, 20, 50].includes(Number(params.get('size')))
     ? (Number(params.get('size')) as 10 | 20 | 50)
     : 10
+  const workflowStatuses = env.mockEnabled
+    ? documentStatuses
+    : backendDocumentStatuses
   const statuses =
     direction === 'INCOMING'
-      ? { ...documentStatuses, ...incomingStatuses }
-      : documentStatuses
+      ? { ...workflowStatuses, ...incomingStatuses }
+      : workflowStatuses
   const status = Object.hasOwn(statuses, params.get('status') ?? '')
     ? params.get('status')!
     : undefined
@@ -127,16 +128,15 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
       ],
     ),
   )
-  const options = useFetch(loadFilterOptions)
-  const canReview = canUseApprovalInbox(user)
+  const canReview = canUseApprovalInbox(user) && canLoadApprovalInbox()
   const registerIncoming = direction === 'INCOMING' && canRegisterIncoming(user)
   const approvals = useFetch(
     useCallback(
       (signal: AbortSignal) =>
-        canReview
-          ? documentWorkflowApi.pending({ page: 0, size: 10 }, signal)
+        canReview && user
+          ? documentWorkflowApi.pendingCount(user, signal)
           : Promise.resolve(null),
-      [canReview],
+      [canReview, user],
     ),
   )
   const [modal, setModal] = useState<
@@ -220,22 +220,36 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   }
   return (
     <section className="p-6 sm:p-10 min-w-0">
+      <OverviewBackLink />
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <h1 className="mt-3 text-3xl">
           {documentDirections[direction]} documents
         </h1>
         <div className="flex flex-wrap items-center gap-3">
+          {canUseApprovalInbox(user) && !canLoadApprovalInbox() && (
+            <p role="status" className="text-sm text-neutral-400">
+              {inboxUnavailable}
+            </p>
+          )}
           {canReview && (
             <Link
               className="button button--secondary !rounded-full inline-flex items-center gap-2"
               to="/documents/pending-approvals"
             >
               Pending approvals
-              {approvals.data && (
+              {approvals.data != null && (
                 <span className="rounded-full bg-sky-950 px-2 py-0.5 text-xs text-sky-200">
-                  {approvals.data.pendingCount}
+                  {approvals.data}
                 </span>
               )}
+            </Link>
+          )}
+          {direction !== 'INCOMING' && (
+            <Link
+              to="/templates"
+              className="button button--secondary !rounded-full"
+            >
+              From template
             </Link>
           )}
           {(direction !== 'INCOMING' || registerIncoming) && (
@@ -284,7 +298,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
             label,
           })),
         ]}
-        resultCount={data?.totalElements ?? 0}
+        resultCount={data?.totalElements}
         resultNoun={['document', 'documents']}
         actions={
           direction === 'INCOMING' && (
@@ -298,60 +312,13 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
           )
         }
         extraFilters={
-          <>
-            <Select
-              aria-label="Filter by type"
-              className={crudFilterClassName}
-              disabled={!options.data}
-              value={documentTypeId ?? ''}
-              onChange={(e) => change('documentTypeId', e.target.value)}
-            >
-              <option value="">All document types</option>
-              {documentTypeId &&
-                !options.data?.types.some(
-                  (option) => option.id === documentTypeId,
-                ) && (
-                  <option value={documentTypeId}>
-                    Unavailable type (#{documentTypeId})
-                  </option>
-                )}
-              {options.data?.types.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="Filter by department"
-              className={crudFilterClassName}
-              disabled={!options.data}
-              value={departmentId ?? ''}
-              onChange={(e) => change('departmentId', e.target.value)}
-            >
-              <option value="">All departments</option>
-              {departmentId &&
-                !options.data?.departments.some(
-                  (option) => option.id === departmentId,
-                ) && (
-                  <option value={departmentId}>
-                    Unavailable department (#{departmentId})
-                  </option>
-                )}
-              {options.data?.departments.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </Select>
-          </>
+          <DocumentFilters
+            documentTypeId={documentTypeId}
+            departmentId={departmentId}
+            onChange={change}
+          />
         }
       />
-      {options.error !== undefined && (
-        <p role="alert" className="mb-4">
-          Unable to load filter options.{' '}
-          <Button onClick={options.retry}>Retry filters</Button>
-        </p>
-      )}
       {actionError && (
         <p role="alert" className="mb-4 text-red-300">
           {actionError}

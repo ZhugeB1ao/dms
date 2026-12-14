@@ -1,6 +1,8 @@
-import type { Ref } from 'react'
+import { env } from '@/config/env.ts'
+import { useState, type FormEvent, type Ref } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import Button from '@/shared/components/Button.tsx'
-import { PanelIcon } from '@/shared/components/Icons.tsx'
+import { PanelIcon, SearchIcon } from '@/shared/components/Icons.tsx'
 import type { User } from '@/shared/types/domain.ts'
 import type { DemoAuthMode } from '@/features/auth/components/SignupDemoForm.tsx'
 
@@ -23,6 +25,24 @@ export default function Header({
 }: HeaderProps) {
   function handleSignUp() {
     onAuth('signup')
+  }
+
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [params] = useSearchParams()
+  const keyword = pathname === '/search' ? (params.get('keyword') ?? '') : ''
+  const [input, setInput] = useState(keyword)
+  const [prevKeyword, setPrevKeyword] = useState(keyword)
+  if (keyword !== prevKeyword) {
+    setPrevKeyword(keyword)
+    setInput(keyword)
+  }
+
+  function handleSearch(event: FormEvent) {
+    event.preventDefault()
+    const value = input.trim()
+    if (value)
+      void navigate(`/search?${new URLSearchParams({ keyword: value })}`)
   }
 
   return (
@@ -54,6 +74,34 @@ export default function Header({
           </Button>
         </>
       )}
+      {user && (
+        <form
+          role="search"
+          aria-label="Document search"
+          onSubmit={handleSearch}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+        >
+          <div className="relative min-w-40 max-w-md flex-1">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8e8e8e]">
+              <SearchIcon />
+            </span>
+            <input
+              type="search"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Search documents"
+              aria-label="Search documents"
+              className="w-full !min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-[#121212] !border-[#292929] !text-sm placeholder:!text-[#8e8e8e]"
+            />
+          </div>
+          <Button type="submit" className="!rounded-full">
+            Search
+          </Button>
+          <Link to="/search" className="px-2 text-sm hover:underline">
+            Advanced search
+          </Link>
+        </form>
+      )}
       <div className="ml-auto flex items-center gap-2">
         {user ? (
           <>
@@ -62,11 +110,11 @@ export default function Header({
             </Button>
           </>
         ) : (
-          <>
+          env.mockEnabled && (
             <Button variant="secondary" onClick={handleSignUp}>
               Sign up
             </Button>
-          </>
+          )
         )}
       </div>
     </header>

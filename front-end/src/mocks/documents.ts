@@ -1,3 +1,4 @@
+import type { ApprovalLevel } from '@/features/documents/api/approvalFlowsApi.ts'
 import type {
   DocumentAttachment,
   DocumentDetail,
@@ -14,7 +15,10 @@ export interface MockDocumentLink {
 }
 
 const lookup = (id: number, name: string) => ({ id, name, isActive: true })
-function seed(): DocumentDetail[] {
+export type MockDocument = DocumentDetail &
+  Required<Pick<DocumentDetail, 'version' | 'updatedAt'>>
+
+function seed(): MockDocument[] {
   return Array.from({ length: 90 }, (_, i) => {
     const direction = (['INCOMING', 'OUTGOING', 'INTERNAL'] as const)[
       Math.floor(i / 30)
@@ -56,6 +60,8 @@ function seed(): DocumentDetail[] {
 }
 export const documentStore = {
   documents: seed(),
+  approvalFlows: new Map<number, ApprovalLevel[]>(),
+  approvalSnapshots: new Map<number, ApprovalLevel[]>(),
   histories: new Map<number, StatusHistoryEntry[]>(),
   attachments: new Map<number, DocumentAttachment[]>(),
   attachmentDataUrls: new Map<number, string>(),
@@ -75,6 +81,8 @@ export function resetDocuments() {
   }
   documentStore.ocrTimers.clear()
   documentStore.documents = seed()
+  documentStore.approvalFlows.clear()
+  documentStore.approvalSnapshots.clear()
   documentStore.nextId = 91
   documentStore.nextDocumentNumber = 1
   documentStore.nextAttachmentId = 91

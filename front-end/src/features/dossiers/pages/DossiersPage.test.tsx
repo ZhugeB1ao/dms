@@ -68,7 +68,7 @@ it('lists department-scoped records, filters by year and status, clears filters,
     within(table).queryByRole('button', { name: 'Close HS-2026-02' }),
   ).toBeNull()
 
-  const searchRegion = screen.getByRole('search')
+  const searchRegion = screen.getByRole('search', { name: 'Filter records' })
   await user.selectOptions(
     within(searchRegion).getByRole('combobox', { name: 'Filter by year' }),
     '2025',

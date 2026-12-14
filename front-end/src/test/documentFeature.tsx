@@ -1,4 +1,5 @@
 import { beforeAll, afterAll, afterEach } from 'vitest'
+import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { setupServer } from 'msw/node'
@@ -8,6 +9,7 @@ import AuthProvider from '@/features/auth/context/AuthProvider.tsx'
 import AppRouter from '@/app/router/AppRouter.tsx'
 
 export const documentServer = setupServer(...handlers)
+enableMockDocumentContract()
 beforeAll(() => documentServer.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => documentServer.close())
 afterEach(() => {

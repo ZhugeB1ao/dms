@@ -39,7 +39,9 @@ export default function IncomingAssignmentHistory({
       {events.map((event) => {
         const label =
           event.incomingAction === 'assign'
-            ? `Assigned to ${event.assigneeName}`
+            ? event.assigneeName
+              ? `Assigned to ${event.assigneeName}`
+              : 'Work assigned'
             : event.incomingAction === 'accept'
               ? 'Work accepted'
               : event.incomingAction === 'complete'

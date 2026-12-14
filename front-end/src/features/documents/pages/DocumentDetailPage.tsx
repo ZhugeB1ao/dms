@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import Button from '@/shared/components/Button.tsx'
@@ -85,6 +85,32 @@ function DocumentDetailView({ id }: { id: number }) {
   const [tabRevision, setTabRevision] = useState(0)
   const [tab, setTab] = useState<DetailTabId>('info')
   const [modal, setModal] = useState<'edit' | 'delete' | null>(null)
+  const [editOnLoad, setEditOnLoad] = useState(
+    location.state?.editDraftId === id,
+  )
+  // Consume the navigation request once, after a successful read (including Retry).
+  if (editOnLoad && doc) {
+    setEditOnLoad(false)
+    if (
+      doc.id === id &&
+      String(doc.createdBy) === user?.id &&
+      canEditDraft(user, doc)
+    )
+      setModal('edit')
+  }
+  useEffect(() => {
+    if (!doc || location.state?.editDraftId !== id) return
+    const next = { ...location.state }
+    delete next.editDraftId
+    void navigate(
+      {
+        pathname: location.pathname,
+        search: location.search,
+        hash: location.hash,
+      },
+      { replace: true, state: next },
+    )
+  }, [doc, id, location, navigate])
   const [ocrSummaryPrefill, setOcrSummaryPrefill] = useState<
     string | undefined
   >(undefined)
@@ -101,8 +127,21 @@ function DocumentDetailView({ id }: { id: number }) {
     retry()
   }
   const focusHeading = useCallback(() => heading.current?.focus(), [])
+  const currentReviewer =
+    doc &&
+    (doc.status === 'PENDING_APPROVAL' || doc.status === 'PENDING_PUBLICATION')
+      ? doc.reviewerDepartmentId != null
+        ? 'Department #' + doc.reviewerDepartmentId
+        : doc.reviewerId != null
+          ? doc.reviewerName || 'User #' + doc.reviewerId
+          : undefined
+      : undefined
   const pendingSearch: unknown = location.state?.pendingApprovalsSearch
   const taskSearch: unknown = location.state?.myTasksSearch
+  const searchQuery: unknown = location.state?.searchQuery
+  const fromSearch =
+    typeof searchQuery === 'string' &&
+    (searchQuery === '' || searchQuery.startsWith('?'))
   const fromTasks =
     user?.roles.includes('EMPLOYEE') &&
     typeof taskSearch === 'string' &&
@@ -133,25 +172,29 @@ function DocumentDetailView({ id }: { id: number }) {
       <Link
         className="button button--secondary !rounded-full inline-flex"
         to={
-          fromTasks
-            ? { pathname: '/tasks', search: taskSearch }
-            : fromInbox
-              ? {
-                  pathname: '/documents/pending-approvals',
-                  search: pendingSearch,
-                }
-              : doc
-                ? `/documents/${doc.direction.toLowerCase()}`
-                : '/documents/incoming'
+          fromSearch
+            ? { pathname: '/search', search: searchQuery }
+            : fromTasks
+              ? { pathname: '/tasks', search: taskSearch }
+              : fromInbox
+                ? {
+                    pathname: '/documents/pending-approvals',
+                    search: pendingSearch,
+                  }
+                : doc
+                  ? `/documents/${doc.direction.toLowerCase()}`
+                  : '/documents/incoming'
         }
       >
-        {fromTasks
-          ? 'Back to My tasks'
-          : fromInbox
-            ? 'Back to pending approvals'
-            : doc?.incoming
-              ? 'Back to incoming documents'
-              : 'Back to documents'}
+        {fromSearch
+          ? 'Back to results'
+          : fromTasks
+            ? 'Back to My tasks'
+            : fromInbox
+              ? 'Back to pending approvals'
+              : doc?.incoming
+                ? 'Back to incoming documents'
+                : 'Back to documents'}
       </Link>
       {doc?.incoming &&
         location.state?.incomingRegistered === true &&
@@ -337,6 +380,22 @@ function DocumentDetailView({ id }: { id: number }) {
                                 : []),
                             ] satisfies [string, ReactNode][])
                           : []),
+                        ...(doc.revoked
+                          ? [
+                              ['Publication', 'Recalled'] satisfies [
+                                string,
+                                ReactNode,
+                              ],
+                            ]
+                          : []),
+                        ...(doc.issueDate
+                          ? [
+                              ['Issue date', doc.issueDate] satisfies [
+                                string,
+                                ReactNode,
+                              ],
+                            ]
+                          : []),
                         ...(doc.documentNumber
                           ? [
                               [
@@ -345,12 +404,28 @@ function DocumentDetailView({ id }: { id: number }) {
                               ] satisfies [string, ReactNode],
                             ]
                           : []),
-                        ...(doc.reviewerName
+                        ...(currentReviewer && doc.approvalStep != null
                           ? [
-                              ['Reviewer', doc.reviewerName] satisfies [
+                              [
+                                'Approval progress',
+                                'Approval level ' + doc.approvalStep,
+                              ] satisfies [string, ReactNode],
+                            ]
+                          : []),
+                        ...(currentReviewer
+                          ? [
+                              ['Reviewer', currentReviewer] satisfies [
                                 string,
                                 ReactNode,
                               ],
+                            ]
+                          : []),
+                        ...(doc.incomingNumber
+                          ? [
+                              [
+                                'Incoming register number',
+                                doc.incomingNumber,
+                              ] satisfies [string, ReactNode],
                             ]
                           : []),
                         [
@@ -380,10 +455,14 @@ function DocumentDetailView({ id }: { id: number }) {
                           'Created',
                           new Date(doc.createdAt).toLocaleString('en-GB'),
                         ],
-                        [
-                          'Updated',
-                          new Date(doc.updatedAt).toLocaleString('en-GB'),
-                        ],
+                        ...(doc.updatedAt
+                          ? [
+                              [
+                                'Updated',
+                                new Date(doc.updatedAt).toLocaleString('en-GB'),
+                              ] satisfies [string, ReactNode],
+                            ]
+                          : []),
                       ] satisfies [string, ReactNode][]
                     ).map(([label, value]) => (
                       <div key={label}>
@@ -453,6 +532,7 @@ function DocumentDetailView({ id }: { id: number }) {
                 document={doc}
                 direction={doc.direction}
                 initialSummary={ocrSummaryPrefill}
+                focusFallback={focusHeading}
                 onClose={() => {
                   setModal(null)
                   setOcrSummaryPrefill(undefined)

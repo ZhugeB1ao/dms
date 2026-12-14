@@ -126,7 +126,7 @@ function DossierList() {
             { value: 'false', label: 'Open' },
             { value: 'true', label: 'Closed' },
           ]}
-          resultCount={data?.totalElements ?? 0}
+          resultCount={data?.totalElements}
           resultNoun={['record', 'records']}
           extraFilters={
             <Select
