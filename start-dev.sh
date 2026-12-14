@@ -290,11 +290,14 @@ ensure_python_venv() {
   fi
 
   if [ ! -x "$dir/.venv/bin/python" ]; then
-    echo -e "  • Tạo virtualenv & cài thư viện cho ${BOLD}$name${NC} (chỉ làm lần đầu)..."
-    python3 -m venv "$dir/.venv"
+    echo -e "  • Tạo virtualenv (Python 3.12) & cài thư viện cho ${BOLD}$name${NC} (chỉ làm lần đầu)..."
     if command -v uv >/dev/null 2>&1; then
+      uv venv --python 3.12 "$dir/.venv"
       uv pip install --python "$dir/.venv/bin/python" -r "$dir/requirements.txt"
     else
+      local py="python3"
+      command -v python3.12 >/dev/null 2>&1 && py="python3.12"
+      "$py" -m venv "$dir/.venv"
       "$dir/.venv/bin/pip" install --upgrade pip >/dev/null
       "$dir/.venv/bin/pip" install -r "$dir/requirements.txt"
     fi
@@ -390,7 +393,7 @@ cleanup() {
       kill "$p" 2>/dev/null || true
     fi
   done
-  pkill -f "ocr-worker/.venv/bin/python -m app.main" 2>/dev/null || true
+  pkill -f " -m app\.main" 2>/dev/null || true
 
   echo -e "${GREEN}✓ Đã dừng toàn bộ service thành công.${NC}"
   echo -e "${CYAN}Lưu ý: Các container Database trong Docker vẫn đang chạy ngầm để lần sau bật nhanh.${NC}"
@@ -487,7 +490,7 @@ cmd_status() {
       printf "  • %-26s Port %-5s: ${RED}ĐÃ TẮT${NC}\n" "$desc" "$p"
     fi
   done
-  if pgrep -f "ocr-worker/.venv/bin/python -m app.main" >/dev/null 2>&1; then
+  if pgrep -f " -m app\.main" >/dev/null 2>&1; then
     printf "  • %-26s %-10s: ${GREEN}ĐANG CHẠY${NC}\n" "OCR Worker (Python)" "RabbitMQ"
   else
     printf "  • %-26s %-10s: ${RED}ĐÃ TẮT${NC}\n" "OCR Worker (Python)" "RabbitMQ"
