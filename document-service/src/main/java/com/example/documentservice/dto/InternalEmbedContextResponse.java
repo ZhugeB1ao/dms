@@ -12,5 +12,7 @@ public record InternalEmbedContextResponse(
         Long ownerId,
         List<Long> assigneeIds,
         String status,
-        String direction
+        String direction,
+        Long approverDepartmentId,
+        List<Long> viewerDepartmentIds
 ) {}

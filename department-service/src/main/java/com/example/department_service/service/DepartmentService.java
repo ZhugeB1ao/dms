@@ -62,7 +62,7 @@ public class DepartmentService {
         }
 
         if (req.parentId() != null) {
-            Map<Long, Department> byId = departmentRepository.findAll().stream()
+            Map<Long, Department> byId = departmentRepository.lockAll().stream()
                     .collect(Collectors.toMap(Department::getId, Function.identity()));
             Department parent = byId.get(req.parentId());
             if (parent == null) {
@@ -83,6 +83,8 @@ public class DepartmentService {
     }
 
     public DepartmentResponse updateDepartment(Long id, DepartmentRequest req) {
+        // Khóa trước khi đọc bất cứ gì, để mọi dòng đọc sau đó là bản mới nhất
+        List<Department> all = departmentRepository.lockAll();
         Department target = departmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn vị với ID: " + id));
 
@@ -97,7 +99,6 @@ public class DepartmentService {
             if (req.parentId().equals(id)) {
                 throw new BusinessConflictException("parentId", "Không thể chọn chính đơn vị này làm đơn vị cha");
             }
-            List<Department> all = departmentRepository.findAll();
             Map<Long, Department> byId = all.stream()
                     .collect(Collectors.toMap(Department::getId, Function.identity()));
             Department parent = byId.get(req.parentId());

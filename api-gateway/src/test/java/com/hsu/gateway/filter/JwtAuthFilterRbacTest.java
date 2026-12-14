@@ -229,4 +229,36 @@ class JwtAuthFilterRbacTest {
         long ts = Long.parseLong(forwarded.getHeader("X-User-Ts"));
         assertEquals(IdentitySignature.sign(KEY, "9", "nguy%E1%BB%85n.v%C4%83n", "ADMIN", "1", ts), forwarded.getHeader("X-User-Sig"));
     }
+
+    @Test
+    void temporaryPasswordOnlyAllowsOwnProfileAndChangePassword() throws Exception {
+        when(stub.validateToken(any(TokenValidationRequest.class))).thenReturn(TokenValidationResponse.newBuilder()
+                .setIsValid(true).setUserId(7).setUsername("bob").setRole("ADMIN").setDepartmentId(1)
+                .setMustChangePassword(true).build());
+
+        for (String path : new String[]{"/api/accounts", "/api/documents", "/api/ai/ask", "/api/accounts/me/"}) {
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals(403, call("GET", path, chain).getStatus(), path);
+            assertNull(chain.getRequest(), path);
+        }
+        for (String path : new String[]{"/api/accounts/me", "/api/accounts/me/change-password", "/api/auth/refresh"}) {
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals(200, call("POST", path, chain).getStatus(), path);
+            assertNotNull(chain.getRequest(), path);
+        }
+    }
+
+    @Test
+    void downstreamFailureIsNotReportedAsAnAuthOutage() {
+        tokenOf("ADMIN");
+        MockFilterChain failing = new MockFilterChain() {
+            @Override
+            public void doFilter(jakarta.servlet.ServletRequest req, jakarta.servlet.ServletResponse res) {
+                throw new IllegalStateException("downstream down");
+            }
+        };
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> call("GET", "/api/documents", failing));
+    }
 }

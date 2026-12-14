@@ -164,3 +164,50 @@ def test_extract_file_reads_docx_paragraphs_and_tables():
 
     assert text.startswith("Quy định nghỉ phép")
     assert "12 ngày" in text and "|" in text
+
+
+def _qr_png(text: str) -> bytes:
+    code = cv2.QRCodeEncoder.create().encode(text)
+    code = cv2.resize(code, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
+    code = cv2.copyMakeBorder(code, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+    return cv2.imencode(".png", code)[1].tobytes()
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_pdf_pictures_are_cropped_and_qr_content_is_added_to_the_text(rotation):
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((50, 60), "Official dispatch with one QR code and one picture", fontsize=12)
+    page.insert_image(pymupdf.Rect(50, 100, 200, 250), stream=_qr_png("https://example.gov.vn/12-QD"))
+    black = cv2.imencode(".png", np.zeros((100, 200), dtype=np.uint8))[1].tobytes()
+    page.insert_image(pymupdf.Rect(250, 500, 450, 600), stream=black)
+    page.set_rotation(rotation)
+
+    result = extract.extract(doc.tobytes(), "a.pdf")
+
+    assert "[QR] https://example.gov.vn/12-QD" in result.text
+    assert [p.page for p in result.pictures] == [1, 1]
+    crop = cv2.imdecode(np.frombuffer(result.pictures[1].png, np.uint8), cv2.IMREAD_GRAYSCALE)
+    assert crop.mean() < 10, "the crop must be the black picture, also on a rotated page"
+
+
+def test_a_full_page_scan_is_not_a_picture():
+    doc = pymupdf.open()
+    page = doc.new_page(width=300, height=300)
+    page.insert_image(page.rect, stream=_qr_png("SCAN-QR"))
+
+    result = extract.extract(doc.tobytes(), "scan.pdf")
+
+    assert result.pictures == []
+    assert "[QR] SCAN-QR" in result.text
+
+
+def test_qr_is_read_from_an_image_file_and_from_a_picture_inside_docx():
+    png = _qr_png("Công văn số 12/QĐ")
+    assert "[QR] Công văn số 12/QĐ" in extract.extract(png, "qr.png").text
+
+    document = extract.Document()
+    document.add_picture(io.BytesIO(png))
+    buffer = io.BytesIO()
+    document.save(buffer)
+    assert "[QR] Công văn số 12/QĐ" in extract.extract_file(buffer.getvalue(), "a.docx").text

@@ -62,6 +62,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             "/v3/api-docs"
     );
 
+    /** Còn mật khẩu tạm thì chỉ được xem hồ sơ của mình và đổi mật khẩu (login, refresh, logout vốn đã công khai). */
+    private static final Set<String> TEMP_PASSWORD_PATHS = Set.of("/api/accounts/me", "/api/accounts/me/change-password");
+
     /** Đường dẫn không cần token (khớp chính xác hoặc theo ranh giới segment '/'). */
     public static boolean isPublic(String path) {
         if (path == null) return false;
@@ -98,53 +101,59 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring(7).trim();
 
-        // Gọi gRPC sang auth-service (kèm deadline tránh treo vô hạn nếu auth-service đơ)
+        // Gọi gRPC sang auth-service (kèm deadline tránh treo vô hạn nếu auth-service đơ).
+        // Chỉ lệnh này nằm trong try: lỗi của service phía sau không được báo thành "dịch vụ xác thực không khả dụng".
+        TokenValidationResponse validationResponse;
         try {
             var stub = tokenValidationStub.withDeadlineAfter(GRPC_DEADLINE_SECONDS, TimeUnit.SECONDS);
-            TokenValidationResponse validationResponse = (stub != null ? stub : tokenValidationStub).validateToken(
+            validationResponse = (stub != null ? stub : tokenValidationStub).validateToken(
                     TokenValidationRequest.newBuilder().setToken(token).build()
             );
-
-            if (!validationResponse.getIsValid()) {
-                rejectUnauthorized(response, validationResponse.getErrorMessage());
-                return;
-            }
-
-            request.setAttribute(USER_ATTRIBUTE, validationResponse.getUsername());
-
-            // Phân quyền theo role: ADMIN dùng mọi API, role khác chỉ hỏi đáp AI (xem RoleAccessPolicy)
-            if (!RoleAccessPolicy.permits(validationResponse.getRole(), path)) {
-                log.warn("RBAC: '{}' (role '{}') bị chặn {} {}", validationResponse.getUsername(), validationResponse.getRole(), request.getMethod(), path);
-                reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Tài khoản của bạn không có quyền sử dụng chức năng này.");
-                return;
-            }
-
-            // Token hợp lệ -> chèn header danh tính (X-User-*), secret của gateway và chữ ký để các service phía sau tin được
-            HeaderMapRequestWrapper requestWrapper = wrap(request);
-            String userId = String.valueOf(validationResponse.getUserId());
-            // Username có thể có chữ có dấu, mà header HTTP chỉ an toàn với ASCII: gửi dạng percent-encoding (UTF-8) và ký đúng chuỗi đó
-            String userName = URLEncoder.encode(validationResponse.getUsername(), StandardCharsets.UTF_8);
-            String departmentId = String.valueOf(validationResponse.getDepartmentId());
-            requestWrapper.addHeader("X-User-Id", userId);
-            requestWrapper.addHeader("X-User-Name", userName);
-            requestWrapper.addHeader("X-User-Role", validationResponse.getRole());
-            requestWrapper.addHeader("X-Department-Id", departmentId);
-            requestWrapper.addHeader("X-Gateway-Secret", gatewaySecret != null ? gatewaySecret : "");
-            if (signingKey != null && !signingKey.isBlank()) {
-                long ts = System.currentTimeMillis() / 1000;
-                requestWrapper.addHeader("X-User-Ts", Long.toString(ts));
-                requestWrapper.addHeader("X-User-Sig", IdentitySignature.sign(
-                        signingKey, userId, userName, validationResponse.getRole(), departmentId, ts));
-            }
-
-            chain.doFilter(requestWrapper, response);
-
         } catch (Exception e) {
             log.error("Lỗi khi kết nối gRPC tới auth-service: {}", e.getMessage());
-            response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-            response.setContentType("application/json;charset=UTF-8");
-            response.getWriter().write("{\"error\":\"Service Unavailable\",\"message\":\"Dịch vụ xác thực không khả dụng, vui lòng thử lại sau.\"}");
+            reject(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Service Unavailable",
+                    "Dịch vụ xác thực không khả dụng, vui lòng thử lại sau.");
+            return;
         }
+
+        if (!validationResponse.getIsValid()) {
+            rejectUnauthorized(response, validationResponse.getErrorMessage());
+            return;
+        }
+
+        request.setAttribute(USER_ATTRIBUTE, validationResponse.getUsername());
+
+        if (validationResponse.getMustChangePassword() && !TEMP_PASSWORD_PATHS.contains(path)) {
+            reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Bạn phải đổi mật khẩu tạm trước khi dùng chức năng khác.");
+            return;
+        }
+
+        // Phân quyền theo role: ADMIN dùng mọi API, role khác chỉ hỏi đáp AI (xem RoleAccessPolicy)
+        if (!RoleAccessPolicy.permits(validationResponse.getRole(), path)) {
+            log.warn("RBAC: '{}' (role '{}') bị chặn {} {}", validationResponse.getUsername(), validationResponse.getRole(), request.getMethod(), path);
+            reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Tài khoản của bạn không có quyền sử dụng chức năng này.");
+            return;
+        }
+
+        // Token hợp lệ -> chèn header danh tính (X-User-*), secret của gateway và chữ ký để các service phía sau tin được
+        HeaderMapRequestWrapper requestWrapper = wrap(request);
+        String userId = String.valueOf(validationResponse.getUserId());
+        // Username có thể có chữ có dấu, mà header HTTP chỉ an toàn với ASCII: gửi dạng percent-encoding (UTF-8) và ký đúng chuỗi đó
+        String userName = URLEncoder.encode(validationResponse.getUsername(), StandardCharsets.UTF_8);
+        String departmentId = String.valueOf(validationResponse.getDepartmentId());
+        requestWrapper.addHeader("X-User-Id", userId);
+        requestWrapper.addHeader("X-User-Name", userName);
+        requestWrapper.addHeader("X-User-Role", validationResponse.getRole());
+        requestWrapper.addHeader("X-Department-Id", departmentId);
+        requestWrapper.addHeader("X-Gateway-Secret", gatewaySecret != null ? gatewaySecret : "");
+        if (signingKey != null && !signingKey.isBlank()) {
+            long ts = System.currentTimeMillis() / 1000;
+            requestWrapper.addHeader("X-User-Ts", Long.toString(ts));
+            requestWrapper.addHeader("X-User-Sig", IdentitySignature.sign(
+                    signingKey, userId, userName, validationResponse.getRole(), departmentId, ts));
+        }
+
+        chain.doFilter(requestWrapper, response);
     }
 
     /** Bọc request và chuyển mã yêu cầu (do RequestLoggingFilter gán) xuống service phía sau để ghép log nhiều service. */

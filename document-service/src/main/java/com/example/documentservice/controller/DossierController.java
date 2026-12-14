@@ -98,8 +98,10 @@ public class DossierController {
     @ApiResponse(responseCode = "403", description = "Chỉ MANAGER hoặc EMPLOYEE được phép thao tác hồ sơ", content = @Content)
     @ApiResponse(responseCode = "404", description = "Hồ sơ không tồn tại hoặc thuộc đơn vị khác", content = @Content)
     @GetMapping("/{id}/available-documents")
-    public List<DocumentResponse> listAvailableDocuments(Caller caller, @PathVariable long id) {
-        return dossiers.listAvailableDocuments(caller, id);
+    public List<DocumentResponse> listAvailableDocuments(Caller caller, @PathVariable long id,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(required = false) @Min(1) @Max(100) Integer size) {
+        return dossiers.listAvailableDocuments(caller, id, page, size);
     }
 
     @Operation(summary = "Gắn văn bản vào hồ sơ (idempotent nếu đã gắn đúng hồ sơ này)")

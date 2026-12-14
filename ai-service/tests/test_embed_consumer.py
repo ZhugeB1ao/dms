@@ -135,8 +135,8 @@ def test_upsert_404_skips_and_acks_cleanly(mem_qdrant, monkeypatch):
         def basic_ack(self, delivery_tag):
             actions.append(("ack", delivery_tag))
 
-        def basic_nack(self, delivery_tag, requeue):
-            actions.append(("nack", delivery_tag, requeue))
+        def basic_reject(self, delivery_tag, requeue):
+            actions.append(("reject", delivery_tag, requeue))
 
     embed_consumer._work(FakeConn(), FakeCh(), 77, b'{"attachmentId": 42, "documentId": 10, "action": "UPSERT"}')
     assert actions == [("ack", 77)]
@@ -271,3 +271,22 @@ def test_file_delete_and_prune_never_touch_dms_vectors(mem_qdrant, monkeypatch):
     assert len(_payloads(mem_qdrant)) == 2
     embed_consumer._process_file_job({"action": "PRUNE", "keepIds": []})
     assert [p[cfg.FIELD_FILE_NAME] for p in _payloads(mem_qdrant)] == ["a.pdf"]
+
+
+def test_failed_job_is_rejected_so_the_delivery_limit_counts(monkeypatch):
+    monkeypatch.setattr(embed_consumer, "JOB_RETRY_DELAY", 0)
+    actions = []
+
+    class FakeConn:
+        def add_callback_threadsafe(self, fn):
+            fn()
+
+    class FakeCh:
+        def basic_reject(self, delivery_tag, requeue):
+            actions.append(("reject", delivery_tag, requeue))
+
+    def boom(body):
+        raise RuntimeError("down")
+
+    embed_consumer._work(FakeConn(), FakeCh(), 7, b"{}", boom)
+    assert actions == [("reject", 7, True)]

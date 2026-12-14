@@ -3,6 +3,7 @@ package com.example.documentservice;
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.client.DepartmentClient;
 import com.example.documentservice.client.OrganizationClient;
+import com.example.documentservice.entity.DispatchStatus;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.entity.DocumentStatus;
@@ -490,5 +491,36 @@ class OutgoingApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(res, "$.id")).longValue();
+    }
+
+    @Test
+    void recipientDepartment_readsOnlyWhatWasPublishedAndSentToIt_andLosesItOnRevoke() throws Exception {
+        Document doc = saveDoc(DocumentDirection.OUTGOING, DocumentStatus.PUBLISHED, User.OWNER, 1L, "Gửi phòng 2");
+        long recipientId = createDeptRecipient(User.OWNER, doc.getId(), 2L);
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}", doc.getId()))).andExpect(status().isNotFound());
+
+        mvc.perform(as(User.OWNER, patch("/api/documents/{id}/recipients/{rid}/sent", doc.getId(), recipientId)))
+                .andExpect(status().isOk());
+
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}", doc.getId()))).andExpect(status().isOk());
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}/attachments", doc.getId()))).andExpect(status().isOk());
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}/history", doc.getId())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        // tên người soạn thảo/duyệt nội bộ không lộ cho đơn vị nhận
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}/participants", doc.getId())))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(User.STRANGER, get("/api/documents"))).andExpect(jsonPath("$.totalElements").value(1));
+        // chỉ đọc
+        mvc.perform(as(User.OTHER_MANAGER, post("/api/documents/{id}/revoke", doc.getId())).content("{\"reason\":\"x\"}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(as(User.MANAGER, post("/api/documents/{id}/revoke", doc.getId())).content("{\"reason\":\"Sai\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}", doc.getId()))).andExpect(status().isNotFound());
+        assertThat(recipients.findById(recipientId).orElseThrow()).satisfies(r -> {
+            assertThat(r.getDispatchStatus()).isEqualTo(DispatchStatus.PENDING);
+            assertThat(r.getSentDate()).isNull();
+        });
     }
 }

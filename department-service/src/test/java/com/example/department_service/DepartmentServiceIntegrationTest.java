@@ -13,9 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -72,6 +74,43 @@ class DepartmentServiceIntegrationTest {
 
         assertEquals("parentId", ex.getField());
         assertTrue(ex.getMessage().contains("tối đa 3 cấp"));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("Hai lệnh đổi cha cùng lúc (A dưới B, B dưới A) không tạo được vòng lặp")
+    void updateDepartment_ConcurrentSwap_NeverCreatesCycle() throws Exception {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            Department a = departmentRepository.save(new Department("RA" + attempt, "Race A", null));
+            Department b = departmentRepository.save(new Department("RB" + attempt, "Race B", null));
+            CyclicBarrier start = new CyclicBarrier(2);
+            List<Thread> threads = List.of(move(start, a, b.getId()), move(start, b, a.getId()));
+            threads.forEach(Thread::start);
+            for (Thread t : threads) t.join();
+
+            Long parentOfA = departmentRepository.findById(a.getId()).orElseThrow().getParentId();
+            Long parentOfB = departmentRepository.findById(b.getId()).orElseThrow().getParentId();
+            // Dọn trước khi assert để test khác vẫn thấy đúng cây seed
+            for (Long id : List.of(a.getId(), b.getId())) {
+                Department d = departmentRepository.findById(id).orElseThrow();
+                d.setParentId(null);
+                departmentRepository.save(d);
+            }
+            departmentRepository.deleteAllById(List.of(a.getId(), b.getId()));
+
+            assertFalse(parentOfA != null && parentOfB != null, "cycle: both moves were accepted");
+        }
+    }
+
+    private Thread move(CyclicBarrier start, Department d, Long newParentId) {
+        return new Thread(() -> {
+            try {
+                start.await();
+                departmentService.updateDepartment(d.getId(), new DepartmentRequest(d.getCode(), d.getName(), newParentId));
+            } catch (Exception expectedForTheLoser) {
+                // bị chặn vòng lặp
+            }
+        });
     }
 
     @Test

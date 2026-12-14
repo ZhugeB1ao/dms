@@ -2,8 +2,10 @@ package com.example.accountservice.repository;
 
 import com.example.accountservice.entity.User;
 import com.example.accountservice.entity.UserRole;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -27,7 +29,10 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("select u from User u where u.departmentId = :departmentId and u.role = :role and u.isActive = true order by u.username")
     List<User> findActive(@Param("departmentId") long departmentId, @Param("role") UserRole role);
 
-    long countByRoleAndIsActiveTrue(UserRole role);
+    /** Khóa các admin đang hoạt động đến hết transaction: hai lệnh khóa/hạ quyền cùng lúc không để hệ thống mất hết admin. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.role = com.example.accountservice.entity.UserRole.ADMIN and u.isActive = true order by u.id")
+    List<User> lockActiveAdmins();
 
     // Hai lệnh dưới là UPDATE nguyên tử, chỉ đụng đúng các cột này: ghi xong sau khi đã gọi auth-service băm mật khẩu mà không
     // giữ kết nối DB lúc chờ mạng, và không ghi đè thay đổi đồng thời ở cột khác (vd is_active). Trả về số dòng đã cập nhật (0 = không có id).

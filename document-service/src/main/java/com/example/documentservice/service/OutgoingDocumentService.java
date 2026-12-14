@@ -71,7 +71,7 @@ public class OutgoingDocumentService {
 
     @Transactional(readOnly = true)
     public List<DocumentRecipientResponse> listRecipients(Caller caller, long docId) {
-        Document doc = documents.requireVisible(caller, docId);
+        Document doc = documents.requireReadable(caller, docId);
         requireOutgoingRead(doc);
         return recipients.findByDocumentIdOrderByIdAsc(docId).stream()
                 .map(DocumentRecipientResponse::from)
@@ -141,7 +141,7 @@ public class OutgoingDocumentService {
     }
 
     public DocumentRecipientResponse markRecipientSent(Caller caller, long docId, long recipientId, LocalDate sentDate) {
-        return tx.execute(status -> {
+        DocumentRecipientResponse sent = tx.execute(status -> {
             Document doc = documents.lockVisible(caller, docId);
             requireOutgoingWrite(caller, doc);
             if (doc.getStatus() != DocumentStatus.PUBLISHED) {
@@ -156,11 +156,13 @@ public class OutgoingDocumentService {
             existing.setSentDate(sentDate != null ? sentDate : LocalDate.now(ZONE));
             return DocumentRecipientResponse.from(recipients.saveAndFlush(existing));
         });
+        documents.republishEmbeddings(docId); // đơn vị nhận giờ đọc được, chỉ mục AI phải biết
+        return sent;
     }
 
     @Transactional(readOnly = true)
     public DocumentLinksResponse listLinks(Caller caller, long docId) {
-        documents.requireVisible(caller, docId);
+        documents.requireReadable(caller, docId);
         List<DocumentLink> outgoing = links.findBySourceDocumentIdOrderByIdAsc(docId);
         List<DocumentLink> incoming = links.findByTargetDocumentIdOrderByIdAsc(docId);
 

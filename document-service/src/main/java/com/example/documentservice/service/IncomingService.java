@@ -118,7 +118,7 @@ public class IncomingService {
         // Gọi account-service trước khi mở transaction
         Optional<AccountInfo> assignee = cmd.action() == IncomingCommandRequest.Action.ASSIGN && cmd.assigneeId() != null
                 ? accounts.find(cmd.assigneeId()).filter(AccountInfo::getActive) : Optional.empty();
-        return documents.inTransaction(() -> {
+        DocumentResponse changed = documents.inTransaction(() -> {
             Document d = documents.lockVisible(caller, id);
             requireRegistered(d);
             DocumentStatus from = d.getStatus();
@@ -130,6 +130,8 @@ public class IncomingService {
             documents.record(d, HistoryAction.valueOf(cmd.action().name()), from, caller, null, note, null);
             return DocumentResponse.from(d);
         });
+        documents.republishEmbeddings(id); // trạng thái và người được giao đổi thì chỉ mục AI phải biết
+        return changed;
     }
 
     private String assign(Caller caller, Document d, IncomingCommandRequest cmd, Optional<AccountInfo> assignee) {

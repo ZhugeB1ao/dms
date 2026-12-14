@@ -1,9 +1,11 @@
 package com.example.documentservice.controller;
 
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.AttachmentImageResponse;
 import com.example.documentservice.dto.AttachmentOcrResponse;
 import com.example.documentservice.dto.OcrAttachmentSummaryResponse;
 import com.example.documentservice.dto.PageResponse;
+import com.example.documentservice.service.AttachmentImageService;
 import com.example.documentservice.service.OcrApiService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -22,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @Tag(name = "OCR", description = "Chạy OCR theo yêu cầu trên tệp đính kèm scan (PDF, PNG, JPEG, WEBP) qua RabbitMQ.")
 @Validated
 @RestController
@@ -29,6 +33,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OcrController {
     private final OcrApiService ocrApiService;
+    private final AttachmentImageService images;
+
+    @Operation(summary = "Các hình OCR tách được từ tệp đính kèm, kèm presigned URL để xem và tải")
+    @ApiResponse(responseCode = "404", description = "Không có văn bản, không có tệp, hoặc không được xem", content = @Content)
+    @GetMapping("/{documentId}/attachments/{attachmentId}/images")
+    public List<AttachmentImageResponse> listImages(
+            Caller caller,
+            @PathVariable long documentId,
+            @PathVariable long attachmentId) {
+        return images.list(caller, documentId, attachmentId);
+    }
 
     @Operation(summary = "Đưa tệp đính kèm vào hàng đợi chạy OCR nền (không tự chạy khi upload)")
     @ApiResponse(responseCode = "202", description = "Accepted")

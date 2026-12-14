@@ -109,6 +109,21 @@ def process(attachment_id: int | str, queued_at: str | None = None) -> None:
             )
         return
 
+    # Pictures go first: once DONE is stored the job no longer accepts them.
+    for number, picture in enumerate(result.pictures, start=1):
+        resp = httpx.put(
+            f"{base_url}/internal/attachments/{attachment_id}/images/{number}",
+            headers={**headers, "Content-Type": "image/png"},
+            params={"page": picture.page},
+            content=picture.png,
+            timeout=60.0,
+        )
+        if resp.status_code >= 500:
+            raise RuntimeError(f"Picture upload for attachment {attachment_id} returned HTTP {resp.status_code}")
+        if resp.status_code >= 300:  # the text is still worth saving
+            logger.warning("Pictures of attachment %s not saved: HTTP %s", attachment_id, resp.status_code)
+            break
+
     done_resp = httpx.put(
         ocr_url,
         headers=headers,
@@ -170,7 +185,8 @@ def _safe_ack(ch, delivery_tag: int) -> None:
 
 def _safe_nack(ch, delivery_tag: int) -> None:
     if getattr(ch, "is_open", True):
-        ch.basic_nack(delivery_tag, requeue=True)
+        # reject, not nack: a quorum queue counts only rejections against its delivery limit (nack loops forever)
+        ch.basic_reject(delivery_tag, requeue=True)
 
 
 def _dispatch_callback(conn, callback) -> None:

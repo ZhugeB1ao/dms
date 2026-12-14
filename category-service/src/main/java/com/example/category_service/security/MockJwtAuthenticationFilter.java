@@ -27,7 +27,7 @@ public class MockJwtAuthenticationFilter extends OncePerRequestFilter {
     @Autowired
     public MockJwtAuthenticationFilter(
             @Value("${app.security.gateway-secret:}") String gatewaySecret,
-            @Value("${app.security.mock-enabled:true}") boolean mockEnabled
+            @Value("${app.security.mock-enabled:false}") boolean mockEnabled
     ) {
         this.gatewaySecret = gatewaySecret != null ? gatewaySecret.trim() : "";
         this.mockEnabled = mockEnabled;

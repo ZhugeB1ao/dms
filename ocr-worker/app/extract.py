@@ -1,7 +1,8 @@
 """Hybrid PDF and image text extraction with PyMuPDF, OpenCV preprocessing, and Tesseract/PaddleVL."""
 import codecs
 import io
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
@@ -16,6 +17,13 @@ from PIL import Image, ImageOps, ImageSequence
 
 from app import config as cfg
 from app import markdown, paddle_vl, preprocess
+
+logger = logging.getLogger(__name__)
+
+QR_DPI = 200
+MIN_PICTURE_PX = 64  # smaller embedded images are bullets, rules and icons
+MAX_PICTURES = 50
+MAX_PICTURE_BYTES = 10 * 1024 * 1024  # document-service rejects larger ones
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 PDF_MIMES = {"application/pdf", "application/x-pdf"}
@@ -40,10 +48,17 @@ class UnreadableFile(ValueError):
 
 
 @dataclass
+class Picture:
+    page: int
+    png: bytes
+
+
+@dataclass
 class Result:
     text: str
     pages: int
     ocr_pages: int
+    pictures: list[Picture] = field(default_factory=list)
 
 
 def _detect_kind(filename: str, content_type: str) -> str:
@@ -84,6 +99,68 @@ def _image_cover(page: pymupdf.Page) -> float:
         if not clipped.is_empty:
             covered += clipped.get_area()
     return min(1.0, covered / page_area)
+
+
+def _qr_lines(gray: np.ndarray) -> str:
+    """One "[QR] content" line per QR code. The content is untrusted text: store it, never open it."""
+    try:
+        found, texts, _, _ = cv2.QRCodeDetectorAruco().detectAndDecodeMulti(gray)
+    except cv2.error as exc:
+        logger.warning("QR detection failed: %s", exc)
+        return ""
+    if not found:
+        return ""
+    return "\n".join(f"[QR] {text}" for text in dict.fromkeys(texts) if text).replace("\x00", "")
+
+
+def _page_qr(page: pymupdf.Page) -> str:
+    # Rendered, so codes drawn as vectors are found too.
+    zoom = min(QR_DPI / 72.0, 4000.0 / max(page.rect.width, page.rect.height, 1.0))
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+    return _qr_lines(np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width))
+
+
+def _image_qr(data: bytes) -> str:
+    try:
+        with Image.open(io.BytesIO(data)) as pil_img:
+            found = [
+                _qr_lines(np.array(ImageOps.exif_transpose(frame).convert("L")))
+                for frame in ImageSequence.Iterator(pil_img)
+            ]
+    except Exception as exc:
+        logger.warning("QR detection skipped, image not readable: %s", exc)
+        return ""
+    return "\n".join(lines for lines in found if lines)
+
+
+def _pdf_pictures(doc: pymupdf.Document) -> list[Picture]:
+    """Crop every picture placed on a page. A scan covering the page is the page itself, not a picture."""
+    pictures: list[Picture] = []
+    seen: set = set()
+    for number, page in enumerate(doc, start=1):
+        page_area = abs(page.rect.get_area())
+        for info in page.get_image_info(xrefs=True):
+            if len(pictures) >= MAX_PICTURES:
+                return pictures
+            if min(info["width"], info["height"]) < MIN_PICTURE_PX:
+                continue
+            # The bbox ignores page rotation, rendering does not.
+            box = (pymupdf.Rect(info["bbox"]) * page.rotation_matrix) & page.rect
+            if box.is_empty or box.get_area() >= cfg.OCR_SCAN_IMAGE_COVER * page_area:
+                continue
+            key = info["xref"] or (number, tuple(box))  # a logo repeated on each page is kept once
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                zoom = min(300 / 72.0, max(1.0, max(info["width"], info["height"]) / max(box.width, box.height)))
+                png = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=box, alpha=False).tobytes("png")
+            except Exception as exc:  # one broken picture must not lose the text
+                logger.warning("Skipping a picture on page %s: %s", number, exc)
+                continue
+            if len(png) <= MAX_PICTURE_BYTES:
+                pictures.append(Picture(page=number, png=png))
+    return pictures
 
 
 def _extract_digital_page(page: pymupdf.Page, raw_text: str) -> str:
@@ -259,11 +336,13 @@ def _extract_pdf(data: bytes) -> Result:
             else:
                 page_text = _extract_digital_page(page, raw_text)
 
-            cleaned = page_text.replace("\x00", "").strip()
+            cleaned = "\n".join(p for p in (page_text.replace("\x00", "").strip(), _page_qr(page)) if p)
             if cleaned:
                 page_texts.append(cleaned)
 
-        return Result(text="\n\n".join(page_texts), pages=page_count, ocr_pages=ocr_pages)
+        return Result(
+            text="\n\n".join(page_texts), pages=page_count, ocr_pages=ocr_pages, pictures=_pdf_pictures(doc)
+        )
     finally:
         doc.close()
 
@@ -300,6 +379,9 @@ def _extract_docx(data: bytes) -> str:
             parts.append(Paragraph(child, doc).text)
         elif child.tag == qn("w:tbl"):
             parts.append(markdown.md_table(_docx_rows(Table(child, doc))))
+    for part in doc.part.package.iter_parts():
+        if part.content_type.startswith("image/"):
+            parts.append(_image_qr(part.blob))
     return "\n".join(parts)
 
 
@@ -316,4 +398,6 @@ def extract(data: bytes, filename: str = "", content_type: str = "") -> Result:
     kind = _detect_kind(filename, content_type)
     if kind == "pdf":
         return _extract_pdf(data)
-    return _extract_image(data)
+    result = _extract_image(data)
+    result.text = "\n".join(p for p in (result.text, _image_qr(data)) if p)
+    return result

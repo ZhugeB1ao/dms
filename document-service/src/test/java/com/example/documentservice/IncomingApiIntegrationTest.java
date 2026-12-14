@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -307,6 +308,16 @@ class IncomingApiIntegrationTest {
     }
 
     @Test
+    void participants_nameAnAssigneeWhoWasReplacedBeforeActing() throws Exception {
+        long id = registered();
+        transition(User.MANAGER, id, assign(User.STAFF)).andExpect(status().isOk());
+        transition(User.MANAGER, id, assign(User.COLLEAGUE)).andExpect(status().isOk());
+
+        mvc.perform(as(User.MANAGER, get("/api/documents/{id}/participants", id))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(10, 11, 30)));
+    }
+
+    @Test
     void assign_requiresActiveEmployeeOfTheDepartment_instructions_andDeadline() throws Exception {
         long id = registered();
         account(User.COLLEAGUE, false);
@@ -361,5 +372,25 @@ class IncomingApiIntegrationTest {
         transition(User.STAFF, late, COMPLETE).andExpect(jsonPath("$.incoming.overdue").value(false));
         mvc.perform(as(User.MANAGER, get("/api/documents")).param("overdueOnly", "true"))
                 .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void registrarMayAddButNotDeleteAttachments_untilCompleted() throws Exception {
+        long id = registered();
+        transition(User.MANAGER, id, assign(User.STAFF)).andExpect(status().isOk());
+        mvc.perform(as(User.MANAGER, get("/api/documents/{id}/history", id)))
+                .andExpect(jsonPath("$[1].assigneeId").value(10))
+                .andExpect(jsonPath("$[1].dueAt").value("2030-02-01T10:00:00Z"));
+
+        mvc.perform(as(User.STAFF, multipart("/api/documents/{id}/attachments", id).file(scan()))).andExpect(status().isForbidden());
+        String added = mvc.perform(as(User.MANAGER, multipart("/api/documents/{id}/attachments", id).file(scan())))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Number attachmentId = JsonPath.read(added, "$.id");
+        mvc.perform(as(User.MANAGER, delete("/api/documents/{id}/attachments/{a}", id, attachmentId)))
+                .andExpect(status().isConflict());
+
+        transition(User.STAFF, id, ACCEPT).andExpect(status().isOk());
+        transition(User.STAFF, id, COMPLETE).andExpect(status().isOk());
+        mvc.perform(as(User.MANAGER, multipart("/api/documents/{id}/attachments", id).file(scan()))).andExpect(status().isConflict());
     }
 }

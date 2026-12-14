@@ -23,6 +23,8 @@ FILE_EMBED_QUEUE = "ai-service.embed.jobs"
 
 MAX_RETRIES = 3
 RETRY_DELAY = 5
+# A failed job now dead-letters after the delivery limit, so space the tries out enough to outlive a service restart.
+JOB_RETRY_DELAY = 30
 
 
 def _fetch_embed_context(attachment_id: int) -> Optional[dict]:
@@ -77,6 +79,8 @@ def _process_job(body: dict) -> None:
         assignee_ids=ctx.get("assigneeIds") or [],
         status=ctx.get("status") or "DRAFT",
         direction=ctx.get("direction") or "INTERNAL",
+        approver_department_id=ctx.get("approverDepartmentId"),
+        viewer_department_ids=ctx.get("viewerDepartmentIds") or [],
     )
 
 
@@ -121,9 +125,10 @@ def _work(connection, channel, delivery_tag, body_bytes: bytes, process=None) ->
             (process or _process_job)(body)
             verdict = partial(channel.basic_ack, delivery_tag=delivery_tag)
         except Exception as e:
-            log.error("Embed job failed: %s. Requeueing after %ds...", e, RETRY_DELAY, exc_info=True)
-            time.sleep(RETRY_DELAY)
-            verdict = partial(channel.basic_nack, delivery_tag=delivery_tag, requeue=True)
+            log.error("Embed job failed: %s. Requeueing after %ds...", e, JOB_RETRY_DELAY, exc_info=True)
+            time.sleep(JOB_RETRY_DELAY)
+            # reject, not nack: a quorum queue counts only rejections against x-delivery-limit (nack loops forever)
+            verdict = partial(channel.basic_reject, delivery_tag=delivery_tag, requeue=True)
     try:
         connection.add_callback_threadsafe(verdict)
     except Exception as e:

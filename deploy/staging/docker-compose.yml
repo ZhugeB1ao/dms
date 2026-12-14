@@ -88,6 +88,13 @@ services:
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       APP_SEED_ENABLED: "true"
+      DEPARTMENT_SERVICE_URL: http://department-service:8082
+      # Chuoi BCrypt, chi dung khi tai khoan duoc tao lan dau (xem README)
+      APP_SEED_ADMIN_PASSWORD_HASH: ${APP_SEED_ADMIN_PASSWORD_HASH:?Thieu APP_SEED_ADMIN_PASSWORD_HASH trong .env.staging}
+      APP_SEED_MANAGER_PASSWORD_HASH: ${APP_SEED_MANAGER_PASSWORD_HASH:?Thieu APP_SEED_MANAGER_PASSWORD_HASH trong .env.staging}
+      APP_SEED_EMPLOYEE_PASSWORD_HASH: ${APP_SEED_EMPLOYEE_PASSWORD_HASH:?Thieu APP_SEED_EMPLOYEE_PASSWORD_HASH trong .env.staging}
+      APP_SEED_DEMO_PASSWORD_HASH: ${APP_SEED_DEMO_PASSWORD_HASH:?Thieu APP_SEED_DEMO_PASSWORD_HASH trong .env.staging}
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY:?Thieu IDENTITY_SIGNING_KEY trong .env.staging}
 
   category-service:
     <<: *java-service
@@ -155,6 +162,35 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
 
+  # File-service luu tep vao MinIO san co (cung giao thuc S3) thay vi them SeaweedFS, chung bucket voi tep dinh kem
+  # (khoa cua document-service nam duoi documents/, cua file-service o goc). Database duoi _db: backup.sh bao gom ca hai.
+  file-service:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-file-service:${IMAGE_TAG:-latest}
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m -XX:+UseG1GC"
+      SERVER_PORT: 8086
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/file_service_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Thieu POSTGRES_USER trong .env.staging}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Thieu POSTGRES_PASSWORD trong .env.staging}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-dms}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}
+      SEAWEEDFS_ENDPOINT: http://minio:9000
+      SEAWEEDFS_ACCESS_KEY: ${MINIO_ROOT_USER:?Thieu MINIO_ROOT_USER trong .env.staging}
+      SEAWEEDFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Thieu MINIO_ROOT_PASSWORD trong .env.staging}
+      SEAWEEDFS_BUCKET: ${MINIO_BUCKET:-attachments}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY:?Thieu IDENTITY_SIGNING_KEY trong .env.staging}
+
   ocr-worker:
     <<: *app
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-ocr-worker:${IMAGE_TAG:-latest}
@@ -167,6 +203,7 @@ services:
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-dms}:${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}@rabbitmq:5672/
       DOCUMENT_SERVICE_URL: http://document-service:8085
+      FILE_SERVICE_URL: http://file-service:8086
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
       OCR_ENGINE: ${OCR_ENGINE:-tesseract}
       OCR_DPI: ${OCR_DPI:-300}
@@ -187,6 +224,7 @@ services:
       - department-service
       - organization-service
       - document-service
+      - file-service
     environment:
       SERVER_PORT: 9090
       JAVA_OPTS: "-Xmx256m -Xms64m -XX:+UseG1GC"
@@ -197,6 +235,8 @@ services:
       ORGANIZATION_SERVICE_URL: http://organization-service:8083
       DOCUMENT_SERVICE_URL: http://document-service:8085
       AI_SERVICE_URL: http://ai-service:8000
+      FILE_SERVICE_URL: http://file-service:8086
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY:?Thieu IDENTITY_SIGNING_KEY trong .env.staging}
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
@@ -296,6 +336,7 @@ services:
       QDRANT_URL: http://qdrant:6333
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-dms}:${RABBITMQ_PASSWORD:?Thieu RABBITMQ_PASSWORD trong .env.staging}@rabbitmq:5672/
       DOCUMENT_SERVICE_URL: http://document-service:8085
+      FILE_SERVICE_URL: http://file-service:8086
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Thieu INTERNAL_TOKEN trong .env.staging}
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
       SESSION_STORE: memory

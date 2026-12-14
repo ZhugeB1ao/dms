@@ -23,6 +23,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class DocumentReconciler {
 
+    private static final int MAX_VANISHED = 10;
+
     private final DocumentRepository documents;
     private final FileStorageService storage;
     private final DocumentService documentService;
@@ -45,9 +47,11 @@ public class DocumentReconciler {
         }
 
         List<StoredFile> gone = all.stream().filter(d -> !inStorage.contains(d.getStoredFileName())).toList();
-        if (all.size() > 1 && gone.size() == all.size()) {
-            // Mất hết cùng lúc là dấu hiệu SeaweedFS bị reset (volume mới, sai bucket), không phải người dùng xóa; xóa theo là mất sạch văn bản.
-            log.error("Mọi {} tài liệu đều mất object trên SeaweedFS: nghi SeaweedFS bị reset, không xóa gì cả.", all.size());
+        // Mất hàng loạt là dấu hiệu SeaweedFS bị reset (volume mới, sai bucket), không phải người dùng xóa; xóa theo là mất sạch văn bản.
+        // Không đợi "mất hết": chỉ cần một file mới tải lên sau khi reset là điều kiện đó không còn đúng.
+        // shortcut: xóa thẳng trên SeaweedFS hơn MAX_VANISHED file (hoặc quá nửa) thì không tự dọn, phải xóa qua API
+        if (gone.size() > 1 && (gone.size() > MAX_VANISHED || gone.size() * 2 > all.size())) {
+            log.error("{}/{} tài liệu mất object trên SeaweedFS: nghi SeaweedFS bị reset, không xóa gì cả.", gone.size(), all.size());
             return;
         }
 

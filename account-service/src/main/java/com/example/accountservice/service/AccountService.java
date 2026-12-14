@@ -1,5 +1,6 @@
 package com.example.accountservice.service;
 
+import com.example.accountservice.client.DepartmentClient;
 import com.example.accountservice.client.PasswordClient;
 import com.example.accountservice.config.Audit;
 import com.example.accountservice.dto.*;
@@ -27,6 +28,7 @@ import java.util.Objects;
 public class AccountService {
     private final UserRepository users;
     private final PasswordClient passwords; // băm/so khớp mật khẩu do auth-service làm (gọi qua gRPC)
+    private final DepartmentClient departments;
 
     // Các hàm gọi `passwords` KHÔNG để @Transactional: gọi auth-service trước, ghi DB sau (mỗi lệnh repository tự có transaction ngắn),
     // nên không giữ kết nối DB trong lúc chờ mạng (tối đa vài giây mỗi lần gọi).
@@ -34,12 +36,18 @@ public class AccountService {
     // ── Admin ──────────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public PageResponse<AccountResponse> list(Long departmentId, UserRole role, Boolean active, int page, int size) {
+    public PageResponse<AccountResponse> list(Long departmentId, UserRole role, Boolean active, String keyword, int page, int size) {
+        String like = keyword == null || keyword.isBlank() ? null : "%" + keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         Specification<User> spec = (root, query, cb) -> {
             List<Predicate> filters = new ArrayList<>();
             if (departmentId != null) filters.add(cb.equal(root.get("departmentId"), departmentId));
             if (role != null) filters.add(cb.equal(root.get("role"), role));
             if (active != null) filters.add(cb.equal(root.get("isActive"), active));
+            if (like != null) {
+                filters.add(cb.or(cb.like(cb.lower(root.get("username")), like, '\\'),
+                        cb.like(cb.lower(root.get("email")), like, '\\')));
+            }
             return cb.and(filters.toArray(Predicate[]::new));
         };
         return PageResponse.of(users.findAll(spec, PageRequest.of(page, size, Sort.by("id"))).map(AccountResponse::from));
@@ -49,6 +57,7 @@ public class AccountService {
         String email = normalizeEmail(req.email());
         if (users.existsByUsername(req.username())) throw conflict("Username already exists");
         if (users.existsByEmailIgnoreCase(email)) throw conflict("Email already exists");
+        requireDepartment(req.departmentId());
         User user = User.builder()
                 .username(req.username())
                 .email(email)
@@ -76,11 +85,13 @@ public class AccountService {
         if (!email.equalsIgnoreCase(user.getEmail()) && users.existsByEmailIgnoreCaseAndIdNot(email, id)) {
             throw conflict("Email already exists");
         }
+        // Chỉ kiểm khi đổi đơn vị: vẫn sửa được tài khoản đang thuộc đơn vị đã ngưng dùng
+        if (!Objects.equals(user.getDepartmentId(), req.departmentId())) requireDepartment(req.departmentId());
         if (user.getRole() == UserRole.ADMIN && req.role() != UserRole.ADMIN) {
             if (id == callerId) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot remove your own admin role");
             }
-            if (user.isActive() && users.countByRoleAndIsActiveTrue(UserRole.ADMIN) <= 1) {
+            if (user.isActive() && users.lockActiveAdmins().size() <= 1) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot demote the last active admin");
             }
         }
@@ -112,7 +123,7 @@ public class AccountService {
         }
         User user = find(id);
         if (!active && user.getRole() == UserRole.ADMIN && user.isActive()
-                && users.countByRoleAndIsActiveTrue(UserRole.ADMIN) <= 1) {
+                && users.lockActiveAdmins().size() <= 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot deactivate the last active admin");
         }
         if (users.updateActiveAndBumpTokenVersion(id, active) == 0) {
@@ -142,6 +153,10 @@ public class AccountService {
             // 400 (không phải 401): FE coi 401 là hết phiên và đăng xuất
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current password is incorrect");
         }
+        // Nếu không chặn, "đổi" mật khẩu tạm sang chính nó sẽ gỡ cờ mustChangePassword
+        if (req.newPassword().equals(req.currentPassword())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "New password must be different from the current password");
+        }
         users.updatePassword(id, passwords.encode(req.newPassword()), false, 0);
         Audit.log("account.change-password", target(id), "self=true");
     }
@@ -169,6 +184,12 @@ public class AccountService {
             return users.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
             throw conflict("Username or email already exists");
+        }
+    }
+
+    private void requireDepartment(long id) {
+        if (!departments.isActive(id)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Department does not exist or is inactive");
         }
     }
 

@@ -249,6 +249,16 @@ class WorkflowApiIntegrationTest {
         mvc.perform(as(User.OWNER, get(path, approved(1)))).andExpect(status().isConflict());
     }
 
+    @Test
+    void reviewers_fallBackToDepartmentAdminsWhenTheAuthorIsTheOnlyManager() throws Exception {
+        when(accounts.listActive(1, "ADMIN")).thenReturn(List.of(
+                AccountInfo.newBuilder().setId(40).setUsername("user40").build()));
+        long id = doc(User.MANAGER, DocumentStatus.DRAFT, null, 1).getId();
+
+        mvc.perform(as(User.MANAGER, get("/api/documents/{id}/workflow/reviewers", id))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(contains(40)));
+    }
+
     // ── OpenAPI ────────────────────────────────────────────────────────────────
 
     @Test
@@ -360,8 +370,9 @@ class WorkflowApiIntegrationTest {
     // ── Ma trận trạng thái ─────────────────────────────────────────────────────
 
     @Test
-    void stateMatrix_onlyFiveTransitionsAllowed_everythingElse409_andNothingChanges() throws Exception {
-        Set<String> allowed = Set.of("DRAFT submit", "AWAITING approve", "AWAITING reject", "APPROVED publish", "PUBLISHED revoke");
+    void stateMatrix_onlyListedTransitionsAllowed_everythingElse409_andNothingChanges() throws Exception {
+        Set<String> allowed = Set.of("DRAFT submit", "AWAITING approve", "AWAITING reject", "APPROVED reject", "APPROVED publish",
+                "PUBLISHED revoke");
         for (String state : List.of("DRAFT", "AWAITING", "APPROVED", "PUBLISHED")) {
             for (String action : List.of("submit", "approve", "reject", "publish", "revoke")) {
                 // MANAGER đủ quyền cho cả 5 thao tác (chỉ lúc duyệt thì người soạn phải là người khác): chỉ còn trạng thái quyết định
@@ -658,5 +669,30 @@ class WorkflowApiIntegrationTest {
 
         assertThat(reload(id).getStatus()).isEqualTo(DocumentStatus.PENDING_PUBLICATION);
         assertThat(reload(id).getDocNumber()).isNull();
+    }
+
+    // ── Sửa theo đợt rà soát ───────────────────────────────────────────────────
+
+    @Test
+    void reject_approvedButUnpublishedDocumentOfInactiveType_returnsToDraft() throws Exception {
+        long id = approved(1);
+        when(catalog.isActive(any(), anyLong())).thenReturn(false);
+        when(catalog.docTypeSymbol(1L)).thenReturn(Optional.empty());
+        act(User.MANAGER, id, "publish", null).andExpect(status().isConflict());
+        act(User.COLLEAGUE, id, "reject", REASON).andExpect(status().isForbidden());
+
+        act(User.MANAGER, id, "reject", REASON).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DRAFT"));
+    }
+
+    @Test
+    void revoke_whileOcrIsRunningAgain_stillResendsTheAiPermissions() throws Exception {
+        long id = doc(User.OWNER, DocumentStatus.PUBLISHED, null, 1).getId();
+        long attachmentId = attachments.save(Attachment.builder().documentId(id).fileGroupId("g").fileName("a.pdf").bucket("b")
+                .storageKey("k").mimeType("application/pdf").fileSize(1L).uploadedBy(10L)
+                .ocrStatus(OcrStatus.PENDING).ocrText("chữ đã đọc lần trước").build()).getId();
+
+        act(User.MANAGER, id, "revoke", REASON).andExpect(status().isOk());
+
+        verify(embedJobs).publishUpsert(attachmentId, id);
     }
 }
