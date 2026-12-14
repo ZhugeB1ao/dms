@@ -173,6 +173,14 @@ export interface DocumentAttachment {
   hasOcrText?: boolean
 }
 
+export interface AttachmentImage {
+  imageNo: number
+  pageNo: number
+  fileSize: number
+  url: string
+  downloadUrl: string
+}
+
 export interface AttachmentOcrResult {
   attachmentId: number
   documentId: number

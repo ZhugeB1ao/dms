@@ -1,5 +1,6 @@
 import { api } from '@/shared/api/http.ts'
 import type {
+  AttachmentImage,
   AttachmentOcrResult,
   AttachmentSignedUrl,
   DocumentAttachment,
@@ -158,6 +159,13 @@ export const attachmentsApi = {
     api
       .get<AttachmentOcrResult>(
         `/documents/${documentId}/attachments/${attachmentId}/ocr`,
+        { signal },
+      )
+      .then((r) => r.data),
+  getImages: (documentId: number, attachmentId: number, signal?: AbortSignal) =>
+    api
+      .get<AttachmentImage[]>(
+        `/documents/${documentId}/attachments/${attachmentId}/images`,
         { signal },
       )
       .then((r) => r.data),

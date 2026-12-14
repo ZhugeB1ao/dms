@@ -61,6 +61,9 @@ export interface WireHistoryEntry {
   comment: string | null
   docNumberSnapshot: string | null
   action: string
+  // ASSIGN rows only.
+  assigneeId?: number | null
+  dueAt?: string | null
 }
 
 type Names = Map<number, string>
@@ -108,6 +111,8 @@ export function toDraftRequest(input: DraftInput) {
     urgencyId: input.urgencyId,
     confidentialityId: input.confidentialityId,
     dossierId: input.dossierId,
+    // The server honours this for Admin only.
+    departmentId: input.departmentId,
   }
 }
 
@@ -299,5 +304,9 @@ export function fromDocumentHistory(
     docNumberSnapshot: entry.docNumberSnapshot ?? undefined,
     action: workflow[entry.action as keyof typeof workflow],
     incomingAction: incoming[entry.action as keyof typeof incoming],
+    assigneeName: entry.assigneeId
+      ? nameOf(names, entry.assigneeId)
+      : undefined,
+    dueAt: entry.dueAt ?? undefined,
   }))
 }

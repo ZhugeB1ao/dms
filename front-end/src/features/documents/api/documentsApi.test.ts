@@ -145,6 +145,7 @@ it('sends docTypeId on create/list and adapts real backend DocumentResponse & Hi
     departmentId: 2,
   })
   expect(sentBody).toEqual({
+    departmentId: 2,
     direction: 'OUTGOING',
     summary: 'Cong van 01',
     docTypeId: 1,

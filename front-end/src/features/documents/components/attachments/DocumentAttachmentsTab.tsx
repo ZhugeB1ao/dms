@@ -37,10 +37,14 @@ interface PreviewState {
 export default function DocumentAttachmentsTab({
   documentId,
   canManage,
+  canAdd = canManage,
+  receivedOnly = false,
   onUseOcrSummary,
 }: {
   documentId: number
   canManage: boolean
+  canAdd?: boolean
+  receivedOnly?: boolean
   onUseOcrSummary?: (text: string) => void
 }) {
   const { data, error, loading, retry, setData } = useFetch(
@@ -437,7 +441,7 @@ export default function DocumentAttachmentsTab({
 
   return (
     <div className="space-y-5">
-      {!canManage ? (
+      {!canAdd ? (
         <p className="text-sm text-neutral-400">This document is read-only.</p>
       ) : (
         <div
@@ -584,15 +588,17 @@ export default function DocumentAttachmentsTab({
                     )}
                     {isOcrSupportedMime(file.mimeType) &&
                       (!file.ocrStatus ? (
-                        <Button
-                          variant="secondary"
-                          disabled={ocrSubmittingId === file.id}
-                          onClick={() => void handleRunOcr(file)}
-                        >
-                          {ocrSubmittingId === file.id
-                            ? 'Queueing…'
-                            : 'Run OCR'}
-                        </Button>
+                        !receivedOnly && (
+                          <Button
+                            variant="secondary"
+                            disabled={ocrSubmittingId === file.id}
+                            onClick={() => void handleRunOcr(file)}
+                          >
+                            {ocrSubmittingId === file.id
+                              ? 'Queueing…'
+                              : 'Run OCR'}
+                          </Button>
+                        )
                       ) : file.ocrStatus === 'PENDING' ? (
                         <Button variant="secondary" disabled>
                           Running OCR…
@@ -605,23 +611,27 @@ export default function DocumentAttachmentsTab({
                           >
                             View OCR
                           </Button>
-                          <Button
-                            variant="secondary"
-                            disabled={ocrSubmittingId === file.id}
-                            onClick={() => void handleRunOcr(file)}
-                          >
-                            Re-run OCR
-                          </Button>
+                          {!receivedOnly && (
+                            <Button
+                              variant="secondary"
+                              disabled={ocrSubmittingId === file.id}
+                              onClick={() => void handleRunOcr(file)}
+                            >
+                              Re-run OCR
+                            </Button>
+                          )}
                         </>
                       ) : (
                         <>
-                          <Button
-                            variant="secondary"
-                            disabled={ocrSubmittingId === file.id}
-                            onClick={() => void handleRunOcr(file)}
-                          >
-                            Retry OCR
-                          </Button>
+                          {!receivedOnly && (
+                            <Button
+                              variant="secondary"
+                              disabled={ocrSubmittingId === file.id}
+                              onClick={() => void handleRunOcr(file)}
+                            >
+                              Retry OCR
+                            </Button>
+                          )}
                           <Button
                             variant="secondary"
                             onClick={() => setOcrDialogTarget(file)}
@@ -636,13 +646,15 @@ export default function DocumentAttachmentsTab({
                     >
                       Download
                     </Button>
-                    <Button
-                      variant="secondary"
-                      aria-expanded={versionsOpen}
-                      onClick={() => toggleVersions(file.fileGroupId)}
-                    >
-                      Versions
-                    </Button>
+                    {!receivedOnly && (
+                      <Button
+                        variant="secondary"
+                        aria-expanded={versionsOpen}
+                        onClick={() => toggleVersions(file.fileGroupId)}
+                      >
+                        Versions
+                      </Button>
+                    )}
                     {canManage && (
                       <>
                         <Button
@@ -701,7 +713,11 @@ export default function DocumentAttachmentsTab({
           canUseAsSummary={Boolean(canManage && onUseOcrSummary)}
           retrying={ocrSubmittingId === activeOcrAttachment.id}
           onClose={() => setOcrDialogTarget(null)}
-          onRetry={() => void handleRunOcr(activeOcrAttachment)}
+          onRetry={
+            receivedOnly
+              ? undefined
+              : () => void handleRunOcr(activeOcrAttachment)
+          }
           onUseAsSummary={(text) => {
             setOcrDialogTarget(null)
             onUseOcrSummary?.(text)

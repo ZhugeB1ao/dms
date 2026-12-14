@@ -7,6 +7,7 @@ import {
 } from '@/features/documents/api/attachmentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import type {
+  AttachmentImage,
   AttachmentOcrResult,
   OcrStatus,
 } from '@/features/documents/types.ts'
@@ -70,6 +71,8 @@ export default function OcrResultDialog({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [images, setImages] = useState<AttachmentImage[]>([])
+  const [imagesError, setImagesError] = useState<string | null>(null)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -151,6 +154,23 @@ export default function OcrResultDialog({
   const badge = statusBadge(effectiveStatus)
   const extractedText = result?.ocrText?.trim() ?? ''
   const hasText = Boolean(extractedText)
+
+  useEffect(() => {
+    setImages([])
+    setImagesError(null)
+    if (effectiveStatus !== 'DONE') return
+    const controller = new AbortController()
+    attachmentsApi
+      .getImages(documentId, attachmentId, controller.signal)
+      .then((fresh) => {
+        if (!controller.signal.aborted) setImages(fresh)
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted)
+          setImagesError(documentError(caught).message)
+      })
+    return () => controller.abort()
+  }, [documentId, attachmentId, effectiveStatus])
 
   function handleCopyText() {
     if (!extractedText) return
@@ -264,7 +284,7 @@ export default function OcrResultDialog({
             <p className="text-red-300/90">Original file is intact.</p>
           </div>
         ) : effectiveStatus === 'DONE' ? (
-          <div className="max-h-[60dvh] min-h-[200px] overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950 p-4">
+          <div className="max-h-[60dvh] min-h-[200px] space-y-4 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950 p-4">
             {hasText ? (
               <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-neutral-200">
                 {extractedText}
@@ -273,6 +293,39 @@ export default function OcrResultDialog({
               <p className="text-sm text-neutral-400">
                 No text was detected in this file.
               </p>
+            )}
+            {imagesError && (
+              <p role="alert" className="text-sm text-red-200">
+                Unable to load pictures: {imagesError}
+              </p>
+            )}
+            {images.length > 0 && (
+              <ul
+                aria-label="Pictures in this file"
+                className="grid grid-cols-2 gap-3 sm:grid-cols-3"
+              >
+                {images.map((image) => (
+                  <li key={image.imageNo} className="space-y-1">
+                    <a href={image.url} target="_blank" rel="noreferrer">
+                      <img
+                        src={image.url}
+                        alt={`Picture ${image.imageNo} from page ${image.pageNo}`}
+                        className="h-32 w-full rounded border border-neutral-800 object-contain"
+                      />
+                    </a>
+                    <p className="text-xs text-neutral-400">
+                      Page {image.pageNo} · {formatFileSize(image.fileSize)} ·{' '}
+                      <a
+                        className="text-link"
+                        href={image.downloadUrl}
+                        rel="noreferrer"
+                      >
+                        Download
+                      </a>
+                    </p>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         ) : (

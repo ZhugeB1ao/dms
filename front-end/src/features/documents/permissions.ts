@@ -53,6 +53,26 @@ export function canEditDraft(user: User | null, doc: DocumentScope): boolean {
 }
 export const canDeleteDraft = canEditDraft
 
+// Opened only because the published document was sent to the user's department:
+// the server lets them read the current files, nothing else.
+export function isReceivedOnly(user: User | null, doc: DocumentScope) {
+  return (
+    doc.status === 'PUBLISHED' &&
+    !user?.roles.includes('ADMIN') &&
+    String(doc.createdBy) !== user?.id &&
+    String(doc.departmentId) !== user?.departmentId
+  )
+}
+
+// The registrar may add scans (not replace or delete) until the work is done.
+export function canAddIncomingScan(user: User | null, doc: DocumentScope) {
+  return Boolean(
+    doc.incoming &&
+    String(doc.createdBy) === user?.id &&
+    doc.status !== 'COMPLETED',
+  )
+}
+
 export function canRegisterIncoming(user: User | null): boolean {
   return Boolean(user?.roles.includes('MANAGER') && user.departmentId)
 }
@@ -105,6 +125,13 @@ export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
   recall: 'PUBLISHED',
 }
 
+// Nobody holds the turn any more: whoever may publish may also send it back.
+const isApprovedUnpublished = (doc: DocumentDetail) =>
+  doc.status === 'READY_TO_PUBLISH' ||
+  (doc.status === 'PENDING_PUBLICATION' &&
+    doc.reviewerId == null &&
+    doc.reviewerDepartmentId == null)
+
 export function hasWorkflowAuthority(
   user: User | null,
   doc: DocumentDetail,
@@ -128,6 +155,8 @@ export function hasWorkflowAuthority(
   if (action === 'publish' || action === 'recall')
     return admin || issuingDepartment
   if (action === 'approve' && owner) return false
+  if (action === 'reject' && isApprovedUnpublished(doc))
+    return admin || issuingDepartment
   return admin || holdsManagerTurn(user, doc)
 }
 
@@ -155,6 +184,7 @@ export function canRunWorkflowAction(
   action: WorkflowCommand['action'],
 ): boolean {
   if (!hasWorkflowAuthority(user, doc, action)) return false
+  if (action === 'reject' && isApprovedUnpublished(doc)) return true
   if (
     doc.status !== 'PENDING_PUBLICATION' ||
     action === 'submit' ||
