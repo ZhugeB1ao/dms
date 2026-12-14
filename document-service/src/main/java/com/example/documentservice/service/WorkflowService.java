@@ -10,18 +10,13 @@ import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.entity.HistoryAction;
 import com.example.documentservice.repository.NumberCounterRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * Trình duyệt → duyệt/từ chối → cấp số và công bố → thu hồi. Thứ tự kiểm tra của mọi thao tác: xem được (404) →
@@ -35,7 +30,7 @@ public class WorkflowService {
     private static final int APPROVAL_LEVEL = 1; // v1.0 duyệt một cấp, nhiều cấp là US30
 
     /** PENDING_PUBLICATION chia hai bước theo current_approver_id: còn approver là đang chờ duyệt, null là đã duyệt chờ công bố. */
-    private enum State { DRAFT, AWAITING_APPROVAL, APPROVED, PUBLISHED }
+    private enum State { DRAFT, AWAITING_APPROVAL, APPROVED, PUBLISHED, INCOMING }
 
     /** Ma trận chuyển trạng thái: mỗi thao tác chỉ hợp lệ từ đúng một trạng thái, còn lại trả 409. */
     private static final Map<HistoryAction, State> ALLOWED_FROM = Map.of(
@@ -49,11 +44,10 @@ public class WorkflowService {
     private final NumberCounterRepository counters;
     private final AccountClient accounts;
     private final CatalogClient catalog;
-    private final TransactionTemplate tx;
 
     public DocumentResponse submit(Caller caller, long id, long approverId, String comment) {
         var approver = accounts.find(approverId).filter(AccountInfo::getActive);
-        return inTransaction(() -> {
+        return documents.inTransaction(() -> {
             Document d = documents.lockVisible(caller, id);
             if (d.getOwnerId() != caller.id()) throw error(HttpStatus.FORBIDDEN, "Only the owner can submit this document");
             requireState(d, HistoryAction.SUBMIT);
@@ -67,7 +61,7 @@ public class WorkflowService {
 
     /** Duyệt xong vẫn là Hoàn thành chờ công bố, bỏ approver; cấp số là bước publish riêng. */
     public DocumentResponse approve(Caller caller, long id, String comment) {
-        return inTransaction(() -> {
+        return documents.inTransaction(() -> {
             Document d = lockForApprover(caller, id, HistoryAction.APPROVE);
             d.setCurrentApproverId(null);
             return move(d, HistoryAction.APPROVE, DocumentStatus.PENDING_PUBLICATION, caller, comment);
@@ -75,7 +69,7 @@ public class WorkflowService {
     }
 
     public DocumentResponse reject(Caller caller, long id, String reason) {
-        return inTransaction(() -> {
+        return documents.inTransaction(() -> {
             Document d = lockForApprover(caller, id, HistoryAction.REJECT);
             d.setCurrentApproverId(null);
             return move(d, HistoryAction.REJECT, DocumentStatus.DRAFT, caller, reason);
@@ -87,7 +81,7 @@ public class WorkflowService {
         long docTypeId = documents.get(caller, id).docTypeId();
         String symbol = catalog.docTypeSymbol(docTypeId)
                 .orElseThrow(() -> error(HttpStatus.CONFLICT, "Document type is inactive or no longer exists"));
-        return inTransaction(() -> {
+        return documents.inTransaction(() -> {
             Document d = documents.lockVisible(caller, id);
             requireAuthority(caller, d);
             requireState(d, HistoryAction.PUBLISH);
@@ -104,7 +98,7 @@ public class WorkflowService {
 
     /** Về Bản thảo, gắn cờ đã thu hồi, gỡ số (số cũ nằm lại trong history); công bố lại sẽ được cấp số mới. */
     public DocumentResponse revoke(Caller caller, long id, String reason) {
-        return inTransaction(() -> {
+        return documents.inTransaction(() -> {
             Document d = documents.lockVisible(caller, id);
             // Theo card BE-4: chỉ Manager, Admin cũng không được (SRS FR5.5 và US23 còn ghi cả Admin)
             if (!"MANAGER".equals(caller.role()) || caller.departmentId() != d.getDepartmentId()) {
@@ -148,6 +142,7 @@ public class WorkflowService {
             case DRAFT -> State.DRAFT;
             case PENDING_PUBLICATION -> d.getCurrentApproverId() != null ? State.AWAITING_APPROVAL : State.APPROVED;
             case PUBLISHED -> State.PUBLISHED;
+            case NEW, ASSIGNED, PROCESSING, COMPLETED -> State.INCOMING;
         };
         if (state != ALLOWED_FROM.get(action)) {
             throw error(HttpStatus.CONFLICT, "Cannot " + action + " a document in state " + state);
@@ -159,25 +154,6 @@ public class WorkflowService {
         d.setStatus(to);
         documents.record(d, action, from, actor, APPROVAL_LEVEL, comment, d.getDocNumber());
         return DocumentResponse.from(d);
-    }
-
-    /** US31: chờ khóa quá lâu (lock_timeout) thì rollback, văn bản giữ nguyên trạng thái và người gọi được báo thử lại. */
-    private DocumentResponse inTransaction(Supplier<DocumentResponse> work) {
-        DocumentResponse done;
-        try {
-            done = tx.execute(s -> work.get());
-        } catch (DataAccessException e) {
-            if (!isLockTimeout(e)) throw e;
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The document or number counter is busy, please try again", e);
-        }
-        documents.republishEmbeddings(done.id()); // sau commit: ai-service phải bỏ quyền xem cũ, nhất là khi thu hồi
-        return done;
-    }
-
-    /** Qua JPA thì Spring dịch được; qua JdbcTemplate (bộ đếm) lỗi lock_timeout của PostgreSQL không được dịch, phải xét SQLState. */
-    private static boolean isLockTimeout(DataAccessException e) {
-        return e instanceof PessimisticLockingFailureException
-                || (e.getMostSpecificCause() instanceof SQLException sql && "55P03".equals(sql.getSQLState()));
     }
 
     private static ResponseStatusException error(HttpStatus status, String message) {

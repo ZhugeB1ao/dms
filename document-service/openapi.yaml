@@ -29,6 +29,11 @@ tags:
     PUBLISHED --revoke--> DRAFT (revoked = true).
     Mọi bước ghi một dòng ở GET /api/documents/{id}/history. "Quyền đơn vị" = ADMIN, hoặc MANAGER của đơn vị ban hành.
     Riêng thu hồi chỉ dành cho MANAGER của đơn vị ban hành.
+- name: Incoming
+  description: |-
+    Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
+    Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
+    người được giao, người đăng ký và ADMIN.
 paths:
   /api/documents/{id}:
     get:
@@ -100,7 +105,8 @@ paths:
       tags:
       - Documents
       summary: "Danh sách văn bản (phân trang, mới nhất trước), lọc theo hướng / trạ\
-        ng thái / loại văn bản / đơn vị; chỉ gồm văn bản người gọi được xem"
+        ng thái / loại văn bản / đơn vị / từ khóa (gồm nội dung OCR); chỉ gồm văn\
+        \ bản người gọi được xem"
       operationId: list
       parameters:
       - name: direction
@@ -121,6 +127,10 @@ paths:
           - DRAFT
           - PENDING_PUBLICATION
           - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
       - name: docTypeId
         in: query
         required: false
@@ -138,6 +148,12 @@ paths:
         required: false
         schema:
           type: string
+      - name: overdueOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
       - name: page
         in: query
         required: false
@@ -178,10 +194,6 @@ paths:
         "400":
           description: "Danh mục không tồn tại hoặc ngưng hoạt động, hồ sơ không tồ\
             n tại, hoặc cột công văn đến dùng cho văn bản không phải INCOMING"
-        "403":
-          description: Hồ sơ thuộc đơn vị khác
-        "409":
-          description: Hồ sơ đã đóng
         "503":
           description: Không gọi được category-service
         "201":
@@ -1000,6 +1012,141 @@ paths:
           description: Chưa đăng nhập
         "404":
           description: "Không có văn bản, đã xóa, hoặc người gọi không được xem"
+  /api/documents/{id}/incoming/transition:
+    post:
+      tags:
+      - Incoming
+      summary: "Giao (assign), nhận (accept) hoặc hoàn thành (complete) công văn đ\
+        ến"
+      operationId: transition
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncomingCommandRequest"
+        required: true
+      responses:
+        "200":
+          description: Công văn sau thao tác
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentResponse"
+        "400":
+          description: "Thiếu người nhận, hướng dẫn, kết quả hoặc hạn trước ngày nhậ\
+            n"
+        "403":
+          description: Không phải Manager của đơn vị (giao) hoặc người được giao
+        "409":
+          description: Sai thứ tự trạng thái
+  /api/documents/incoming/register:
+    post:
+      tags:
+      - Incoming
+      summary: "Đăng ký công văn đến và cấp số đến (Manager). multipart: trường registration\
+        \ (JSON) và file scan tùy chọn"
+      operationId: register
+      parameters:
+      - name: registration
+        in: query
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Công văn ở trạng thái NEW
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentResponse"
+        "400":
+          description: "Thiếu trường, danh mục/cơ quan gửi không hoạt động, hạn trư\
+            ớc ngày nhận"
+        "403":
+          description: Không phải Manager
+  /api/documents/{id}/incoming/assignees:
+    get:
+      tags:
+      - Incoming
+      summary: "Nhân viên đang hoạt động của đơn vị, để giao công văn còn NEW (Manager\
+        \ của đơn vị)"
+      operationId: assignees
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssigneeResponse"
+  /api/documents/incoming/my-tasks:
+    get:
+      tags:
+      - Incoming
+      summary: "Công văn đến được giao cho người gọi, lọc theo trạng thái"
+      operationId: myTasks
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - DRAFT
+          - PENDING_PUBLICATION
+          - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseDocumentResponse"
 components:
   schemas:
     AttachmentResponse:
@@ -1239,6 +1386,10 @@ components:
           - DRAFT
           - PENDING_PUBLICATION
           - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
         currentApproverId:
           type: integer
           format: int64
@@ -1257,6 +1408,8 @@ components:
         createdAt:
           type: string
           format: date-time
+        incoming:
+          $ref: "#/components/schemas/Incoming"
     PageResponseDocumentResponse:
       type: object
       properties:
@@ -1392,18 +1545,30 @@ components:
           - REJECT
           - PUBLISH
           - REVOKE
+          - REGISTER
+          - ASSIGN
+          - ACCEPT
+          - COMPLETE
         fromStatus:
           type: string
           enum:
           - DRAFT
           - PENDING_PUBLICATION
           - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
         toStatus:
           type: string
           enum:
           - DRAFT
           - PENDING_PUBLICATION
           - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
         stepOrder:
           type: integer
           format: int32
@@ -1417,6 +1582,71 @@ components:
         createdAt:
           type: string
           format: date-time
+    Incoming:
+      type: object
+      properties:
+        originalNumber:
+          type: string
+        registerNumber:
+          type: integer
+          format: int32
+        registerYear:
+          type: integer
+          format: int32
+        sendingOrganizationId:
+          type: integer
+          format: int64
+        dueAt:
+          type: string
+          format: date-time
+        registeredBy:
+          type: integer
+          format: int64
+        assigneeId:
+          type: integer
+          format: int64
+        assignedBy:
+          type: integer
+          format: int64
+        instructions:
+          type: string
+        result:
+          type: string
+        overdue:
+          type: boolean
+    IncomingCommandRequest:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+          - assign
+          - accept
+          - complete
+        assigneeId:
+          type: integer
+          format: int64
+        instructions:
+          type: string
+          maxLength: 1000
+          minLength: 0
+        dueAt:
+          type: string
+          format: date-time
+        result:
+          type: string
+          maxLength: 1000
+          minLength: 0
+      required:
+      - action
+    AssigneeResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
   securitySchemes:
     bearerAuth:
       type: http

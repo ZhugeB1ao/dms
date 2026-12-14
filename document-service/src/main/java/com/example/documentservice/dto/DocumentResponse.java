@@ -25,12 +25,26 @@ public record DocumentResponse(
         String incomingNumber,
         LocalDate receivedDate,
         String sender,
-        Instant createdAt
+        Instant createdAt,
+        Incoming incoming
 ) {
+    /** Thông tin xử lý công văn đến đã đăng ký; null với văn bản khác. registeredBy là người đăng ký. */
+    public record Incoming(String originalNumber, int registerNumber, int registerYear, Long sendingOrganizationId,
+                           Instant dueAt, long registeredBy, Long assigneeId, Long assignedBy, String instructions,
+                           String result, boolean overdue) {
+        private static Incoming from(Document d) {
+            if (d.getRegisterNumber() == null) return null;
+            boolean overdue = d.getStatus() != DocumentStatus.COMPLETED && d.getDueAt().isBefore(Instant.now());
+            return new Incoming(d.getOriginalNumber(), d.getRegisterNumber(), d.getRegisterYear(), d.getSenderOrganizationId(),
+                    d.getDueAt(), d.getOwnerId(), d.getAssigneeId(), d.getAssignedBy(), d.getInstructions(),
+                    d.getProcessingResult(), overdue);
+        }
+    }
+
     public static DocumentResponse from(Document d) {
         return new DocumentResponse(d.getId(), d.getDirection(), d.getDocNumber(), d.getDocTypeId(), d.getSummary(),
                 d.getUrgencyId(), d.getConfidentialityId(), d.getDepartmentId(), d.getOwnerId(), d.getDossierId(),
                 d.getStatus(), d.getCurrentApproverId(), d.getIssueDate(), d.isRevoked(),
-                d.getIncomingNumber(), d.getReceivedDate(), d.getSender(), d.getCreatedAt());
+                d.getIncomingNumber(), d.getReceivedDate(), d.getSender(), d.getCreatedAt(), Incoming.from(d));
     }
 }

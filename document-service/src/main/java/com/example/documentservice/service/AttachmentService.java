@@ -103,6 +103,20 @@ public class AttachmentService {
         }
     }
 
+    /** Đưa tệp lên kho trước, trả dòng attachment chưa gắn văn bản: bên gọi lưu trong transaction của mình, lỗi thì discard. */
+    Attachment stage(Caller caller, MultipartFile file) {
+        FileValidator.ValidatedFile validated = fileValidator.validate(file);
+        String groupId = UUID.randomUUID().toString();
+        String key = "documents/incoming/" + groupId + "/v1/" + UUID.randomUUID() + validated.extension();
+        putToStorage(key, file, validated);
+        return Attachment.builder().fileGroupId(groupId).fileName(validated.fileName()).bucket(bucket).storageKey(key)
+                .mimeType(validated.mimeType()).fileSize(validated.size()).uploadedBy(caller.id()).build();
+    }
+
+    void discard(Attachment staged) {
+        safeDelete(staged.getBucket(), staged.getStorageKey());
+    }
+
     public AttachmentResponse replace(Caller caller, long docId, long attachmentId, MultipartFile file) {
         documentService.requireEditableDraft(caller, docId);
         Attachment target = attachments.findByIdAndDocumentId(attachmentId, docId)

@@ -37,9 +37,10 @@ public class DocumentController {
             @RequestParam(required = false) Long docTypeId,
             @RequestParam(required = false) Long departmentId,
             @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "false") boolean overdueOnly,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return documents.list(caller, direction, status, docTypeId, departmentId, keyword, page, size);
+        return documents.list(caller, direction, status, docTypeId, departmentId, keyword, overdueOnly, page, size);
     }
 
     @Operation(summary = "Chi tiết văn bản")

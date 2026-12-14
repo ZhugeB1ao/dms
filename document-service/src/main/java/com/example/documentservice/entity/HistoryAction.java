@@ -8,5 +8,9 @@ public enum HistoryAction {
     APPROVE,
     REJECT,
     PUBLISH,
-    REVOKE
+    REVOKE,
+    REGISTER,
+    ASSIGN,
+    ACCEPT,
+    COMPLETE
 }

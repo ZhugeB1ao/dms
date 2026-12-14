@@ -16,7 +16,9 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -26,10 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 @Slf4j
 @Service
@@ -48,11 +52,13 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentResponse> list(Caller caller, DocumentDirection direction, DocumentStatus status,
-                                               Long docTypeId, Long departmentId, String keyword, int page, int size) {
+                                               Long docTypeId, Long departmentId, String keyword, boolean overdueOnly,
+                                               int page, int size) {
         Specification<Document> spec = visibleTo(caller)
                 .and(equal("direction", direction)).and(equal("status", status))
                 .and(equal("docTypeId", docTypeId)).and(equal("departmentId", departmentId))
                 .and(matchesKeyword(keyword));
+        if (overdueOnly) spec = spec.and(overdue());
         return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")))
                 .map(DocumentResponse::from));
     }
@@ -119,21 +125,33 @@ public class DocumentService {
 
     /**
      * Quy tắc xem (SRS chưa nêu, đây là mặc định đang áp dụng, đổi ở đúng một chỗ này): bản thảo chỉ owner thấy;
-     * văn bản đã gửi duyệt/công bố thì owner, người cùng đơn vị, người đang là approver, và ADMIN đều thấy. Văn bản đã xóa mềm không ai thấy.
+     * văn bản đã gửi duyệt/công bố thì owner, người cùng đơn vị, người đang là approver, và ADMIN đều thấy;
+     * công văn đến đang xử lý thì chỉ người đăng ký, Manager của đơn vị, người được giao và ADMIN. Văn bản đã xóa mềm không ai thấy.
      */
     private static Specification<Document> visibleTo(Caller c) {
         return (root, query, cb) -> {
             var mine = cb.equal(root.get("ownerId"), c.id());
-            var sent = cb.notEqual(root.get("status"), DocumentStatus.DRAFT);
-            var allowed = c.isAdmin() ? sent : cb.and(sent, cb.or(
-                    cb.equal(root.get("departmentId"), c.departmentId()),
-                    cb.equal(root.get("currentApproverId"), c.id())));
+            var notDraft = cb.notEqual(root.get("status"), DocumentStatus.DRAFT);
+            var processing = root.get("status").in(DocumentStatus.incomingProcessing());
+            var sameDepartment = cb.equal(root.get("departmentId"), c.departmentId());
+            var allowed = c.isAdmin() ? notDraft : cb.or(
+                    cb.and(notDraft, cb.not(processing),
+                            cb.or(sameDepartment, cb.equal(root.get("currentApproverId"), c.id()))),
+                    cb.and(processing, cb.or(cb.equal(root.get("assigneeId"), c.id()),
+                            "MANAGER".equals(c.role()) ? sameDepartment : cb.disjunction())));
             return cb.and(cb.isNull(root.get("deletedAt")), cb.or(mine, allowed));
         };
     }
 
     private static Specification<Document> equal(String field, Object value) {
         return (root, query, cb) -> value == null ? cb.conjunction() : cb.equal(root.get(field), value);
+    }
+
+    /** Công văn đến chưa hoàn thành và đã qua hạn. */
+    private static Specification<Document> overdue() {
+        return (root, query, cb) -> cb.and(
+                root.get("status").in(DocumentStatus.NEW, DocumentStatus.ASSIGNED, DocumentStatus.PROCESSING),
+                cb.lessThan(root.<Instant>get("dueAt"), Instant.now()));
     }
 
     private static Specification<Document> matchesKeyword(String keyword) {
@@ -192,6 +210,28 @@ public class DocumentService {
     Document lockEditableDraft(Caller caller, long id) {
         documents.lockById(id);
         return findEditableDraft(caller, id);
+    }
+
+    /**
+     * Chạy một thao tác ghi trong transaction rồi gửi lại embed. US31: chờ khóa quá lâu (lock_timeout) thì rollback,
+     * văn bản giữ nguyên trạng thái và người gọi được báo thử lại.
+     */
+    DocumentResponse inTransaction(Supplier<DocumentResponse> work) {
+        DocumentResponse done;
+        try {
+            done = tx.execute(s -> work.get());
+        } catch (DataAccessException e) {
+            if (!isLockTimeout(e)) throw e;
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The document or number counter is busy, please try again", e);
+        }
+        republishEmbeddings(done.id()); // sau commit: ai-service phải bỏ quyền xem cũ, nhất là khi thu hồi
+        return done;
+    }
+
+    /** Qua JPA thì Spring dịch được; qua JdbcTemplate (bộ đếm) lỗi lock_timeout của PostgreSQL không được dịch, phải xét SQLState. */
+    private static boolean isLockTimeout(DataAccessException e) {
+        return e instanceof PessimisticLockingFailureException
+                || (e.getMostSpecificCause() instanceof SQLException sql && "55P03".equals(sql.getSQLState()));
     }
 
     /** Không thấy được thì 404 (không lộ văn bản có tồn tại hay không). */
