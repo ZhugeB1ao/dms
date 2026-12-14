@@ -97,11 +97,11 @@ flowchart LR
 - **Docker Desktop** (PostgreSQL 16, RabbitMQ, MinIO, và tùy chọn full stack)
 - **Python 3.12** *(nếu chạy trực tiếp `ocr-worker` hoặc `ai-service` ngoài Docker)*
 
-### Cách 1: Chạy môi trường Dev cục bộ (chỉ DB/Infra qua Docker, service chạy native — khuyên dùng)
+### Cách 1: Chạy môi trường Dev cục bộ (DB/Infra/OCR qua Docker, 7 Java + AI + FE chạy native — khuyên dùng)
 
 ```bash
-./start-dev.sh                # Chạy FULL: Docker DB/MinIO/RabbitMQ/Qdrant + 7 Java + OCR + AI + Frontend Vite
-./start-dev.sh --no-ai        # Bỏ ai-service & Qdrant (nhẹ máy hơn, vẫn có OCR)
+./start-dev.sh                # Chạy FULL: Docker (DB/MinIO/RabbitMQ/Qdrant/OCR) + 7 Java + AI + Frontend Vite
+./start-dev.sh --no-ai        # Bỏ ai-service & Qdrant (không cần cài Python, vẫn có OCR)
 ./start-dev.sh --lite         # Chỉ chạy 7 Java + Frontend Vite (bỏ cả OCR & AI)
 ./start-dev.sh build          # Build sẵn JAR cho 7 service Java để lần sau bật nhanh
 ./start-dev.sh status         # Kiểm tra trạng thái DB, các cổng & ocr-worker

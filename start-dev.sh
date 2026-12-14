@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # HSU Document Management System - Runner Script Môi Trường Dev Cục Bộ
-# Chỉ chạy Databases/Infra (Postgres, RabbitMQ, MinIO, Qdrant) qua Docker.
-# Toàn bộ Service (7 Java + ocr-worker + ai-service + FE Vite) chạy trực tiếp trên máy.
+# Chạy Databases/Infra (Postgres, RabbitMQ, MinIO, Qdrant) + ocr-worker (có sẵn Tesseract) qua Docker.
+# Toàn bộ 7 Java services + ai-service + FE Vite chạy trực tiếp trên máy.
 # Tùy chọn: --no-ai (bỏ ai-service & qdrant), --lite (bỏ cả ocr-worker & ai-service).
 # ==============================================================================
 
@@ -309,32 +309,14 @@ start_python_services() {
     return 0
   fi
 
-  echo -e "\n${BOLD}${CYAN}=== [3/4] KHỞI ĐỘNG PYTHON SERVICES (OCR & AI) ===${NC}"
+  echo -e "\n${BOLD}${CYAN}=== [3/4] KHỞI ĐỘNG OCR WORKER (DOCKER) & AI SERVICE (PYTHON) ===${NC}"
   local gw_secret="${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}"
   local internal_token="${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}"
   local amqp_url="amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@localhost:5672/"
 
   if [ "$RUN_OCR" -eq 1 ]; then
-    ensure_python_venv "$DOCS_DIR/ocr-worker"
-    if [ "${OCR_ENGINE:-tesseract}" = "tesseract" ] && ! command -v tesseract >/dev/null 2>&1; then
-      echo -e "  ${YELLOW}[!] Chưa cài tesseract trên máy (brew install tesseract tesseract-lang) — ocr-worker vẫn chạy nhưng job tesseract sẽ lỗi.${NC}"
-    fi
-    echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (RabbitMQ consumer)..."
-    (
-      cd "$DOCS_DIR/ocr-worker"
-      export PYTHONUNBUFFERED=1
-      export PYTHONPATH="$DOCS_DIR/ocr-worker"
-      export RABBITMQ_URL="$amqp_url"
-      export DOCUMENT_SERVICE_URL="http://localhost:8085"
-      export INTERNAL_TOKEN="$internal_token"
-      export OCR_ENGINE="${OCR_ENGINE:-tesseract}"
-      export OCR_DPI="${OCR_DPI:-300}"
-      export OCR_MAX_PAGES="${OCR_MAX_PAGES:-50}"
-      export OCR_PREPROCESS="${OCR_PREPROCESS:-true}"
-      export PADDLE_VL_BASE_URL="${PADDLE_VL_BASE_URL:-}"
-      exec "$DOCS_DIR/ocr-worker/.venv/bin/python" -m app.main > "$LOG_DIR/ocr-worker.log" 2>&1
-    ) &
-    echo "$!" >> "$PID_FILE"
+    echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (Docker — tích hợp sẵn Tesseract + tiếng Việt)..."
+    INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d ocr-worker
   fi
 
   if [ "$RUN_AI" -eq 1 ]; then
@@ -394,6 +376,9 @@ cleanup() {
     fi
   done
   pkill -f " -m app\.main" 2>/dev/null || true
+  if docker info >/dev/null 2>&1; then
+    docker compose -f "$COMPOSE_FILE" --profile ocr stop ocr-worker >/dev/null 2>&1 || true
+  fi
 
   echo -e "${GREEN}✓ Đã dừng toàn bộ service thành công.${NC}"
   echo -e "${CYAN}Lưu ý: Các container Database trong Docker vẫn đang chạy ngầm để lần sau bật nhanh.${NC}"
@@ -417,7 +402,7 @@ start_frontend() {
   echo -e "${GREEN}│${NC} • Department Service:${CYAN}http://localhost:8082${NC}                    ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} • Org Service:       ${CYAN}http://localhost:8083${NC}                    ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} • Document Service:  ${CYAN}http://localhost:8085${NC}                    ${GREEN}│${NC}"
-  [ "$RUN_OCR" -eq 1 ] && echo -e "${GREEN}│${NC} • OCR Worker:        ${CYAN}RabbitMQ consumer (.venv)${NC}                ${GREEN}│${NC}"
+  [ "$RUN_OCR" -eq 1 ] && echo -e "${GREEN}│${NC} • OCR Worker:        ${CYAN}Docker (dms-ocr-worker-dev)${NC}              ${GREEN}│${NC}"
   [ "$RUN_AI" -eq 1 ] && echo -e "${GREEN}│${NC} • AI Service:        ${CYAN}http://localhost:8000${NC} (Qdrant :6333)     ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC}                                                              ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} ${YELLOW}Tài khoản test (seed sẵn):${NC}                                   ${GREEN}│${NC}"
@@ -441,8 +426,8 @@ cmd_stop() {
   if docker info >/dev/null 2>&1; then
     docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai stop minio minio-init qdrant >/dev/null 2>&1 || true
     docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai rm -f minio minio-init qdrant >/dev/null 2>&1 || true
-    docker compose -f "$COMPOSE_FILE" down
-    echo -e "${GREEN}✓ Đã tắt các container Database, MinIO & Qdrant trong Docker.${NC}"
+    docker compose -f "$COMPOSE_FILE" --profile ocr down
+    echo -e "${GREEN}✓ Đã tắt các container Database, MinIO, Qdrant & OCR Worker trong Docker.${NC}"
   fi
 }
 
@@ -490,10 +475,10 @@ cmd_status() {
       printf "  • %-26s Port %-5s: ${RED}ĐÃ TẮT${NC}\n" "$desc" "$p"
     fi
   done
-  if pgrep -f " -m app\.main" >/dev/null 2>&1; then
-    printf "  • %-26s %-10s: ${GREEN}ĐANG CHẠY${NC}\n" "OCR Worker (Python)" "RabbitMQ"
+  if [ "$(docker inspect -f '{{.State.Running}}' dms-ocr-worker-dev 2>/dev/null || true)" = "true" ]; then
+    printf "  • %-26s %-10s: ${GREEN}ĐANG CHẠY${NC}\n" "OCR Worker (Docker)" "RabbitMQ"
   else
-    printf "  • %-26s %-10s: ${RED}ĐÃ TẮT${NC}\n" "OCR Worker (Python)" "RabbitMQ"
+    printf "  • %-26s %-10s: ${RED}ĐÃ TẮT${NC}\n" "OCR Worker (Docker)" "RabbitMQ"
   fi
   echo ""
 }
@@ -558,6 +543,11 @@ case "${1:-start}" in
     ;;
   logs)
     target="${2:-auth}"
+    if [ "$target" = "ocr-worker" ]; then
+      echo -e "${CYAN}→ Đang theo dõi log container dms-ocr-worker-dev (Ctrl+C để thoát)${NC}"
+      docker logs -f dms-ocr-worker-dev
+      exit 0
+    fi
     log_file="$LOG_DIR/${target}.log"
     if [ -f "$log_file" ]; then
       echo -e "${CYAN}→ Đang theo dõi log: $log_file (Ctrl+C để thoát)${NC}"

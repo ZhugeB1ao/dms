@@ -1,6 +1,6 @@
 # Hướng Dẫn Khởi Chạy Môi Trường Phát Triển Cục Bộ (Dev Environment)
 
-Tài liệu này hướng dẫn cách khởi chạy **toàn bộ dự án** bằng **1 lệnh duy nhất** thông qua script `start-dev.sh` — **chỉ chạy Databases & hạ tầng lưu trữ qua Docker**, còn toàn bộ dịch vụ ứng dụng (7 Java microservices, 2 Python services, Frontend Vite) chạy trực tiếp trên máy cục bộ.
+Tài liệu này hướng dẫn cách khởi chạy **toàn bộ dự án** bằng **1 lệnh duy nhất** thông qua script `start-dev.sh` — **chỉ chạy Databases, hạ tầng lưu trữ và `ocr-worker` (đã cài sẵn Tesseract + tiếng Việt) qua Docker**, còn toàn bộ 7 Java microservices, `ai-service` và Frontend Vite chạy trực tiếp trên máy cục bộ.
 
 ---
 
@@ -8,10 +8,10 @@ Tài liệu này hướng dẫn cách khởi chạy **toàn bộ dự án** bằ
 
 - **Chạy trực tiếp trên Host (không đóng gói Docker):**
   - **7 dịch vụ Java (OpenJDK 21):** `auth-service`, `account-service`, `category-service`, `department-service`, `organization-service`, `document-service`, `api-gateway` (giới hạn RAM `-Xmx256m -Xms64m`).
-  - **2 dịch vụ Python (`.venv` tự tạo ở lần đầu):** `ocr-worker` (AMQP consumer) và `ai-service` (FastAPI `:8000`).
+  - **1 dịch vụ Python (`ai-service`):** FastAPI `:8000` (tự tạo `.venv` Python 3.12 ở lần chạy đầu).
   - **Frontend (Node.js / Vite):** React 19 + TypeScript trên cổng `:5173`.
-- **Chạy trên Docker (chỉ DB & stateful infra):**
-  - 6 container PostgreSQL 16 Alpine (`5433`–`5438`) + RabbitMQ (`5672`, UI `15672`) từ `docker-compose.db.yml`.
+- **Chạy trên Docker (DB, Infra & OCR Worker):**
+  - 6 container PostgreSQL 16 Alpine (`5433`–`5438`), RabbitMQ (`5672`, UI `15672`) và **`ocr-worker`** (`dms-ocr-worker-dev`, có sẵn Tesseract + `vie`/`eng` nên cả team Windows/macOS/Linux không cần cài Tesseract thủ công) từ `docker-compose.db.yml`.
   - MinIO (`9000`, console `9001`), `minio-init`, và Qdrant (`6333`) từ `docker-compose.yml`.
 - **Chế độ nhẹ máy tùy chọn:** dùng `--no-ai` (bỏ `ai-service` & `qdrant`) hoặc `--lite` (chỉ chạy 7 Java + Frontend, bỏ cả `ocr-worker` & `ai-service`).
 
@@ -26,11 +26,10 @@ flowchart TD
         DEPT["Department Service\n:8082"]
         ORG["Organization Service\n:8083"]
         DOC["Document Service\n:8085"]
-        OCR["OCR Worker (Python .venv)\nRabbitMQ Consumer"]
         AI["AI Service (FastAPI .venv)\n:8000"]
     end
 
-    subgraph Docker ["Docker (Chỉ DB & Hạ tầng)"]
+    subgraph Docker ["Docker (DB, Infra & OCR Worker)"]
         DB_AUTH["auth_db :5436"]
         DB_ACC["account_db :5437"]
         DB_CAT["category_db :5433"]
@@ -40,6 +39,7 @@ flowchart TD
         MQ["RabbitMQ :5672 / :15672"]
         MINIO["MinIO :9000 / :9001"]
         QDRANT["Qdrant :6333"]
+        OCR["OCR Worker (Tesseract vie/eng)"]
     end
 
     FE -->|"/api/*"| GW
@@ -82,10 +82,10 @@ flowchart TD
 1. **Java Runtime:** OpenJDK 21 (Temurin, Microsoft, hoặc Oracle JDK 21). Script tự nhận diện qua `/usr/libexec/java_home -v 21` trên macOS.
 2. **Node.js & npm:** Node.js v22+ (hoặc v20+).
 3. **Docker Desktop:** Đang chạy để khởi động PostgreSQL, RabbitMQ, MinIO và Qdrant *(script sẽ tự mở Docker Desktop trên macOS nếu chưa chạy)*.
-4. **Python 3.12+** *(cho `ocr-worker` và `ai-service`; bỏ qua được nếu chạy `--lite`)*:
-   - Script tự tạo `.venv` và cài `requirements.txt` ở lần chạy đầu (ưu tiên `uv` nếu có).
-   - Để `ocr-worker` chạy OCR bằng Tesseract cục bộ: cài thêm Tesseract (`brew install tesseract tesseract-lang` trên macOS).
-5. **Biến môi trường AI (tùy chọn):** Nếu dùng tính năng hỏi đáp AI / giọng nói, tạo file `.env` tại gốc repo (không commit) với các khóa cần thiết (`GROQ_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`). Script sẽ tự nạp `.env` nếu file tồn tại.
+4. **Python 3.12+** *(chỉ cần cho `ai-service`; bỏ qua hoàn toàn nếu chạy `--no-ai` hoặc `--lite`)*:
+   - Script tự tạo `.venv` (ưu tiên `uv venv --python 3.12`) và cài `requirements.txt` ở lần chạy đầu.
+   - Không cần cài Tesseract trên máy vì `ocr-worker` chạy sẵn trong Docker (`dms-ocr-worker-dev`) với `tesseract-ocr` + tiếng Việt.
+5. **Biến môi trường AI (tùy chọn):** Nếu dùng tính năng hỏi đáp AI / giọng nói, tạo file `.env` tại gốc repo (không commit; xem mục 4 trong `.env.example`) với `GROQ_API_KEY`, `GROQ_QWEN_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ELEVENLABS_API_KEY`. Script tự nạp `.env` khi khởi chạy.
 
 ---
 

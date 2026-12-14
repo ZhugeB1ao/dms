@@ -129,6 +129,26 @@ services:
       timeout: 5s
       retries: 12
 
+  ocr-worker:
+    build: ./ocr-worker
+    container_name: dms-ocr-worker-dev
+    restart: unless-stopped
+    profiles: ["ocr"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672/
+      DOCUMENT_SERVICE_URL: http://host.docker.internal:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}
+      OCR_ENGINE: ${OCR_ENGINE:-tesseract}
+      OCR_DPI: ${OCR_DPI:-300}
+      OCR_MAX_PAGES: ${OCR_MAX_PAGES:-50}
+      OCR_PREPROCESS: ${OCR_PREPROCESS:-true}
+      PADDLE_VL_BASE_URL: ${PADDLE_VL_BASE_URL:-}
+
 volumes:
   category_postgres_data:
   department_postgres_data:
