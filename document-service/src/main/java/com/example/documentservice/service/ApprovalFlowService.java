@@ -1,5 +1,6 @@
 package com.example.documentservice.service;
 
+import com.example.accountservice.grpc.AccountInfo;
 import com.example.documentservice.client.AccountClient;
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
@@ -50,13 +51,17 @@ public class ApprovalFlowService {
         tx.executeWithoutResult(s -> steps.deleteByDocTypeIdAndDocumentIdIsNull(docTypeId));
     }
 
+    /** Người được chỉ định đích danh phải là Manager hoặc Admin đang hoạt động: kiểm lúc cấu hình và lại lúc trình. */
+    static boolean canApprove(AccountInfo account) {
+        return account.getActive() && ("ADMIN".equals(account.getRole()) || "MANAGER".equals(account.getRole()));
+    }
+
     private void validate(ApprovalLevel level) {
         if ((level.userId() == null) == (level.departmentId() == null)) {
             throw badRequest("Each level needs exactly one of userId or departmentId");
         }
         if (level.userId() != null) {
-            if (accounts.find(level.userId())
-                    .filter(a -> a.getActive() && ("ADMIN".equals(a.getRole()) || "MANAGER".equals(a.getRole()))).isEmpty()) {
+            if (accounts.find(level.userId()).filter(ApprovalFlowService::canApprove).isEmpty()) {
                 throw badRequest("userId " + level.userId() + " is not an active Manager or Admin");
             }
         } else if (accounts.listActive(level.departmentId(), "MANAGER").isEmpty()) {

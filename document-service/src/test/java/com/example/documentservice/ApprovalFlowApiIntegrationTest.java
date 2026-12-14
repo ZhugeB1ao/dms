@@ -235,6 +235,21 @@ class ApprovalFlowApiIntegrationTest {
     }
 
     @Test
+    void namedApproverNoLongerAbleToApprove_400_atSubmit() throws Exception {
+        configure(User.ADMIN, "{\"userId\":50}").andExpect(status().isOk());
+        long id = draft();
+        // sau khi cấu hình: bị khóa, bị hạ xuống Employee, hoặc đã xóa
+        for (Optional<AccountInfo> now : List.of(
+                Optional.of(info(User.SPECIALIST).toBuilder().setActive(false).build()),
+                Optional.of(info(User.SPECIALIST).toBuilder().setRole("EMPLOYEE").build()),
+                Optional.<AccountInfo>empty())) {
+            when(accounts.find(50L)).thenReturn(now);
+            submit(id).andExpect(status().isBadRequest());
+        }
+        assertThat(history(id)).isEmpty();
+    }
+
+    @Test
     void ownerHoldingTheTurn_cannotApproveOwnDocument() throws Exception {
         // phòng 1 còn một Manager khác nên trình được, nhưng người soạn vẫn không tự duyệt
         when(accounts.listActive(1, "MANAGER")).thenReturn(List.of(info(User.MANAGER1),

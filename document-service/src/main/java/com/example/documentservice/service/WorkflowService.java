@@ -73,7 +73,7 @@ public class WorkflowService {
             } else {
                 if (stuck) {
                     throw error(HttpStatus.BAD_REQUEST,
-                            "An approval level has no approver other than you; ask an Admin to change the approval flow");
+                            "An approval level has nobody who can approve this document; ask an Admin to change the approval flow");
                 }
                 // Chụp cấu hình cho lần trình này; trình lại sau khi bị từ chối bắt đầu từ cấp 1
                 steps.deleteByDocumentId(d.getId());
@@ -85,7 +85,11 @@ public class WorkflowService {
     }
 
     private boolean someoneElseCanApprove(ApprovalStep level, long ownerId) {
-        if (level.getApproverUserId() != null) return level.getApproverUserId() != ownerId;
+        if (level.getApproverUserId() != null) {
+            // Người được cấu hình từ trước, có thể đã bị khóa, hạ quyền hoặc xóa
+            return level.getApproverUserId() != ownerId
+                    && accounts.find(level.getApproverUserId()).filter(ApprovalFlowService::canApprove).isPresent();
+        }
         return accounts.listActive(level.getApproverDepartmentId(), "MANAGER").stream().anyMatch(a -> a.getId() != ownerId);
     }
 
