@@ -75,6 +75,24 @@ async function decodeBlobError(error: unknown): Promise<unknown> {
   return error
 }
 
+export function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob)
+  let scheduled = false
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.append(link)
+    link.click()
+    link.remove()
+    // Defer revocation so Chromium finishes initiating the async blob download.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    scheduled = true
+  } finally {
+    if (!scheduled) URL.revokeObjectURL(url)
+  }
+}
+
 export const documentsApi = {
   async list(
     params: DocumentQuery,
@@ -162,7 +180,12 @@ export const documentsApi = {
   ): Promise<{ blob: Blob; fileName: string }> => {
     try {
       const response = await api.get<Blob>('/documents/export', {
-        params: { ...toDocumentParams(params), format },
+        params: {
+          ...(env.mockEnabled
+            ? { ...params, docTypeId: params.documentTypeId }
+            : toDocumentParams(params)),
+          format,
+        },
         responseType: 'blob',
         timeout: 60_000,
         signal,

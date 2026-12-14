@@ -159,6 +159,7 @@ it('exports filtered results as Excel and PDF and shows row-limit errors', async
 
     await user.click(screen.getByRole('button', { name: 'Export Excel' }))
     await waitFor(() => expect(downloads).toHaveLength(1))
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
     expect(downloads[0]).toBe('danh-sach-van-ban.xlsx')
     expect(requests[0].get('format')).toBe('xlsx')
     expect(requests[0].get('direction')).toBe('INCOMING')
@@ -169,7 +170,9 @@ it('exports filtered results as Excel and PDF and shows row-limit errors', async
     await waitFor(() => expect(downloads).toHaveLength(2))
     expect(downloads[1]).toBe('danh-sach-van-ban.pdf')
     expect(requests[1].get('format')).toBe('pdf')
-    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2), {
+      timeout: 2500,
+    })
 
     await user.type(
       screen.getByRole('searchbox', { name: 'Search documents and OCR text' }),

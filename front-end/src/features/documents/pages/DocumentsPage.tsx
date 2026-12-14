@@ -9,7 +9,10 @@ import {
 import Button from '@/shared/components/Button.tsx'
 import OverviewBackLink from '@/shared/components/OverviewBackLink.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
-import { documentsApi } from '@/features/documents/api/documentsApi.ts'
+import {
+  documentsApi,
+  triggerBlobDownload,
+} from '@/features/documents/api/documentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import {
   canEditDraft,
@@ -247,17 +250,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         controller.signal,
       )
       if (controller.signal.aborted) return
-      const url = URL.createObjectURL(blob)
-      try {
-        const link = document.createElement('a')
-        link.href = url
-        link.download = fileName
-        document.body.append(link)
-        link.click()
-        link.remove()
-      } finally {
-        URL.revokeObjectURL(url)
-      }
+      triggerBlobDownload(blob, fileName)
     } catch (error) {
       if (!controller.signal.aborted)
         setActionError(documentError(error).message)

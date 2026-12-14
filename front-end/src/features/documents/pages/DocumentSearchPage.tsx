@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import { env } from '@/config/env.ts'
-import { documentsApi } from '@/features/documents/api/documentsApi.ts'
+import {
+  documentsApi,
+  triggerBlobDownload,
+} from '@/features/documents/api/documentsApi.ts'
+import { documentError } from '@/features/documents/api/documentErrors.ts'
 import DocumentFilters from '@/features/documents/components/DocumentFilters.tsx'
 import DocumentStatusBadge from '@/features/documents/components/DocumentStatusBadge.tsx'
 import { isIncomingOverdue } from '@/features/documents/incomingDeadline.ts'
@@ -12,6 +16,7 @@ import {
   documentStatuses,
   incomingStatuses,
   type DocumentDirection,
+  type DocumentExportFormat,
 } from '@/features/documents/types.ts'
 import Button from '@/shared/components/Button.tsx'
 import {
@@ -203,12 +208,60 @@ function Search() {
     )
   }, [page, lastPage, setParams])
 
+  const [exportState, setExportState] = useState<{
+    key: string
+    format: DocumentExportFormat
+  } | null>(null)
+  const [exportErrorState, setExportErrorState] = useState<{
+    key: string
+    message: string
+  } | null>(null)
+  const exporting = exportState?.key === search ? exportState.format : null
+  const exportError =
+    exportErrorState?.key === search ? exportErrorState.message : ''
+  const exportAction = useRef<AbortController | null>(null)
+
+  useEffect(() => () => exportAction.current?.abort(), [search])
+
   function change(key: string, value: string) {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
     else next.delete(key)
     if (key !== 'page') next.delete('page')
+    setExportErrorState(null)
     setParams(next)
+  }
+
+  async function exportDocuments(format: DocumentExportFormat) {
+    exportAction.current?.abort()
+    const controller = new AbortController()
+    exportAction.current = controller
+    setExportState({ key: search, format })
+    setExportErrorState(null)
+    try {
+      const { blob, fileName } = await documentsApi.exportFile(
+        format,
+        {
+          keyword,
+          direction,
+          status,
+          documentTypeId,
+          departmentId,
+          sort,
+        },
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      triggerBlobDownload(blob, fileName)
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setExportErrorState({
+          key: search,
+          message: documentError(error).message,
+        })
+    } finally {
+      if (exportAction.current === controller) setExportState(null)
+    }
   }
 
   function results() {
@@ -379,21 +432,44 @@ function Search() {
           </>
         }
         actions={
-          <div role="group" aria-label="Sort by" className="flex gap-1">
-            {sortOptions.map(({ value, label }) => (
-              <Button
-                key={value}
-                variant="secondary"
-                className={`!rounded-full ${sort === value ? '!bg-emerald-950 !text-emerald-200' : ''}`}
-                aria-pressed={sort === value}
-                onClick={() => change('sort', value)}
-              >
-                {label}
-              </Button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Sort by" className="flex gap-1">
+              {sortOptions.map(({ value, label }) => (
+                <Button
+                  key={value}
+                  variant="secondary"
+                  className={`!rounded-full ${sort === value ? '!bg-emerald-950 !text-emerald-200' : ''}`}
+                  aria-pressed={sort === value}
+                  onClick={() => change('sort', value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <Button
+              variant="secondary"
+              className="!rounded-full"
+              disabled={exporting !== null}
+              onClick={() => void exportDocuments('xlsx')}
+            >
+              {exporting === 'xlsx' ? 'Exporting Excel…' : 'Export Excel'}
+            </Button>
+            <Button
+              variant="secondary"
+              className="!rounded-full"
+              disabled={exporting !== null}
+              onClick={() => void exportDocuments('pdf')}
+            >
+              {exporting === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}
+            </Button>
           </div>
         }
       />
+      {exportError && (
+        <p role="alert" className="mb-4 text-red-300">
+          {exportError}
+        </p>
+      )}
       {results()}
     </section>
   )
