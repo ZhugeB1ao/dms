@@ -22,9 +22,10 @@ Picker placement prefers opening downward (`position-try-order: normal`); the br
 
 ## Account management and personal profile
 
-Admin can manage accounts at `/admin/users`: search, combined department/role/status filters, pagination, create/edit, disable/reactivate and reset password with confirmation. All three roles can view their own `/profile` and use the existing `/change-password` page. Unauthorized menus/actions are hidden or disabled and mock endpoints enforce the same role checks.
+Admin can manage accounts at `/admin/users`: search, combined department/role/status filters, pagination, create/edit, disable/reactivate and reset password with confirmation. All three roles can view their own `/profile` and use the existing `/change-password` page. Unauthorized menus/actions are hidden or disabled; the server enforces the same role checks.
 
-This feature uses MSW and the shared authenticated API, including department/position dropdowns; category-service is not needed for this workflow. The mock contains 28 accounts and retains the original four demo logins. New/edited accounts and passwords are in memory and reset on reload. Password reset sends no email. See [user API proposal](docs/api/users-contract.md) and [acceptance notes](docs/account-management-acceptance.md). Real backend integration is a later verification step.
+See [user API proposal](docs/api/users-contract.md) and
+[acceptance notes](docs/account-management-acceptance.md).
 
 ## Project planning documents
 
@@ -45,7 +46,8 @@ For the current source structure, use the section below and the code itself.
   `SignupDemoModal` and `SignupDemoForm` components.
 - `src/pages/`: shared workspace, 403 and 404 pages.
 - `src/shared/`: reusable components, HTTP client and styles.
-- `src/mocks/`, `src/config/`, `src/test/`: mock API, environment and test setup.
+- `src/mocks/`, `src/test/`: fake backend and setup used by tests only.
+- `src/config/`: environment.
 
 Other feature directories and contexts can be added when the corresponding
 features are implemented. State management uses React Context.
@@ -61,15 +63,10 @@ npm ci
 npm run dev
 ```
 
-After installing dependencies once, `npm run dev` starts the app and mock API
-together. Open `/login`. All demo accounts use **Demo12345!**:
-
-| Email              | Role               |
-| ------------------ | ------------------ |
-| admin@demo.test    | Admin              |
-| manager@demo.test  | Manager, office-a  |
-| employee@demo.test | Employee, office-a |
-| other@demo.test    | Employee, office-b |
+`npm run dev` serves the app and forwards `/api` to the API gateway on port
+9090, so the backend must be running. Sign in with a backend account. Set
+`VITE_API_BASE_URL` (see `.env.example`) to use another gateway. The app has no
+mock mode; the fake backend in `src/mocks/` only serves the tests.
 
 Admin has system management menus, Manager has department work and approvals,
 Employee has personal/assigned work. Admin does not inherit document permissions.
@@ -90,35 +87,3 @@ roles, document scope, recovery and password change. See `docs/api/auth-contract
 and `docs/api/openapi-auth.proposal.yaml` for the FE-owned proposal, version0.1.0.
 The contract is explicitly included in Git because schema tests depend on it;
 other planning documents remain ignored as configured in this repository.
-
-### Mock session and expiry demo
-
-Access tokens stay in memory (5 minutes). Synthetic mock session metadata stays
-in sessionStorage (8 hours), allowing page reload. This is not a real HttpOnly
-refresh cookie. Clear site sessionStorage or close the tab to reset the mock
-session. No credentials or access token are written into browser storage.
-
-In browser DevTools on the running Vite page:
-
-```js
-const { api, authHttp } = await import('/src/shared/api/http.js')
-await authHttp.post('/demo/session', { scenario: 'access-expired' })
-await api.get('/demo/documents/a') // refresh then retry (employee/manager office-a)
-await api.get('/demo/documents/b') // 403 for office-a accounts
-await authHttp.post('/demo/session', { scenario: 'refresh-expired' })
-await api.get('/demo/documents/a') // session cleared; redirected to login
-```
-
-Forgot-password sends no real email. Changing a mock password revokes the current
-session; the changed demo password lasts until page reload, after which fixtures
-reset to Demo12345!. This mock is not persistent user/password storage.
-
-### Connecting a future backend
-
-Copy `.env.example` to `.env.local`, set `VITE_ENABLE_MOCKS=false` and
-`VITE_API_BASE_URL` to the real API, then restart Vite. Map schema differences in
-`src/features/auth/api/authApi.js`; UI and route guards keep using the same interface.
-Production never starts MSW. Configure hosting to serve index.html for frontend
-routes, without rewriting API or asset URLs. Verify real cookie HttpOnly/Secure/
-SameSite, CORS and CSRF behavior with the backend separately. No real backend
-integration has been claimed or tested.

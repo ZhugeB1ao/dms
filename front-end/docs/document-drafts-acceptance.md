@@ -45,7 +45,7 @@ Index limitation: its process builder separately warns of 10 dropped entry-point
 
 - BE-3 OpenAPI/controller not present in this checkout: real endpoints, permissions, validation, version conflicts and durable deletion not verified.
 - FS-3 file area absent: upload/download/remove and file cleanup on document deletion not implemented or verified.
-- Mock data resets on browser reload. Set `VITE_ENABLE_MOCKS=true` and restart Vite for the demo; `.env` was left unchanged.
+- The fake backend now serves tests only; the app has no mock mode.
 
 See [documents contract](api/documents-contract.md) for handoff details. Passing mock checks means the mock milestone is ready; it does not mean the full integrated FE-3 ticket is complete.
 

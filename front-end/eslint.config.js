@@ -12,7 +12,6 @@ export default [
       'dist/**',
       'node_modules/**',
       'output/**',
-      'public/mockServiceWorker.js',
       '.playwright-cli/**',
     ],
   },

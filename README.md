@@ -76,7 +76,7 @@ flowchart LR
 | Dịch vụ | Công nghệ | Cổng ứng dụng | Cơ sở dữ liệu / Lưu trữ |
 | :--- | :--- | :--- | :--- |
 | **`nginx`** | Nginx Alpine | `3000` (Edge) | Reverse proxy cho Frontend, API Gateway & MinIO |
-| **`front-end`** | React 19, TypeScript, Tailwind CSS v4, Vite | `5173` *(dev)* | MSW v3 cho chế độ mock-first |
+| **`front-end`** | React 19, TypeScript, Tailwind CSS v4, Vite | `5173` *(dev)* | Gọi API qua gateway (`/api`) |
 | **`api-gateway`** | Spring Cloud Gateway WebMVC | `9090` | Xác thực JWT qua gRPC tới `auth-service` |
 | **`auth-service`** | Spring Boot, Spring Security, gRPC | `8081` *(gRPC `9091`)* | `auth_db` (`localhost:5436`) |
 | **`account-service`** | Spring Boot, JPA, gRPC | `8084` *(gRPC `9092`)* | `account_db` (`localhost:5437`) |
@@ -117,17 +117,15 @@ docker compose up --build                  # Core stack (Edge Nginx tại http:/
 docker compose --profile ai up --build     # Bao gồm thêm Qdrant và ai-service
 ```
 
-### Cách 3: Chạy độc lập Frontend ở chế độ Mock (MSW)
+### Cách 3: Chạy Frontend ở chế độ dev
 
-Phù hợp để kiểm thử nhanh UI/UX mà không cần khởi chạy Backend hay Database:
+Cần API Gateway đang chạy ở cổng `9090`; Vite chuyển tiếp `/api` tới đó.
 
 ```bash
 cd front-end
 npm ci
-VITE_ENABLE_MOCKS=true npm run dev
+npm run dev
 ```
-
-Tài khoản mẫu trong chế độ MSW (mật khẩu chung `Demo12345!`): `admin`, `manager`, `employee`, `other`.
 
 ---
 
