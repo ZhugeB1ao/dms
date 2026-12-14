@@ -6,6 +6,7 @@ import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.client.OrganizationClient;
 import com.example.documentservice.entity.HistoryAction;
 import com.example.documentservice.messaging.EmbedJobPublisher;
+import com.example.documentservice.repository.AssignmentRepository;
 import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
@@ -61,6 +62,7 @@ class IncomingApiIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired DocumentRepository documents;
     @Autowired DocumentHistoryRepository histories;
+    @Autowired AssignmentRepository assignments;
     @Autowired AttachmentRepository attachments;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CatalogClient catalog;
@@ -267,7 +269,6 @@ class IncomingApiIntegrationTest {
         transition(User.ADMIN, id, assign(User.STAFF)).andExpect(status().isForbidden()); // chỉ Manager được giao việc
 
         transition(User.MANAGER2, id, assign(User.STAFF)).andExpect(status().isOk());
-        transition(User.MANAGER, id, assign(User.COLLEAGUE)).andExpect(status().isConflict());
         transition(User.STAFF, id, assign(User.COLLEAGUE)).andExpect(status().isForbidden());
         transition(User.STAFF, id, COMPLETE).andExpect(status().isConflict()); // chưa nhận
         transition(User.MANAGER, id, ACCEPT).andExpect(status().isForbidden());
@@ -278,8 +279,29 @@ class IncomingApiIntegrationTest {
         transition(User.STAFF, id, "{\"action\":\"complete\",\"result\":\" \"}").andExpect(status().isBadRequest());
         transition(User.STAFF, id, COMPLETE).andExpect(status().isOk());
         transition(User.STAFF, id, COMPLETE).andExpect(status().isConflict());
+        transition(User.MANAGER, id, assign(User.COLLEAGUE)).andExpect(status().isConflict()); // xong rồi thì không giao lại
         transition(User.STAFF, id, "{\"action\":\"reopen\"}").andExpect(status().isBadRequest());
         assertThat(histories.findByDocumentIdOrderByIdAsc(id)).hasSize(4);
+    }
+
+    @Test
+    void reassign_keepsOldRecordsAsHistory_andNewAssigneeStartsOver() throws Exception {
+        long id = registered();
+        transition(User.MANAGER, id, assign(User.STAFF)).andExpect(status().isOk());
+        transition(User.STAFF, id, ACCEPT).andExpect(status().isOk());
+        mvc.perform(as(User.MANAGER2, get("/api/documents/{id}/incoming/assignees", id))).andExpect(status().isOk());
+
+        transition(User.MANAGER2, id, assign(User.COLLEAGUE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.incoming.assigneeId").value(11));
+
+        assertThat(assignments.findByDocumentIdOrderByIdAsc(id))
+                .extracting(a -> a.getAssigneeId() + ":" + a.getAssignedBy() + ":" + a.getRole() + ":" + a.getInstruction() + ":" + a.isCurrent())
+                .containsExactly("10:30:PRIMARY:Soạn báo cáo:false", "11:31:PRIMARY:Soạn báo cáo:true");
+        transition(User.STAFF, id, COMPLETE).andExpect(status().isNotFound());
+        mvc.perform(as(User.STAFF, get("/api/documents/incoming/my-tasks"))).andExpect(jsonPath("$.totalElements").value(0));
+        transition(User.COLLEAGUE, id, ACCEPT).andExpect(status().isOk());
     }
 
     @Test
@@ -330,10 +352,12 @@ class IncomingApiIntegrationTest {
                 .andExpect(jsonPath("$.totalElements").value(2));
 
         transition(User.MANAGER, late, assign(User.STAFF).replace("2030-02-01", "2026-01-12")).andExpect(status().isOk());
+        transition(User.MANAGER, onTime, assign(User.STAFF)).andExpect(status().isOk());
+        mvc.perform(as(User.STAFF, get("/api/documents/incoming/my-tasks")).param("overdueOnly", "true"))
+                .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].id").value(late));
         transition(User.STAFF, late, ACCEPT).andExpect(status().isOk());
         transition(User.STAFF, late, COMPLETE).andExpect(jsonPath("$.incoming.overdue").value(false));
         mvc.perform(as(User.MANAGER, get("/api/documents")).param("overdueOnly", "true"))
                 .andExpect(jsonPath("$.totalElements").value(0));
-        assertThat(onTime).isNotEqualTo(late);
     }
 }

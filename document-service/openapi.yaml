@@ -1128,8 +1128,8 @@ paths:
     get:
       tags:
       - Incoming
-      summary: "Nhân viên đang hoạt động của đơn vị, để giao công văn còn NEW (Manager\
-        \ của đơn vị)"
+      summary: "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công vă\
+        n chưa hoàn thành (Manager của đơn vị)"
       operationId: assignees
       parameters:
       - name: id
@@ -1151,7 +1151,8 @@ paths:
     get:
       tags:
       - Incoming
-      summary: "Công văn đến được giao cho người gọi, lọc theo trạng thái"
+      summary: "Công văn đến được giao cho người gọi, lọc theo trạng thái và quá hạ\
+        n"
       operationId: myTasks
       parameters:
       - name: status
@@ -1167,6 +1168,12 @@ paths:
           - ASSIGNED
           - PROCESSING
           - COMPLETED
+      - name: overdueOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
       - name: page
         in: query
         required: false

@@ -72,7 +72,7 @@ public class Attachment {
     @Column(name = "ocr_text", columnDefinition = "TEXT")
     private String ocrText;
 
-    /** ocr_text đã bỏ dấu, do DB tự tính (V10); chỉ để tìm kiếm. */
+    /** ocr_text đã bỏ dấu, do DB tự tính (V11); chỉ để tìm kiếm. */
     @Column(name = "ocr_search", columnDefinition = "TEXT", insertable = false, updatable = false)
     private String ocrSearch;
 

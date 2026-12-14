@@ -169,7 +169,7 @@ public class DocumentService {
     }
 
     /** Công văn đến chưa hoàn thành và đã qua hạn. */
-    private static Specification<Document> overdue() {
+    static Specification<Document> overdue() {
         return (root, query, cb) -> cb.and(
                 root.get("status").in(DocumentStatus.NEW, DocumentStatus.ASSIGNED, DocumentStatus.PROCESSING),
                 cb.lessThan(root.<Instant>get("dueAt"), Instant.now()));
