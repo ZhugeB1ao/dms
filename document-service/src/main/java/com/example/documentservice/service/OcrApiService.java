@@ -31,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.InputStream;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -215,7 +216,7 @@ public class OcrApiService {
                     ? attachments.touchOcrUpdatedAt(att.getId(), req.queuedAt(), now)
                     : attachments.touchOcrUpdatedAtAnyPending(att.getId(), now));
             case "DONE" -> {
-                String cleanText = req.ocrText() == null ? "" : req.ocrText().replace("\u0000", "").trim();
+                String cleanText = req.ocrText() == null ? "" : Normalizer.normalize(req.ocrText(), Normalizer.Form.NFC).replace("\u0000", "").trim(); // NFC: để ocr_search bỏ được dấu
                 yield tx.execute(txStatus -> req.queuedAt() != null
                         ? attachments.markOcrDone(att.getId(), req.queuedAt(), cleanText, now)
                         : attachments.markOcrDoneAnyPending(att.getId(), cleanText, now));

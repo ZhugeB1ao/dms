@@ -2,6 +2,7 @@ package com.example.documentservice.service;
 
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.DocumentFilter;
 import com.example.documentservice.dto.DocumentRequest;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.HistoryResponse;
@@ -12,6 +13,9 @@ import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.DossierRepository;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +33,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.SQLException;
+import java.text.Normalizer;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -47,20 +55,33 @@ public class DocumentService {
     private final EmbedJobPublisher embedJobPublisher;
     private final TransactionTemplate tx;
 
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final String ACCENTED = "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ";
+    private static final String PLAIN = Normalizer.normalize(ACCENTED, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "").replace('đ', 'd');
+
     // Ghi dùng TransactionTemplate chứ không @Transactional cả hàm: gọi category-service (qua mạng) xong mới mở transaction,
     // nên không giữ kết nối DB lúc chờ. Văn bản và dòng history luôn được ghi cùng một transaction.
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentResponse> list(Caller caller, DocumentDirection direction, DocumentStatus status,
-                                               Long docTypeId, Long departmentId, String keyword, boolean overdueOnly,
-                                               int page, int size) {
+    public PageResponse<DocumentResponse> list(Caller caller, DocumentFilter f, int page, int size) {
         Specification<Document> spec = visibleTo(caller)
-                .and(equal("direction", direction)).and(equal("status", status))
-                .and(equal("docTypeId", docTypeId)).and(equal("departmentId", departmentId))
-                .and(matchesKeyword(keyword));
-        if (overdueOnly) spec = spec.and(overdue());
-        return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")))
+                .and(equal("direction", f.direction())).and(equal("status", f.status()))
+                .and(equal("docTypeId", f.docTypeId())).and(equal("departmentId", f.departmentId()))
+                .and(equal("urgencyId", f.urgencyId())).and(equal("confidentialityId", f.confidentialityId()))
+                .and(equal("dossierId", f.dossierId()))
+                .and(datedBetween(f.fromDate(), f.toDate()))
+                .and(matchesKeyword(f.keyword()));
+        if (Boolean.TRUE.equals(f.overdueOnly())) spec = spec.and(overdue());
+        return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, sorting(f)))
                 .map(DocumentResponse::from));
+    }
+
+    /** Cột sắp xếp đã được DocumentFilter giới hạn; id xếp cuối để phân trang không lặp hay sót dòng trùng giá trị. */
+    private static Sort sorting(DocumentFilter f) {
+        Sort.Direction direction = "asc".equals(f.order()) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort byId = Sort.by(direction, "id");
+        return f.sort() == null ? byId : Sort.by(new Sort.Order(direction, f.sort()).nullsLast()).and(byId);
     }
 
     @Transactional(readOnly = true)
@@ -154,29 +175,60 @@ public class DocumentService {
                 cb.lessThan(root.<Instant>get("dueAt"), Instant.now()));
     }
 
+    /** Ngày của văn bản: ngày ban hành, chưa có thì ngày đến, chưa có nữa thì ngày tạo (theo giờ VN). */
+    private static Specification<Document> datedBetween(LocalDate from, LocalDate to) {
+        return (root, query, cb) -> {
+            if (from == null && to == null) {
+                return cb.conjunction();
+            }
+            LocalDate first = from == null ? LocalDate.of(1900, 1, 1) : from;
+            LocalDate last = to == null ? LocalDate.of(9999, 12, 30) : to;
+            var issued = root.<LocalDate>get("issueDate");
+            var received = root.<LocalDate>get("receivedDate");
+            var created = root.<Instant>get("createdAt");
+            return cb.or(
+                    cb.and(cb.isNotNull(issued), cb.between(issued, first, last)),
+                    cb.and(cb.isNull(issued), cb.isNotNull(received), cb.between(received, first, last)),
+                    cb.and(cb.isNull(issued), cb.isNull(received),
+                            cb.greaterThanOrEqualTo(created, first.atStartOfDay(ZONE).toInstant()),
+                            cb.lessThan(created, last.plusDays(1).atStartOfDay(ZONE).toInstant())));
+        };
+    }
+
     private static Specification<Document> matchesKeyword(String keyword) {
         return (root, query, cb) -> {
             if (keyword == null || keyword.isBlank()) {
                 return cb.conjunction();
             }
-            // ponytail: upgrade LIKE scan on ocr_text to PostgreSQL GIN tsvector/pg_trgm index when corpus exceeds ~50k attachments
-            String pattern = "%" + escapeLike(keyword.trim().toLowerCase(Locale.ROOT)) + "%";
+            // ponytail: quét LIKE; thêm index pg_trgm trên cột đã bỏ dấu khi kho vượt ~50k tệp
+            String pattern = "%" + escapeLike(fold(keyword.trim())) + "%";
             Subquery<Long> ocrSub = query.subquery(Long.class);
             Root<Attachment> attRoot = ocrSub.from(Attachment.class);
             ocrSub.select(attRoot.get("id")).where(
                     cb.equal(attRoot.get("documentId"), root.get("id")),
                     cb.isTrue(attRoot.get("isCurrent")),
                     cb.equal(attRoot.get("ocrStatus"), OcrStatus.DONE),
-                    cb.isNotNull(attRoot.get("ocrText")),
-                    cb.like(cb.lower(attRoot.get("ocrText")), pattern, '\\'));
-            return cb.or(
-                    cb.like(cb.lower(root.get("summary")), pattern, '\\'),
-                    cb.and(cb.isNotNull(root.get("docNumber")),
-                            cb.like(cb.lower(root.get("docNumber")), pattern, '\\')),
-                    cb.and(cb.isNotNull(root.get("incomingNumber")),
-                            cb.like(cb.lower(root.get("incomingNumber")), pattern, '\\')),
-                    cb.exists(ocrSub));
+                    cb.like(attRoot.get("ocrSearch"), pattern, '\\'));
+            var matches = new ArrayList<Predicate>();
+            for (String field : List.of("summary", "docNumber", "incomingNumber", "originalNumber", "sender")) {
+                matches.add(cb.like(folded(cb, root.get(field)), pattern, '\\'));
+            }
+            matches.add(cb.exists(ocrSub));
+            return cb.or(matches.toArray(Predicate[]::new));
         };
+    }
+
+    /** Chữ thường, bỏ dấu tiếng Việt, ngay trong câu truy vấn (translate() có ở cả PostgreSQL và H2). Chữ OCR dài thì dùng cột ocr_search. */
+    private static Expression<String> folded(CriteriaBuilder cb, Expression<String> value) {
+        return cb.function("translate", String.class, cb.lower(value), cb.literal(ACCENTED), cb.literal(PLAIN));
+    }
+
+    private static String fold(String text) {
+        String lower = Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        for (int i = 0; i < ACCENTED.length(); i++) {
+            lower = lower.replace(ACCENTED.charAt(i), PLAIN.charAt(i));
+        }
+        return lower;
     }
 
     public static String escapeLike(String raw) {

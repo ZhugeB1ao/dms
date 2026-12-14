@@ -1,12 +1,11 @@
 package com.example.documentservice.controller;
 
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.DocumentFilter;
 import com.example.documentservice.dto.DocumentRequest;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.HistoryResponse;
 import com.example.documentservice.dto.PageResponse;
-import com.example.documentservice.entity.DocumentDirection;
-import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.service.DocumentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -16,6 +15,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,19 +28,16 @@ import java.util.List;
 public class DocumentController {
     private final DocumentService documents;
 
-    @Operation(summary = "Danh sách văn bản (phân trang, mới nhất trước), lọc theo hướng / trạng thái / loại văn bản / đơn vị / từ khóa (gồm nội dung OCR); chỉ gồm văn bản người gọi được xem")
+    @Operation(summary = "Danh sách và tìm kiếm văn bản (phân trang; mặc định mới nhất trước, đổi bằng sort và order); chỉ gồm văn bản người gọi được xem. "
+            + "keyword tìm trong trích yếu, số hiệu, số đến, số ký hiệu gốc, cơ quan gửi và chữ OCR của tệp, "
+            + "không phân biệt hoa thường và dấu tiếng Việt")
     @GetMapping
     public PageResponse<DocumentResponse> list(
             Caller caller,
-            @RequestParam(required = false) DocumentDirection direction,
-            @RequestParam(required = false) DocumentStatus status,
-            @RequestParam(required = false) Long docTypeId,
-            @RequestParam(required = false) Long departmentId,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(defaultValue = "false") boolean overdueOnly,
+            @ParameterObject @Valid DocumentFilter filter,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return documents.list(caller, direction, status, docTypeId, departmentId, keyword, overdueOnly, page, size);
+        return documents.list(caller, filter, page, size);
     }
 
     @Operation(summary = "Chi tiết văn bản")

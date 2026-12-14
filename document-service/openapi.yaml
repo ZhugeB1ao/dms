@@ -104,9 +104,10 @@ paths:
     get:
       tags:
       - Documents
-      summary: "Danh sách văn bản (phân trang, mới nhất trước), lọc theo hướng / trạ\
-        ng thái / loại văn bản / đơn vị / từ khóa (gồm nội dung OCR); chỉ gồm văn\
-        \ bản người gọi được xem"
+      summary: "Danh sách và tìm kiếm văn bản (phân trang; mặc định mới nhất trướ\
+        c, đổi bằng sort và order); chỉ gồm văn bản người gọi được xem. keyword tì\
+        m trong trích yếu, số hiệu, số đến, số ký hiệu gốc, cơ quan gửi và chữ OCR\
+        \ của tệp, không phân biệt hoa thường và dấu tiếng Việt"
       operationId: list
       parameters:
       - name: direction
@@ -143,17 +144,60 @@ paths:
         schema:
           type: integer
           format: int64
+      - name: urgencyId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: confidentialityId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: dossierId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
       - name: keyword
         in: query
         required: false
         schema:
           type: string
+          maxLength: 200
+          minLength: 0
+      - name: fromDate
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: toDate
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
       - name: overdueOnly
         in: query
         required: false
         schema:
           type: boolean
-          default: false
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: createdAt|issueDate|docNumber|summary|dueAt
+      - name: order
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: asc|desc
       - name: page
         in: query
         required: false
