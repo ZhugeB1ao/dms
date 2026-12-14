@@ -171,6 +171,7 @@ start_backend() {
   : > "$PID_FILE"
   local gw_secret="${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}"
   local internal_token="${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}"
+  local identity_key="${IDENTITY_SIGNING_KEY:-hsu-dev-identity-key-2026}"
 
   echo -e "  • Đang chạy ${BOLD}auth-service${NC} (Port 8081, gRPC 9091)..."
   run_java_service "auth" "$DOCS_DIR/auth-service" \
@@ -193,6 +194,7 @@ start_backend() {
     "SPRING_DATASOURCE_USERNAME=postgres" \
     "SPRING_DATASOURCE_PASSWORD=postgres" \
     "APP_SEED_ENABLED=true" \
+    "IDENTITY_SIGNING_KEY=$identity_key" \
     "APP_SECURITY_GATEWAY_SECRET=$gw_secret"
 
   echo -e "  • Đang chạy ${BOLD}category-service${NC} (Port 8080)..."
@@ -257,7 +259,8 @@ start_backend() {
     "AI_SERVICE_URL=http://localhost:8000" \
     "AUTH_GRPC_HOST=localhost" \
     "AUTH_GRPC_PORT=9091" \
-    "GATEWAY_SHARED_SECRET=$gw_secret"
+    "GATEWAY_SHARED_SECRET=$gw_secret" \
+    "IDENTITY_SIGNING_KEY=$identity_key"
 
   echo -n "Đang đợi các service backend lắng nghe cổng"
   local sv_ports=(8080 8081 8082 8083 8084 8085 9090 9091 9092)
@@ -322,7 +325,7 @@ start_python_services() {
 
   if [ "$RUN_OCR" -eq 1 ]; then
     echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (Docker — tích hợp sẵn Tesseract + tiếng Việt)..."
-    INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d ocr-worker
+    INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d ocr-worker-dev
   fi
 
   if [ "$RUN_AI" -eq 1 ]; then
@@ -383,7 +386,7 @@ cleanup() {
   done
   pkill -f " -m app\.main" 2>/dev/null || true
   if docker info >/dev/null 2>&1; then
-    docker compose -f "$COMPOSE_FILE" --profile ocr stop ocr-worker >/dev/null 2>&1 || true
+    docker compose -f "$COMPOSE_FILE" --profile ocr stop ocr-worker-dev >/dev/null 2>&1 || true
   fi
 
   echo -e "${GREEN}✓ Đã dừng toàn bộ service thành công.${NC}"

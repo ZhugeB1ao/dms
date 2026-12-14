@@ -1,0 +1,87 @@
+spring:
+  application:
+    name: file-service
+
+  # Java 21: xử lý request HTTP (Tomcat) bằng virtual thread.
+  threads:
+    virtual:
+      enabled: true
+
+  # Giá trị mặc định dùng khi chạy từ IDE/mvn với Postgres của docker-compose.db.yml
+  # (docker compose --profile ai up -d file-postgres; publish ra host cổng 5439, tránh Postgres của các service khác).
+  # Trong container được ghi đè bằng biến môi trường
+  # SPRING_DATASOURCE_URL / SPRING_DATASOURCE_USERNAME / SPRING_DATASOURCE_PASSWORD.
+  datasource:
+    url: jdbc:postgresql://localhost:5439/file_service
+    username: file_service
+    password: secret
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+  # Trong container ghi đè bằng SPRING_RABBITMQ_HOST / _USERNAME / _PASSWORD
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: file_service
+    password: secret
+    connection-timeout: 5s
+    # Confirm + returns + mandatory: chỉ coi là đã xếp hàng khi broker xác nhận, message không route được thì bị trả lại
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        # Hết lượt retry thì job vào dead-letter queue
+        retry:
+          enabled: true
+          max-retries: 3
+          initial-interval: 2s
+          multiplier: 2
+          max-interval: 30s
+
+  servlet:
+    multipart:
+      # -1 = không giới hạn dung lượng file/request upload
+      max-file-size: -1
+      max-request-size: -1
+
+  # compose.yaml chứa cả service file-service nên không để Spring Boot tự `docker compose up`
+  docker:
+    compose:
+      enabled: false
+
+server:
+  port: ${SERVER_PORT:8086}
+
+seaweedfs:
+  # S3 gateway của SeaweedFS. Trong container ghi đè bằng SEAWEEDFS_ENDPOINT / _ACCESS_KEY / _SECRET_KEY. Bucket tự được tạo nếu chưa có
+  endpoint: http://localhost:8333
+  access-key: file_service
+  secret-key: file_service_secret
+  bucket: documents
+
+internal:
+  # Token chung cho /internal/** (ai-service gửi trong header X-Internal-Token). Trong container: biến môi trường INTERNAL_TOKEN.
+  # Để trống = từ chối mọi request tới /internal/**.
+  token: ${INTERNAL_TOKEN:}
+
+identity:
+  # Khóa HMAC kiểm chữ ký danh tính (X-User-Sig) do api-gateway ký; phải trùng với gateway. Để trống = /api/files/** chỉ nhận ai-service (X-Internal-Token, GET).
+  signing-key: ${IDENTITY_SIGNING_KEY:}
+
+reconcile:
+  # Quét định kỳ: tài liệu mất file trên SeaweedFS thì xóa văn bản OCR + vector theo; vector không còn tài liệu thì xóa (xem DocumentReconciler)
+  initial-delay: PT30S
+  interval: PT60S
+
+ocr:
+  # OCR do ai-service làm (lấy job từ hàng đợi, tải file qua GET /api/files/download/{id}, báo kết quả về PUT /internal/documents/{id}/ocr).
+  publish-confirm-timeout: 5s
+  # Chu kỳ quét tài liệu chưa vào được hàng đợi để gửi lại
+  recovery-initial-delay: PT10S
+  recovery-interval: PT30S
+

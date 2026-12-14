@@ -1,4 +1,4 @@
-"""RabbitMQ consumer driving attachment OCR callbacks against document-service."""
+"""RabbitMQ consumer driving OCR callbacks against document-service and file-service."""
 import functools
 import json
 import logging
@@ -15,6 +15,10 @@ from app import config as cfg
 from app import extract, paddle_vl
 
 logger = logging.getLogger(__name__)
+
+FILE_OCR_QUEUE = "file-service.ocr.jobs"
+# PyMuPDF is not thread-safe and the two queues run their jobs on separate threads.
+_EXTRACT_LOCK = threading.Lock()
 
 
 def _parse_filename(content_disposition: str | None) -> str:
@@ -89,7 +93,8 @@ def process(attachment_id: int | str, queued_at: str | None = None) -> None:
     content_type = content_resp.headers.get("Content-Type", "")
 
     try:
-        result = extract.extract(content_resp.content, filename, content_type=content_type)
+        with _EXTRACT_LOCK:
+            result = extract.extract(content_resp.content, filename, content_type=content_type)
     except (extract.UnsupportedFormat, extract.UnreadableFile, paddle_vl.BadDocument) as exc:
         logger.warning("Permanent OCR error for attachment %s: %s", attachment_id, exc)
         fail_resp = httpx.put(
@@ -119,6 +124,45 @@ def process(attachment_id: int | str, queued_at: str | None = None) -> None:
         )
 
 
+def process_file(document_id: int | str, queued_at: str | None = None) -> None:
+    """One OCR job for file-service: PROCESSING -> download -> COMPLETED or FAILED (queued_at is unused)."""
+    status_url = f"{cfg.FILE_SERVICE_URL}/internal/documents/{document_id}/ocr"
+    headers = _build_headers()
+
+    def report(status: str, **extra: str) -> bool:
+        resp = httpx.put(status_url, headers=headers, json={"status": status, **extra}, timeout=60.0)
+        if resp.status_code in (404, 409):  # deleted, or already finished by an earlier delivery
+            logger.info("Skipping file %s: %s returned HTTP %s", document_id, status, resp.status_code)
+            return False
+        if resp.status_code >= 300:
+            raise RuntimeError(f"{status} update for file {document_id} returned HTTP {resp.status_code}")
+        return True
+
+    if not report("PROCESSING"):
+        return
+
+    content_resp = httpx.get(
+        f"{cfg.FILE_SERVICE_URL}/api/files/download/{document_id}", headers=headers, timeout=600.0
+    )
+    # file-service answers 404 for storage outages too, so retry; a really deleted file is skipped next time.
+    if content_resp.status_code >= 300:
+        raise RuntimeError(f"Download of file {document_id} returned HTTP {content_resp.status_code}")
+
+    try:
+        with _EXTRACT_LOCK:
+            result = extract.extract_file(
+                content_resp.content,
+                _parse_filename(content_resp.headers.get("Content-Disposition")),
+                content_type=content_resp.headers.get("Content-Type", ""),
+            )
+    except (extract.UnsupportedFormat, extract.UnreadableFile, paddle_vl.BadDocument) as exc:
+        logger.warning("Permanent OCR error for file %s: %s", document_id, exc)
+        report("FAILED", error=str(exc)[:1000])
+        return
+
+    report("COMPLETED", text=result.text)
+
+
 def _safe_ack(ch, delivery_tag: int) -> None:
     if getattr(ch, "is_open", True):
         ch.basic_ack(delivery_tag)
@@ -136,12 +180,12 @@ def _dispatch_callback(conn, callback) -> None:
         logger.warning("Could not schedule RabbitMQ ack/nack: %s", exc)
 
 
-def _work(conn, ch, delivery_tag: int, body: bytes) -> None:
+def _work(conn, ch, delivery_tag: int, body: bytes, id_key: str = "attachmentId", handler=None) -> None:
     try:
         payload = json.loads(body.decode("utf-8"))
-        if not isinstance(payload, dict) or payload.get("attachmentId") is None:
-            raise ValueError("Missing attachmentId in OCR job message")
-        attachment_id = payload["attachmentId"]
+        if not isinstance(payload, dict) or payload.get(id_key) is None:
+            raise ValueError(f"Missing {id_key} in OCR job message")
+        job_id = payload[id_key]
         queued_at = payload.get("queuedAt")
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         logger.warning("Discarding malformed OCR job payload (tag=%s): %s", delivery_tag, exc)
@@ -149,9 +193,9 @@ def _work(conn, ch, delivery_tag: int, body: bytes) -> None:
         return
 
     try:
-        process(attachment_id, queued_at=queued_at)
+        (handler or process)(job_id, queued_at=queued_at)
     except Exception:
-        logger.exception("Transient OCR failure for attachment %s; backing off %ss", attachment_id, cfg.OCR_JOB_BACKOFF_S)
+        logger.exception("Transient OCR failure for %s %s; backing off %ss", id_key, job_id, cfg.OCR_JOB_BACKOFF_S)
         if cfg.OCR_JOB_BACKOFF_S > 0:
             time.sleep(cfg.OCR_JOB_BACKOFF_S)
         _dispatch_callback(conn, functools.partial(_safe_nack, ch, delivery_tag))
@@ -160,8 +204,9 @@ def _work(conn, ch, delivery_tag: int, body: bytes) -> None:
     _dispatch_callback(conn, functools.partial(_safe_ack, ch, delivery_tag))
 
 
-def run_forever() -> None:
+def run_forever(queue: str | None = None, id_key: str = "attachmentId", handler=None) -> None:
     """Consume OCR jobs continuously from RabbitMQ with reconnect backoff."""
+    queue = queue or cfg.OCR_QUEUE
     while True:
         connection = None
         try:
@@ -169,22 +214,27 @@ def run_forever() -> None:
             params.heartbeat = 60
             connection = pika.BlockingConnection(params)
             channel = connection.channel()
-            channel.queue_declare(queue=cfg.OCR_QUEUE, passive=True)
+            channel.queue_declare(queue=queue, passive=True)
             channel.basic_qos(prefetch_count=1)
 
             def _on_message(ch, method, _properties, body: bytes) -> None:
                 thread = threading.Thread(
                     target=_work,
-                    args=(connection, ch, method.delivery_tag, body),
+                    args=(connection, ch, method.delivery_tag, body, id_key, handler),
                     daemon=True,
                 )
                 thread.start()
 
-            channel.basic_consume(queue=cfg.OCR_QUEUE, on_message_callback=_on_message, auto_ack=False)
-            logger.info("Listening for OCR jobs on queue %s", cfg.OCR_QUEUE)
+            channel.basic_consume(queue=queue, on_message_callback=_on_message, auto_ack=False)
+            logger.info("Listening for OCR jobs on queue %s", queue)
             channel.start_consuming()
         except KeyboardInterrupt:
             raise
+        except pika.exceptions.ChannelClosedByBroker as exc:
+            # The queue is declared by its producer; file-service is optional and may not be running.
+            delay = max(cfg.OCR_RETRY_DELAY_S, 30)
+            logger.info("Queue %s is not available (%s); retrying in %ss", queue, exc.reply_text, delay)
+            time.sleep(delay)
         except Exception:
             logger.exception("RabbitMQ consumer error; retrying in %ss", cfg.OCR_RETRY_DELAY_S)
             time.sleep(cfg.OCR_RETRY_DELAY_S)

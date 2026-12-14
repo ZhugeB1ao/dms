@@ -4,8 +4,10 @@ import pytest
 from qdrant_client import QdrantClient, models
 
 from app import config as cfg
+from app.identity import Caller
 from app.ingest import embed_consumer, embed_service
 from app.models import encoders
+from app.rag import query_model as qm
 
 
 @pytest.fixture
@@ -214,3 +216,58 @@ def test_delete_by_document_id_removes_all_attachments_of_document(mem_qdrant):
 
     points, _ = mem_qdrant.scroll(collection_name=cfg.QDRANT_COLLECTION, limit=50, with_payload=True)
     assert [p.payload["document_id"] for p in points] == [20]
+
+
+def _fake_file_text(monkeypatch, text):
+    monkeypatch.setattr(cfg, "FILE_SERVICE_URL", "http://file-service:8086")
+    monkeypatch.setattr(cfg, "INTERNAL_TOKEN", "tok")
+
+    def fake_get(url, timeout=30, headers=None):
+        assert url == "http://file-service:8086/api/files/10/text" and headers == {"X-Internal-Token": "tok"}
+        return httpx.Response(200, json={"text": text}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(embed_consumer.httpx, "get", fake_get)
+
+
+def _payloads(client):
+    return [p.payload for p in client.scroll(cfg.QDRANT_COLLECTION, limit=100)[0]]
+
+
+def _embed_dms_document_10():
+    embed_service.embed_attachment(
+        attachment_id=42, document_id=10, file_name="a.pdf", summary="", text="DMS content",
+        department_id=1, owner_id=10, status="PUBLISHED",
+    )
+
+
+def test_file_upsert_is_visible_to_admin_only(mem_qdrant, monkeypatch):
+    _fake_file_text(monkeypatch, "Dang ky phong hop truoc hai ngay.")
+
+    embed_consumer._process_file_job({"documentId": 10, "source": "noi-quy.pdf", "action": "UPSERT"})
+
+    def visible(caller):
+        points, _ = mem_qdrant.scroll(cfg.QDRANT_COLLECTION, scroll_filter=qm.build_acl_filter(caller))
+        return [p.payload[cfg.FIELD_FILE_NAME] for p in points]
+
+    assert visible(Caller(user_id=1, role="ADMIN")) == ["noi-quy.pdf"]
+    assert visible(Caller(user_id=1, role="MANAGER", department_id=1)) == []
+    assert visible(Caller(user_id=10, role="EMPLOYEE", department_id=1)) == []
+
+
+def test_file_delete_and_prune_never_touch_dms_vectors(mem_qdrant, monkeypatch):
+    _fake_file_text(monkeypatch, "File content")
+    _embed_dms_document_10()
+    job = {"documentId": 10, "source": "f.txt", "action": "UPSERT"}
+    embed_consumer._process_file_job(job)
+    embed_consumer._process_file_job(job)  # redelivery replaces, never duplicates
+    assert len(_payloads(mem_qdrant)) == 2
+
+    embed_consumer._process_file_job({"documentId": 10, "action": "DELETE"})
+    assert [p[cfg.FIELD_FILE_NAME] for p in _payloads(mem_qdrant)] == ["a.pdf"]
+
+    embed_consumer._process_file_job(job)
+    embed_consumer._process_file_job({"action": "PRUNE"})  # no keepIds: ignored
+    embed_consumer._process_file_job({"action": "PRUNE", "keepIds": [10]})
+    assert len(_payloads(mem_qdrant)) == 2
+    embed_consumer._process_file_job({"action": "PRUNE", "keepIds": []})
+    assert [p[cfg.FIELD_FILE_NAME] for p in _payloads(mem_qdrant)] == ["a.pdf"]

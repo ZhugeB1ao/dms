@@ -1,6 +1,7 @@
 package com.example.accountservice.service;
 
 import com.example.accountservice.client.PasswordClient;
+import com.example.accountservice.config.Audit;
 import com.example.accountservice.dto.*;
 import com.example.accountservice.entity.User;
 import com.example.accountservice.entity.UserRole;
@@ -18,6 +19,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -43,32 +46,61 @@ public class AccountService {
     }
 
     public AccountResponse create(CreateAccountRequest req) {
+        String email = normalizeEmail(req.email());
         if (users.existsByUsername(req.username())) throw conflict("Username already exists");
-        if (users.existsByEmailIgnoreCase(req.email())) throw conflict("Email already exists");
+        if (users.existsByEmailIgnoreCase(email)) throw conflict("Email already exists");
         User user = User.builder()
                 .username(req.username())
-                .email(req.email())
+                .email(email)
                 .passwordHash(passwords.encode(req.tempPassword()))
                 .departmentId(req.departmentId())
                 .position(req.position())
                 .role(req.role())
                 .mustChangePassword(true)
                 .build();
-        return AccountResponse.from(save(user));
+        User saved = save(user);
+        Audit.log("account.create", target(saved.getId()),
+                "username=" + saved.getUsername() + " role=" + saved.getRole() + " departmentId=" + saved.getDepartmentId());
+        return AccountResponse.from(saved);
+    }
+
+    public AccountResponse update(long id, UpdateAccountRequest req) {
+        return update(id, req, -1L);
     }
 
     @Transactional
-    public AccountResponse update(long id, UpdateAccountRequest req) {
+    public AccountResponse update(long id, UpdateAccountRequest req, long callerId) {
         User user = find(id);
+        String email = normalizeEmail(req.email());
         // Email không đổi thì không thể trùng ai (create đã chặn trùng không phân biệt hoa/thường)
-        if (!req.email().equalsIgnoreCase(user.getEmail()) && users.existsByEmailIgnoreCaseAndIdNot(req.email(), id)) {
+        if (!email.equalsIgnoreCase(user.getEmail()) && users.existsByEmailIgnoreCaseAndIdNot(email, id)) {
             throw conflict("Email already exists");
         }
-        user.setEmail(req.email());
+        if (user.getRole() == UserRole.ADMIN && req.role() != UserRole.ADMIN) {
+            if (id == callerId) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot remove your own admin role");
+            }
+            if (user.isActive() && users.countByRoleAndIsActiveTrue(UserRole.ADMIN) <= 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot demote the last active admin");
+            }
+        }
+        try {
+            if (users.updateProfile(id, email, req.departmentId(), req.position(), req.role()) == 0) {
+                throw new AccountNotFoundException();
+            }
+        } catch (DataIntegrityViolationException e) {
+            throw conflict("Username or email already exists");
+        }
+        // Ghi các trường đổi (role, đơn vị cũ → mới); email chỉ ghi là có đổi, không ghi giá trị
+        String changes = (diff("role", user.getRole(), req.role()) + diff("departmentId", user.getDepartmentId(), req.departmentId())
+                + diff("position", user.getPosition(), req.position())
+                + (email.equalsIgnoreCase(user.getEmail()) ? "" : " email=changed")).trim();
+        user.setEmail(email);
         user.setDepartmentId(req.departmentId());
         user.setPosition(req.position());
         user.setRole(req.role());
-        return AccountResponse.from(save(user));
+        Audit.log("account.update", target(id), changes.isEmpty() ? "no-change" : changes);
+        return AccountResponse.from(user);
     }
 
     /** Bật/tắt tài khoản; cả hai chiều đều hủy phiên đang có (tăng token_version). */
@@ -79,14 +111,23 @@ public class AccountService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot deactivate your own account");
         }
         User user = find(id);
+        if (!active && user.getRole() == UserRole.ADMIN && user.isActive()
+                && users.countByRoleAndIsActiveTrue(UserRole.ADMIN) <= 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot deactivate the last active admin");
+        }
+        if (users.updateActiveAndBumpTokenVersion(id, active) == 0) {
+            throw new AccountNotFoundException();
+        }
         user.setActive(active);
         user.setTokenVersion(user.getTokenVersion() + 1);
-        return AccountResponse.from(save(user));
+        Audit.log(active ? "account.activate" : "account.deactivate", target(id), "username=" + user.getUsername());
+        return AccountResponse.from(user);
     }
 
     public void resetPassword(long id, String tempPassword) {
         String hash = passwords.encode(tempPassword);
         if (users.updatePassword(id, hash, true, 1) == 0) throw new AccountNotFoundException();
+        Audit.log("account.reset-password", target(id), "sessions=revoked");
     }
 
     // ── Người dùng tự phục vụ ──────────────────────────────────────────────────
@@ -102,6 +143,7 @@ public class AccountService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current password is incorrect");
         }
         users.updatePassword(id, passwords.encode(req.newPassword()), false, 0);
+        Audit.log("account.change-password", target(id), "self=true");
     }
 
     // ── Cho auth-service (qua gRPC, xem AccountGrpcService) ────────────────────
@@ -130,7 +172,19 @@ public class AccountService {
         }
     }
 
+    private static String target(long id) {
+        return "user:" + id;
+    }
+
+    private static String diff(String field, Object before, Object after) {
+        return Objects.equals(before, after) ? "" : " " + field + "=" + before + "->" + after;
+    }
+
     private static ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
+    }
+
+    private static String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }

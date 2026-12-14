@@ -62,9 +62,47 @@ def delete_document_vectors(document_id: int) -> int:
     return _delete_by_field(cfg.FIELD_DOCUMENT_ID, document_id)
 
 
+def delete_file_vectors(file_id: int) -> int:
+    return _delete_by_field(cfg.FIELD_FILE_ID, file_id)
+
+
+def prune_file_vectors(keep_ids: Iterable[int]) -> None:
+    """Delete vectors of file-service documents that no longer exist; DMS vectors are never touched."""
+    client = _get_qdrant()
+    if not client.collection_exists(cfg.QDRANT_COLLECTION):
+        return
+    spare = [models.IsEmptyCondition(is_empty=models.PayloadField(key=cfg.FIELD_FILE_ID))]
+    keep = [int(x) for x in keep_ids]
+    if keep:
+        spare.append(models.FieldCondition(key=cfg.FIELD_FILE_ID, match=models.MatchAny(any=keep)))
+    with _write_lock:
+        client.delete(
+            collection_name=cfg.QDRANT_COLLECTION,
+            points_selector=models.FilterSelector(filter=models.Filter(must_not=spare)),
+        )
+
+
+def embed_file(file_id: int, title: str, text: str) -> dict:
+    """Index a file-service document so that only ADMIN can retrieve it.
+
+    No owner, department or assignee: build_acl_filter then matches it for ADMIN alone (through the status).
+    """
+    return embed_attachment(
+        document_id=None,
+        attachment_id=None,
+        file_id=file_id,
+        file_name=title,
+        summary="",
+        text=text,
+        department_id=None,
+        owner_id=None,
+        status="PUBLISHED",
+    )
+
+
 def embed_attachment(
     *,
-    document_id: int,
+    document_id: Optional[int],
     attachment_id: Optional[int],
     file_name: str,
     summary: str,
@@ -74,13 +112,14 @@ def embed_attachment(
     assignee_ids: Optional[Iterable[int]] = None,
     status: str = "DRAFT",
     direction: str = "INTERNAL",
+    file_id: Optional[int] = None,
 ) -> dict:
     """Chunk text, encode dense + BM25, delete stale vectors, and upsert with ACL payload."""
     if not text or not text.strip():
         log.warning("embed_attachment: empty text for doc=%s att=%s, skipping.", document_id, attachment_id)
         return {"upserted": 0, "paragraphs": 0}
 
-    label = file_name or summary or f"document_{document_id}"
+    label = file_name or summary or f"document_{document_id if file_id is None else file_id}"
     chunks = chunker.chunk_document(text, label)
     paragraphs = [c.text for c in chunks]
     if not paragraphs:
@@ -93,7 +132,9 @@ def embed_attachment(
     assignees = [int(x) for x in (assignee_ids or [])]
     total_upserted = 0
     with _write_lock:
-        if attachment_id is not None:
+        if file_id is not None:
+            delete_file_vectors(file_id)
+        elif attachment_id is not None:
             delete_attachment_vectors(attachment_id)
         else:
             delete_document_vectors(document_id)
@@ -104,7 +145,7 @@ def embed_attachment(
             points = []
             for i, (para, dvec) in enumerate(zip(batch, dense_vecs, strict=True)):
                 payload = {
-                    cfg.FIELD_DOCUMENT_ID: int(document_id),
+                    cfg.FIELD_DOCUMENT_ID: int(document_id) if document_id is not None else None,
                     cfg.FIELD_ATTACHMENT_ID: int(attachment_id) if attachment_id is not None else None,
                     cfg.FIELD_FILE_NAME: file_name,
                     cfg.FIELD_SUMMARY: summary,
@@ -116,6 +157,9 @@ def embed_attachment(
                     cfg.FIELD_TEXT: para,
                     cfg.FIELD_PARAGRAPH_INDEX: batch_start + i,
                 }
+                # shortcut: file_id has no payload index; add one in ensure_payload_indexes if file deletes get slow.
+                if file_id is not None:
+                    payload[cfg.FIELD_FILE_ID] = int(file_id)
                 vector = {cfg.DENSE_VECTOR_NAME: dvec.tolist(), **bm25.doc_vectors(para)}
                 points.append(models.PointStruct(id=str(uuid.uuid4()), vector=vector, payload=payload))
 
