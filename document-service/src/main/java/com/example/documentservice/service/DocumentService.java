@@ -96,10 +96,19 @@ public class DocumentService {
     }
 
     public DocumentResponse create(Caller caller, DocumentRequest req) {
+        return create(caller, req, null);
+    }
+
+    /** file (có thể null) là tệp đã nằm trong kho, được gắn vào bản thảo trong cùng transaction. */
+    DocumentResponse create(Caller caller, DocumentRequest req, Attachment file) {
         validate(req);
         return tx.execute(s -> {
             validateDossierChange(caller, null, req.dossierId());
             Document d = save(apply(Document.builder().ownerId(caller.id()).departmentId(caller.departmentId()).build(), req));
+            if (file != null) {
+                file.setDocumentId(d.getId());
+                attachments.save(file);
+            }
             record(d, HistoryAction.CREATE, null, caller);
             return DocumentResponse.from(d);
         });
@@ -302,7 +311,7 @@ public class DocumentService {
 
     // ── Ghi ────────────────────────────────────────────────────────────────────
 
-    private void validate(DocumentRequest r) {
+    void validate(DocumentRequest r) {
         if (r.direction() != DocumentDirection.INCOMING && (r.incomingNumber() != null || r.receivedDate() != null || r.sender() != null)) {
             throw badRequest("incomingNumber, receivedDate, sender only apply to INCOMING documents");
         }
