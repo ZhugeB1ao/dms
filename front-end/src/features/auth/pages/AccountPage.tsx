@@ -6,7 +6,7 @@ import { authApi } from '@/features/auth/api/authApi.ts'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import { safeDestination } from '@/app/router/access.ts'
 
-export type AccountPageMode = 'login' | 'change'
+export type AccountPageMode = 'login' | 'forgot' | 'change'
 
 function getAutoComplete(name: string, type: string) {
   if (name === 'username') return 'username'
@@ -29,6 +29,7 @@ export default function AccountPage({ mode }: { mode: AccountPageMode }) {
 
   const title = {
     login: 'Log in',
+    forgot: 'Forgot password',
     change: 'Change password',
   }[mode]
 
@@ -66,7 +67,12 @@ export default function AccountPage({ mode }: { mode: AccountPageMode }) {
     requestRef.current = controller
     try {
       if (mode === 'login') await auth.login(values, controller.signal)
-      else {
+      else if (mode === 'forgot') {
+        await authApi.forgot({ email: values.email }, controller.signal)
+        setMessage(
+          'If an account exists for this email, recovery instructions will be sent. This demo does not send real emails.',
+        )
+      } else {
         await authApi.change(
           {
             currentPassword: values.currentPassword,
@@ -97,16 +103,18 @@ export default function AccountPage({ mode }: { mode: AccountPageMode }) {
   }
 
   const fields: Array<[string, string, string]> =
-    mode === 'login'
-      ? [
-          ['username', 'Username', 'text'],
-          ['password', 'Password', 'password'],
-        ]
-      : [
-          ['currentPassword', 'Current password', 'password'],
-          ['newPassword', 'New password', 'password'],
-          ['confirmPassword', 'Confirm password', 'password'],
-        ]
+    mode === 'forgot'
+      ? [['email', 'Email', 'email']]
+      : mode === 'login'
+        ? [
+            ['username', 'Username', 'text'],
+            ['password', 'Password', 'password'],
+          ]
+        : [
+            ['currentPassword', 'Current password', 'password'],
+            ['newPassword', 'New password', 'password'],
+            ['confirmPassword', 'Confirm password', 'password'],
+          ]
 
   return (
     <section className="account-page" aria-labelledby="account-title">
@@ -167,7 +175,11 @@ export default function AccountPage({ mode }: { mode: AccountPageMode }) {
           {message}
         </p>
       </form>
-      {mode === 'change' && (
+      {mode === 'login' ? (
+        <Link className="text-link" to="/forgot-password">
+          Forgot password?
+        </Link>
+      ) : (
         <Link className="text-link" to="/login">
           Back to log in
         </Link>

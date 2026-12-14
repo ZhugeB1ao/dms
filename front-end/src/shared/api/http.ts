@@ -68,26 +68,20 @@ export const authHttp = axios.create({
 export const api = axios.create({ baseURL: env.apiBaseUrl, timeout: 10000 })
 export const backendHttp = api
 
-// The refresh token works once and every tab shares it through localStorage. Two tabs spending the same
-// one look like theft to the server, which then ends every session.
-function acrossTabs<T>(task: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request('dms-refresh', task) : task()
-}
-
 export function refreshSession(): Promise<string> {
   if (!refreshPromise) {
     const current = generation
-    const pending = acrossTabs(async () => {
-      // Read inside the lock: another tab may have just rotated the token.
-      const storedRefresh = session.refreshToken
-      const { data } = await authHttp.post<{
-        accessToken: string
-        refreshToken?: string
-      }>('/auth/refresh', storedRefresh ? { refreshToken: storedRefresh } : {})
-      if (current !== generation) throw new Error('Session changed')
-      session.set(data.accessToken, data.refreshToken)
-      return data.accessToken
-    })
+    const storedRefresh = session.refreshToken
+    const pending = authHttp
+      .post<{ accessToken: string; refreshToken?: string }>(
+        '/auth/refresh',
+        storedRefresh ? { refreshToken: storedRefresh } : {},
+      )
+      .then(({ data }) => {
+        if (current !== generation) throw new Error('Session changed')
+        session.set(data.accessToken, data.refreshToken)
+        return data.accessToken
+      })
       .catch((error) => {
         if (current === generation) session.clear()
         throw error

@@ -101,22 +101,9 @@ export function createDocumentHandlers(
       return failure(403, 'You do not have permission to view this document.')
     return { user, doc }
   }
-  function authorizeAttachmentWrite(
-    request: Request,
-    id: string,
-    adding = false,
-  ) {
+  function authorizeAttachmentWrite(request: Request, id: string) {
     const checked = authorize(request, id)
     if (checked instanceof Response) return checked
-    // The registrar may add (only) to an incoming document until it is completed.
-    const { user, doc } = checked
-    if (
-      adding &&
-      doc.incoming &&
-      doc.createdBy === user.id &&
-      doc.status !== 'COMPLETED'
-    )
-      return checked
     if (!editable(checked.user, checked.doc))
       return failure(403, 'You do not have permission to manage attachments.')
     if (checked.doc.status !== 'DRAFT')
@@ -671,11 +658,7 @@ export function createDocumentHandlers(
     http.post(
       `${base}/documents/:id/attachments`,
       async ({ request, params }) => {
-        const checked = authorizeAttachmentWrite(
-          request,
-          String(params.id),
-          true,
-        )
+        const checked = authorizeAttachmentWrite(request, String(params.id))
         if (checked instanceof Response) return checked
         const uploaded = await readUploadedAttachment(request)
         if (uploaded instanceof Response) return uploaded
@@ -893,15 +876,6 @@ export function createDocumentHandlers(
           ocrQueuedAt: target.ocrUpdatedAt ?? null,
         }
         return HttpResponse.json(payload)
-      },
-    ),
-    // Demo data has no pictures to extract.
-    http.get(
-      `${base}/documents/:id/attachments/:attachmentId/images`,
-      ({ request, params }) => {
-        const checked = authorize(request, String(params.id))
-        if (checked instanceof Response) return checked
-        return HttpResponse.json([])
       },
     ),
   ]

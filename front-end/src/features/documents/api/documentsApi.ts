@@ -75,7 +75,6 @@ interface BackendHistoryRaw {
   action?: string
   incomingAction?: StatusHistoryEntry['incomingAction']
   assigneeName?: string
-  assigneeId?: number | null
   dueAt?: string
 }
 
@@ -292,9 +291,6 @@ function mapHistoryEntry(
       raw.actorName ??
       (raw.actorId !== undefined ? nameOf(names, raw.actorId) : 'System'),
     occurredAt: raw.occurredAt ?? raw.createdAt ?? '',
-    assigneeName:
-      raw.assigneeName ??
-      (raw.assigneeId ? nameOf(names, raw.assigneeId) : undefined),
   }
 }
 

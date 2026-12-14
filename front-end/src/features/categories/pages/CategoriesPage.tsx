@@ -171,18 +171,11 @@ export default function CategoriesPage() {
             required
             aria-invalid={Boolean(crud.modalErrors.type) || undefined}
           >
-            {Object.entries(CATEGORY_TYPES)
-              // The type of an existing category cannot change (the API refuses it)
-              .filter(
-                ([code]) =>
-                  crud.dialogMode === 'create' ||
-                  code === crud.editingItem?.type,
-              )
-              .map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label} ({code})
-                </option>
-              ))}
+            {Object.entries(CATEGORY_TYPES).map(([code, label]) => (
+              <option key={code} value={code}>
+                {label} ({code})
+              </option>
+            ))}
           </Select>
           {crud.modalErrors.type && (
             <div className="field-error">{crud.modalErrors.type}</div>

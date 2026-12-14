@@ -7,7 +7,6 @@ import {
 } from '@/features/documents/api/attachmentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import type {
-  AttachmentImage,
   AttachmentOcrResult,
   OcrStatus,
 } from '@/features/documents/types.ts'
@@ -71,8 +70,6 @@ export default function OcrResultDialog({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const [images, setImages] = useState<AttachmentImage[]>([])
-  const [imagesFailed, setImagesFailed] = useState(false)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -151,23 +148,6 @@ export default function OcrResultDialog({
   }, [documentId, attachmentId, ocrStatus])
 
   const effectiveStatus = result?.ocrStatus ?? ocrStatus
-
-  useEffect(() => {
-    setImages([])
-    setImagesFailed(false)
-    if (effectiveStatus !== 'DONE') return
-    const controller = new AbortController()
-    attachmentsApi
-      .getImages(documentId, attachmentId, controller.signal)
-      .then((found) => {
-        if (!controller.signal.aborted) setImages(found)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setImagesFailed(true)
-      })
-    return () => controller.abort()
-  }, [documentId, attachmentId, effectiveStatus])
-
   const badge = statusBadge(effectiveStatus)
   const extractedText = result?.ocrText?.trim() ?? ''
   const hasText = Boolean(extractedText)
@@ -299,40 +279,6 @@ export default function OcrResultDialog({
           <p className="text-sm text-neutral-400">
             OCR has not been run for this attachment yet.
           </p>
-        )}
-
-        {imagesFailed && (
-          <p role="alert" className="text-sm text-red-300">
-            Could not load the pictures in this file.
-          </p>
-        )}
-        {images.length > 0 && (
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">Pictures ({images.length})</h3>
-            <ul className="grid max-h-[30dvh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-4">
-              {images.map((image) => (
-                <li key={image.imageNo} className="space-y-1">
-                  <a href={image.url} target="_blank" rel="noreferrer">
-                    <img
-                      src={image.url}
-                      alt={`Picture ${image.imageNo}, page ${image.pageNo}`}
-                      className="h-28 w-full rounded-lg border border-neutral-800 bg-white object-contain"
-                    />
-                  </a>
-                  <p className="flex justify-between text-xs text-neutral-400">
-                    <span>Page {image.pageNo}</span>
-                    <a
-                      href={image.downloadUrl}
-                      className="underline"
-                      aria-label={`Download picture ${image.imageNo}`}
-                    >
-                      Download
-                    </a>
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
         )}
       </div>
     </dialog>

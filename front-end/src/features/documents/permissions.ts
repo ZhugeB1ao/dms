@@ -104,12 +104,7 @@ export function hasWorkflowAuthority(
   const isAdmin = user.roles.includes('ADMIN')
   const isManager = user.roles.includes('MANAGER')
   const ownDepartment = String(doc.departmentId) === user.departmentId
-  // Approved but unpublished: nobody holds the turn, department authority sends it back.
-  if (
-    action === 'publish' ||
-    action === 'recall' ||
-    (action === 'reject' && doc.status === 'READY_TO_PUBLISH')
-  )
+  if (action === 'publish' || action === 'recall')
     return isAdmin || (isManager && ownDepartment)
   // approve, reject: the current approver or an Admin; nobody approves their own
   if (action === 'approve' && isOwner) return false
@@ -120,36 +115,14 @@ export function hasWorkflowAuthority(
     : String(doc.reviewerId) === user.id
 }
 
-export function isWorkflowSource(
-  doc: Pick<DocumentDetail, 'status'>,
-  action: WorkflowCommand['action'],
-): boolean {
-  return (
-    doc.status === workflowSourceStatus[action] ||
-    (action === 'reject' && doc.status === 'READY_TO_PUBLISH')
-  )
-}
-
-/** A recipient department only reads the published document: it writes nothing. */
-export function isRecipientReader(
-  user: User | null,
-  doc: DocumentScope,
-): boolean {
-  return (
-    doc.status === 'PUBLISHED' &&
-    !user?.roles.includes('ADMIN') &&
-    String(doc.createdBy) !== user?.id &&
-    String(doc.departmentId) !== user?.departmentId
-  )
-}
-
 export function canRunWorkflowAction(
   user: User | null,
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
   return (
-    isWorkflowSource(doc, action) && hasWorkflowAuthority(user, doc, action)
+    doc.status === workflowSourceStatus[action] &&
+    hasWorkflowAuthority(user, doc, action)
   )
 }
 

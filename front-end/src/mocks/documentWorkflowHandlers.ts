@@ -3,7 +3,7 @@ import {
   canViewDocument,
   canRunWorkflowAction,
   hasWorkflowAuthority,
-  isWorkflowSource,
+  workflowSourceStatus,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
 import type {
@@ -139,7 +139,10 @@ export function createDocumentWorkflowHandlers(
         const { actor, user, doc } = result
         if (!hasWorkflowAuthority(user, doc, action))
           return failure(403, 'Forbidden.')
-        if (doc.version !== body!.version || !isWorkflowSource(doc, action))
+        if (
+          doc.version !== body!.version ||
+          doc.status !== workflowSourceStatus[action]
+        )
           return failure(409, 'The document changed. Reload before continuing.')
         const reason =
           typeof body!.reason === 'string' ? body!.reason.trim() : ''

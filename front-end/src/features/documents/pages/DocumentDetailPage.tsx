@@ -12,7 +12,6 @@ import {
   canManageReplyLinks,
   canMarkRecipientSent,
   canUseApprovalInbox,
-  isRecipientReader,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
 import {
@@ -429,13 +428,6 @@ function DocumentDetailView({ id }: { id: number }) {
                   key={`${id}-${tabRevision}`}
                   documentId={id}
                   canManage={canEditDraft(user, doc)}
-                  // The registrar may add (not replace or delete) until the work is completed.
-                  canAdd={Boolean(
-                    doc.incoming &&
-                    String(doc.createdBy) === user?.id &&
-                    doc.status !== 'COMPLETED',
-                  )}
-                  canRunOcr={!isRecipientReader(user, doc)}
                   onUseOcrSummary={
                     canEditDraft(user, doc) && !workflowLocked
                       ? (text) => {

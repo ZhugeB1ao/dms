@@ -7,7 +7,6 @@ export interface User {
   displayName?: string
   roles: Role[]
   departmentId?: string | null
-  mustChangePassword?: boolean
 }
 
 export interface RouteConfig {

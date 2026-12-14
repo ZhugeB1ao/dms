@@ -5,10 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import { incomingDocumentsApi } from '@/features/documents/api/incomingDocumentsApi.ts'
-import {
-  canRunWorkflowAction,
-  isRecipientReader,
-} from '@/features/documents/permissions.ts'
+import { canRunWorkflowAction } from '@/features/documents/permissions.ts'
 import type { User } from '@/shared/types/domain.ts'
 
 const server = setupServer()
@@ -162,7 +159,7 @@ it('reads the backend status history', async () => {
         entry(1, 'REJECT', { comment: 'Wrong recipient' }),
         entry(2, 'PUBLISH', { docNumberSnapshot: '1/2026/CV' }),
         entry(3, 'REVOKE', { comment: 'Outdated' }),
-        entry(4, 'ASSIGN', { comment: 'Reply', assigneeId: 5 }),
+        entry(4, 'ASSIGN', { comment: 'Reply' }),
       ]),
     ),
   )
@@ -170,7 +167,7 @@ it('reads the backend status history', async () => {
     { action: 'reject', note: 'Wrong recipient', actorName: 'head' },
     { action: 'publish', note: '1/2026/CV' },
     { action: 'recall', note: 'Outdated' },
-    { incomingAction: 'assign', action: undefined, assigneeName: 'clerk' },
+    { incomingAction: 'assign', action: undefined },
   ])
 })
 
@@ -269,14 +266,6 @@ it('offers only the actions the backend would accept', async () => {
   expect(
     canRunWorkflowAction(user('40', 'MANAGER', '8'), approved, 'publish'),
   ).toBe(false)
-  // approved, not yet published: department authority may send it back
-  expect(canRunWorkflowAction(reviewer, approved, 'reject')).toBe(true)
-  const outsider = user('40', 'MANAGER', '8')
-  expect(canRunWorkflowAction(outsider, approved, 'reject')).toBe(false)
-  const published = { ...waiting, status: 'PUBLISHED' }
-  expect(isRecipientReader(outsider, published)).toBe(true)
-  expect(isRecipientReader(reviewer, published)).toBe(false)
-  expect(canRunWorkflowAction(outsider, published, 'recall')).toBe(false)
   const own = user('5', 'ADMIN', '2')
   expect(canRunWorkflowAction(own, waiting, 'approve')).toBe(false)
   expect(canRunWorkflowAction(own, waiting, 'reject')).toBe(true)
