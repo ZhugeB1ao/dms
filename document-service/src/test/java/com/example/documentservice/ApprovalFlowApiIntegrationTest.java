@@ -157,6 +157,14 @@ class ApprovalFlowApiIntegrationTest {
     }
 
     @Test
+    void reviewers_withAFlow_areTheHoldersOfTheFirstLevel() throws Exception {
+        configure(User.ADMIN, "{\"userId\":50},{\"departmentId\":2}").andExpect(status().isOk());
+        mvc.perform(as(User.OWNER, get("/api/documents/{id}/workflow/reviewers", draft())))
+                .andExpect(jsonPath("$[*].id").value(org.hamcrest.Matchers.contains(50)))
+                .andExpect(jsonPath("$[0].name").value("SPECIALIST"));
+    }
+
+    @Test
     void eachApprovalPassesTheTurn_lastLevelIssuesNumberAndPublishes() throws Exception {
         configure(User.ADMIN, THREE_LEVELS).andExpect(status().isOk());
         long id = draft();
