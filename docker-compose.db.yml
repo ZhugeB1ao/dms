@@ -149,6 +149,10 @@ services:
       OCR_MAX_PAGES: ${OCR_MAX_PAGES:-50}
       OCR_PREPROCESS: ${OCR_PREPROCESS:-true}
       PADDLE_VL_BASE_URL: ${PADDLE_VL_BASE_URL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-60}
+      GEMINI_MAX_PICTURES: ${GEMINI_MAX_PICTURES:-10}
 
   # Database của file-service, chỉ chạy khi bật profile ai
   file-postgres:

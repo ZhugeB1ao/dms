@@ -324,8 +324,12 @@ start_python_services() {
   local amqp_url="amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@localhost:5672/"
 
   if [ "$RUN_OCR" -eq 1 ]; then
-    echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (Docker — tích hợp sẵn Tesseract + tiếng Việt)..."
-    INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d ocr-worker-dev
+    local ocr_engine="${OCR_ENGINE:-}"
+    if [ -z "$ocr_engine" ]; then
+      if [ -n "${GEMINI_API_KEY:-}" ]; then ocr_engine="gemini"; else ocr_engine="tesseract"; fi
+    fi
+    echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (Docker — engine=${GREEN}${ocr_engine}${NC})..."
+    OCR_ENGINE="$ocr_engine" INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d ocr-worker-dev
   fi
 
   if [ "$RUN_AI" -eq 1 ]; then

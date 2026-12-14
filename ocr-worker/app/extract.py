@@ -16,7 +16,7 @@ from docx.text.paragraph import Paragraph
 from PIL import Image, ImageOps, ImageSequence
 
 from app import config as cfg
-from app import markdown, paddle_vl, preprocess
+from app import gemini_vision, markdown, paddle_vl, preprocess
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +237,21 @@ def _image_dpi(data: bytes) -> float | None:
     return None
 
 
+def _pil_frame_png(pil_img: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    ImageOps.exif_transpose(pil_img).convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _gemini_or_tesseract_image(frame_bytes: bytes, cv_img: np.ndarray, *, source_dpi: int | float | None = None, context_label: str = "") -> str:
+    if cfg.OCR_ENGINE == "gemini":
+        try:
+            return gemini_vision.parse_document_image(frame_bytes, context_label=context_label)
+        except gemini_vision.VisionUnavailable as exc:
+            logger.warning("Gemini Vision unavailable (%s); falling back to Tesseract", exc)
+    return _ocr_array(cv_img, source_dpi=source_dpi)
+
+
 def _extract_image(data: bytes) -> Result:
     if not data:
         raise UnreadableFile("Empty image file")
@@ -261,8 +276,13 @@ def _extract_image(data: bytes) -> Result:
                                 f"Image has {n_frames} frames, exceeding OCR_MAX_PAGES={cfg.OCR_MAX_PAGES}"
                             )
                         texts = [
-                            _ocr_array(_pil_to_cv(frame), source_dpi=source_dpi)
-                            for frame in ImageSequence.Iterator(pil_img)
+                            _gemini_or_tesseract_image(
+                                _pil_frame_png(frame),
+                                _pil_to_cv(frame),
+                                source_dpi=source_dpi,
+                                context_label=f"Trang {idx}",
+                            )
+                            for idx, frame in enumerate(ImageSequence.Iterator(pil_img), start=1)
                         ]
                         joined = "\n\n".join(t.replace("\x00", "").strip() for t in texts if t.strip())
                         return Result(text=joined, pages=n_frames, ocr_pages=n_frames)
@@ -270,7 +290,7 @@ def _extract_image(data: bytes) -> Result:
                 raise
             except Exception:
                 pass
-        text = _ocr_array(decoded, source_dpi=source_dpi).replace("\x00", "").strip()
+        text = _gemini_or_tesseract_image(data, decoded, source_dpi=source_dpi).replace("\x00", "").strip()
         return Result(text=text, pages=1, ocr_pages=1)
 
     try:
@@ -280,7 +300,15 @@ def _extract_image(data: bytes) -> Result:
                 raise UnreadableFile(
                     f"Image has {n_frames} frames, exceeding OCR_MAX_PAGES={cfg.OCR_MAX_PAGES}"
                 )
-            texts = [_ocr_array(_pil_to_cv(frame), source_dpi=source_dpi) for frame in ImageSequence.Iterator(pil_img)]
+            texts = [
+                _gemini_or_tesseract_image(
+                    _pil_frame_png(frame),
+                    _pil_to_cv(frame),
+                    source_dpi=source_dpi,
+                    context_label=f"Trang {idx}" if n_frames > 1 else "",
+                )
+                for idx, frame in enumerate(ImageSequence.Iterator(pil_img), start=1)
+            ]
             joined = "\n\n".join(t.replace("\x00", "").strip() for t in texts if t.strip())
             return Result(text=joined, pages=n_frames, ocr_pages=n_frames)
     except UnreadableFile:
@@ -310,38 +338,89 @@ def _extract_pdf(data: bytes) -> Result:
                 f"PDF has {page_count} pages, exceeding OCR_MAX_PAGES={cfg.OCR_MAX_PAGES}"
             )
 
+        pictures = _pdf_pictures(doc)
+        pictures_by_page: dict[int, list[tuple[int, Picture]]] = {}
+        for idx, pic in enumerate(pictures, start=1):
+            pictures_by_page.setdefault(pic.page, []).append((idx, pic))
+
+        remaining_vision_pics = max(0, cfg.GEMINI_MAX_PICTURES)
         page_texts: list[str] = []
         ocr_pages = 0
-        for page in doc:
+        for page_no, page in enumerate(doc, start=1):
             raw_text = page.get_text("text") or ""
             is_scan = (
                 _visible_chars(raw_text) < cfg.OCR_MIN_VISIBLE_CHARS
                 or _image_cover(page) >= cfg.OCR_SCAN_IMAGE_COVER
             )
+            page_parts: list[str] = []
             if is_scan:
                 ocr_pages += 1
                 max_pt = max(float(page.rect.width), float(page.rect.height), 1.0)
-                zoom = min(cfg.OCR_DPI / 72.0, 4000.0 / max_pt)
+                target_dpi = min(200, cfg.OCR_DPI) if cfg.OCR_ENGINE == "gemini" else cfg.OCR_DPI
+                zoom = min(target_dpi / 72.0, 4000.0 / max_pt)
                 effective_dpi = max(1, round(zoom * 72))
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+                page_text: str | None = None
                 if cfg.OCR_ENGINE == "paddle_vl":
                     page_text = paddle_vl.parse(pix.tobytes("png"), pdf=False)
-                else:
+                elif cfg.OCR_ENGINE == "gemini":
+                    try:
+                        page_text = gemini_vision.parse_document_image(
+                            pix.tobytes("png"), context_label=f"Trang {page_no}/{page_count}"
+                        )
+                    except gemini_vision.VisionUnavailable as exc:
+                        logger.warning(
+                            "Gemini Vision unavailable on PDF page %s (%s); falling back to Tesseract",
+                            page_no,
+                            exc,
+                        )
+                if page_text is None:
                     img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
                         pix.height, pix.width, pix.n
                     )
                     if pix.n == 3:
                         img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
                     page_text = _ocr_array(img, source_dpi=effective_dpi)
+                page_text = page_text.replace("\x00", "").strip()
+                if cfg.OCR_ENGINE == "gemini" and page_count > 1 and page_text and not page_text.startswith(f"[Trang {page_no}"):
+                    page_text = f"[Trang {page_no} - Bản scan]\n{page_text}"
+                if page_text:
+                    page_parts.append(page_text)
             else:
-                page_text = _extract_digital_page(page, raw_text)
+                page_text = _extract_digital_page(page, raw_text).replace("\x00", "").strip()
+                if page_text:
+                    if cfg.OCR_ENGINE == "gemini" and page_count > 1:
+                        page_text = f"[Trang {page_no} - Văn bản số]\n{page_text}"
+                    page_parts.append(page_text)
+                if cfg.OCR_ENGINE == "gemini":
+                    for pic_idx, pic in pictures_by_page.get(page_no, ()):
+                        if remaining_vision_pics > 0:
+                            remaining_vision_pics -= 1
+                            try:
+                                page_parts.append(
+                                    gemini_vision.describe_embedded_picture(
+                                        pic.png, index=pic_idx, page=page_no
+                                    )
+                                )
+                                continue
+                            except gemini_vision.VisionUnavailable as exc:
+                                logger.warning(
+                                    "Gemini Vision unavailable for picture %s on page %s (%s)",
+                                    pic_idx,
+                                    page_no,
+                                    exc,
+                                )
+                        page_parts.append(f"[Ảnh {pic_idx} - Trang {page_no}]")
 
-            cleaned = "\n".join(p for p in (page_text.replace("\x00", "").strip(), _page_qr(page)) if p)
+            qr_text = _page_qr(page)
+            if qr_text:
+                page_parts.append(qr_text)
+            cleaned = "\n\n".join(p for p in page_parts if p)
             if cleaned:
                 page_texts.append(cleaned)
 
         return Result(
-            text="\n\n".join(page_texts), pages=page_count, ocr_pages=ocr_pages, pictures=_pdf_pictures(doc)
+            text="\n\n".join(page_texts), pages=page_count, ocr_pages=ocr_pages, pictures=pictures
         )
     finally:
         doc.close()
@@ -379,10 +458,20 @@ def _extract_docx(data: bytes) -> str:
             parts.append(Paragraph(child, doc).text)
         elif child.tag == qn("w:tbl"):
             parts.append(markdown.md_table(_docx_rows(Table(child, doc))))
+    img_idx = 0
     for part in doc.part.package.iter_parts():
         if part.content_type.startswith("image/"):
+            img_idx += 1
+            if cfg.OCR_ENGINE == "gemini" and img_idx <= cfg.GEMINI_MAX_PICTURES:
+                try:
+                    parts.append(
+                        gemini_vision.describe_embedded_picture(part.blob, index=img_idx, page=1)
+                    )
+                except gemini_vision.VisionUnavailable as exc:
+                    logger.warning("Gemini Vision unavailable for DOCX picture %s (%s)", img_idx, exc)
+                    parts.append(f"[Ảnh {img_idx} - Trang 1]")
             parts.append(_image_qr(part.blob))
-    return "\n".join(parts)
+    return "\n".join(p for p in parts if p)
 
 
 def extract_file(data: bytes, filename: str = "", content_type: str = "") -> Result:
