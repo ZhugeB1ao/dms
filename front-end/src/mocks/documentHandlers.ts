@@ -837,6 +837,15 @@ export function createDocumentHandlers(
         return HttpResponse.json(payload)
       },
     ),
+    // Demo data has no pictures to extract.
+    http.get(
+      `${base}/documents/:id/attachments/:attachmentId/images`,
+      ({ request, params }) => {
+        const checked = authorize(request, String(params.id))
+        if (checked instanceof Response) return checked
+        return HttpResponse.json([])
+      },
+    ),
   ]
 }
 

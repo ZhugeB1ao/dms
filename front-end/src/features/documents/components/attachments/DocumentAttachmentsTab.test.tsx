@@ -380,6 +380,19 @@ it('hides OCR controls on DOCX, runs on-demand OCR to DONE on scan files, and wi
     { name: 'View OCR' },
     { timeout: 3500 },
   )
+  documentServer.use(
+    http.get('*/documents/4/attachments/:attachmentId/images', () =>
+      HttpResponse.json([
+        {
+          imageNo: 1,
+          pageNo: 3,
+          fileSize: 10,
+          url: 'https://files.example/view.png',
+          downloadUrl: 'https://files.example/download.png',
+        },
+      ]),
+    ),
+  )
   await user.click(viewOcrBtn)
 
   const ocrDialogEl = await screen.findByRole('dialog', {
@@ -387,6 +400,12 @@ it('hides OCR controls on DOCX, runs on-demand OCR to DONE on scan files, and wi
   })
   const ocrDialog = within(ocrDialogEl)
   await ocrDialog.findByText(/Extracted OCR text from Sample document\.pdf/)
+  expect(
+    await ocrDialog.findByRole('img', { name: 'Picture 1, page 3' }),
+  ).toHaveAttribute('src', 'https://files.example/view.png')
+  expect(
+    ocrDialog.getByRole('link', { name: 'Download picture 1' }),
+  ).toHaveAttribute('href', 'https://files.example/download.png')
   await user.click(ocrDialog.getByRole('button', { name: 'Use as summary' }))
   expect(onUseOcrSummary).toHaveBeenCalledWith(
     expect.stringContaining('Extracted OCR text from Sample document.pdf'),

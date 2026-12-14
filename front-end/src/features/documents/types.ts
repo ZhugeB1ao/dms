@@ -169,6 +169,14 @@ export interface AttachmentOcrResult {
   ocrQueuedAt: string | null
 }
 
+export interface AttachmentImage {
+  imageNo: number
+  pageNo: number
+  fileSize: number
+  url: string
+  downloadUrl: string
+}
+
 export interface OcrAttachmentSummary {
   attachmentId: number
   documentId: number

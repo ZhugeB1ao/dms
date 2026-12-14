@@ -5,8 +5,10 @@ import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.AttachmentResponse;
 import com.example.documentservice.dto.PresignedUrlResponse;
 import com.example.documentservice.entity.Attachment;
+import com.example.documentservice.entity.AttachmentImage;
 import com.example.documentservice.entity.DocumentTemplate;
 import com.example.documentservice.messaging.EmbedJobPublisher;
+import com.example.documentservice.repository.AttachmentImageRepository;
 import com.example.documentservice.repository.AttachmentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +33,7 @@ import java.util.UUID;
 @Service
 public class AttachmentService {
     private final AttachmentRepository attachments;
+    private final AttachmentImageRepository images;
     private final DocumentService documentService;
     private final ObjectStorage storage;
     private final FileValidator fileValidator;
@@ -41,6 +44,7 @@ public class AttachmentService {
 
     public AttachmentService(
             AttachmentRepository attachments,
+            AttachmentImageRepository images,
             DocumentService documentService,
             ObjectStorage storage,
             FileValidator fileValidator,
@@ -49,6 +53,7 @@ public class AttachmentService {
             TransactionTemplate tx,
             @Value("${minio.bucket}") String bucket) {
         this.attachments = attachments;
+        this.images = images;
         this.documentService = documentService;
         this.storage = storage;
         this.fileValidator = fileValidator;
@@ -198,12 +203,15 @@ public class AttachmentService {
     }
 
     public void delete(Caller caller, long docId, long attachmentId) {
+        List<AttachmentImage> deletedImages = new ArrayList<>();
         List<Attachment> deletedRows = tx.execute(status -> {
             documentService.lockEditableDraft(caller, docId);
             Attachment target = attachments.findByIdAndDocumentId(attachmentId, docId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
             List<Attachment> groupRows = attachments.findByDocumentIdAndFileGroupIdOrderByVersionNoDesc(
                     docId, target.getFileGroupId());
+            // Dòng attachment_images tự xóa theo (ON DELETE CASCADE), còn tệp trên MinIO phải dọn riêng
+            deletedImages.addAll(images.findByAttachmentIdIn(groupRows.stream().map(Attachment::getId).toList()));
             attachments.deleteAll(groupRows);
             attachments.flush();
             return groupRows;
@@ -213,6 +221,7 @@ public class AttachmentService {
                 safeDelete(row.getBucket(), row.getStorageKey());
                 embedJobPublisher.publishDelete(row.getId(), docId);
             }
+            deletedImages.forEach(image -> safeDelete(image.getBucket(), image.getStorageKey()));
         }
     }
 

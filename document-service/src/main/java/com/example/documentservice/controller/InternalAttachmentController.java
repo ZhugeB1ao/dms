@@ -3,12 +3,14 @@ package com.example.documentservice.controller;
 import com.example.documentservice.dto.AttachmentOcrResponse;
 import com.example.documentservice.dto.InternalEmbedContextResponse;
 import com.example.documentservice.dto.InternalOcrUpdateRequest;
+import com.example.documentservice.service.AttachmentImageService;
 import com.example.documentservice.service.OcrApiService;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +18,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
@@ -28,6 +32,17 @@ import java.nio.charset.StandardCharsets;
 @RequiredArgsConstructor
 public class InternalAttachmentController {
     private final OcrApiService ocrApiService;
+    private final AttachmentImageService images;
+
+    @PutMapping(value = "/{attachmentId}/images/{imageNo}", consumes = MediaType.IMAGE_PNG_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void saveImage(
+            @PathVariable long attachmentId,
+            @PathVariable int imageNo,
+            @RequestParam int page,
+            @RequestBody byte[] png) {
+        images.store(attachmentId, imageNo, page, png);
+    }
 
     @GetMapping("/{attachmentId}/content")
     public ResponseEntity<StreamingResponseBody> streamContent(@PathVariable long attachmentId) {
