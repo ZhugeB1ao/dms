@@ -1,4 +1,9 @@
 import { api } from '@/shared/api/http.ts'
+import {
+  adaptDetail,
+  adaptSummaries,
+  type BackendDocumentRaw,
+} from '@/features/documents/api/documentsApi.ts'
 import type {
   DocumentDetail,
   DocumentPage,
@@ -30,15 +35,21 @@ export const incomingDocumentsApi = {
   ) {
     return api
       .get<DocumentPage>('/documents/incoming/my-tasks', { params, signal })
-      .then(({ data }) => data)
+      .then(async ({ data }) => ({
+        ...data,
+        content: await adaptSummaries(
+          data.content as unknown as BackendDocumentRaw[],
+          signal,
+        ),
+      }))
   },
   transition(id: number, input: IncomingCommand, signal?: AbortSignal) {
     return api
-      .post<DocumentDetail | undefined>(
-        `/documents/${id}/incoming/transition`,
-        input,
-        { signal },
+      .post<BackendDocumentRaw>(`/documents/${id}/incoming/transition`, input, {
+        signal,
+      })
+      .then(({ data, status }) =>
+        status === 204 ? undefined : adaptDetail(data, signal),
       )
-      .then(({ data, status }) => (status === 204 ? undefined : data))
   },
 }

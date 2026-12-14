@@ -21,7 +21,6 @@ import {
 } from '@/features/documents/incomingDeadline.ts'
 import { canViewDocument } from '@/features/documents/permissions.ts'
 import { isProcessingDeadline } from '@/mocks/incomingDocumentHandlers.ts'
-import { withMockPublicationPermission } from '@/mocks/documentWorkflowHandlers.ts'
 import { dossierStore } from '@/mocks/dossierHandlers.ts'
 
 const SAMPLE_PDF_DATA_URL =
@@ -246,7 +245,11 @@ export function createDocumentHandlers(
         (d) =>
           visible(user, d) &&
           (!direction || d.direction === direction) &&
-          (!q.get('status') || d.status === q.get('status')) &&
+          (!q.get('status') ||
+            d.status === q.get('status') ||
+            (q.get('status') === 'PENDING_PUBLICATION' &&
+              (d.status === 'PENDING_APPROVAL' ||
+                d.status === 'READY_TO_PUBLISH'))) &&
           ((direction ?? d.direction) !== 'INCOMING' ||
             q.get('overdueOnly') !== 'true' ||
             isIncomingOverdue(d)) &&
@@ -418,12 +421,7 @@ export function createDocumentHandlers(
           ? { id: current.id, name: current.name, isActive: current.isActive }
           : { ...lookups[key], isActive: false }
       }
-      return HttpResponse.json(
-        withMockPublicationPermission(
-          withDossier({ ...checked.doc, lookups }),
-          checked.user,
-        ),
-      )
+      return HttpResponse.json(withDossier({ ...checked.doc, lookups }))
     }),
     http.post(`${base}/documents/incoming/register`, async ({ request }) => {
       const user = getUser(request)

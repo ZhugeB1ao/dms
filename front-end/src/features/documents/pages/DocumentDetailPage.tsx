@@ -375,7 +375,10 @@ function DocumentDetailView({ id }: { id: number }) {
                             `Record #${doc.dossierId}`
                           ),
                         ],
-                        ['Created by', `User ${doc.createdBy}`],
+                        [
+                          'Created by',
+                          doc.createdByName ?? `User ${doc.createdBy}`,
+                        ],
                         [
                           'Created',
                           new Date(doc.createdAt).toLocaleString('en-GB'),

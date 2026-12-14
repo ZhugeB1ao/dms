@@ -52,9 +52,11 @@ export default function DocumentHistoryTab({
           <p>
             {entry.action && Object.hasOwn(actionLabels, entry.action)
               ? actionLabels[entry.action]
-              : entry.fromStatus
-                ? `${statusLabel(entry.fromStatus)} → ${statusLabel(entry.toStatus)}`
-                : 'Draft created'}
+              : entry.fromStatus === entry.toStatus
+                ? 'Draft updated'
+                : entry.fromStatus
+                  ? `${statusLabel(entry.fromStatus)} → ${statusLabel(entry.toStatus)}`
+                  : 'Draft created'}
           </p>
           <p className="text-sm text-neutral-400">
             {entry.actorName} ·{' '}

@@ -21,7 +21,8 @@ async function login(username: string) {
 }
 
 const inbox = '/documents/pending-approvals'
-const transition = '/documents/31/workflow/transition'
+const act = (operation: string, body: Record<string, unknown>) =>
+  api.post(`/documents/31/${operation}`, body)
 
 it('keeps approval assignment, filters, versions and publication consistent', async () => {
   await login('employee')
@@ -30,9 +31,8 @@ it('keeps approval assignment, filters, versions and publication consistent', as
   await expect(api.get(inbox)).rejects.toMatchObject({
     response: { status: 403 },
   })
-  const submitted = await api.post(transition, {
-    action: 'submit',
-    reviewerId: 2,
+  const submitted = await act('submit', {
+    approverId: 2,
     version: 1,
   })
   expect(submitted.data).toMatchObject({
@@ -53,16 +53,15 @@ it('keeps approval assignment, filters, versions and publication consistent', as
     pendingCount: 1,
   })
   expect((await api.get(inbox)).data.content).toMatchObject([{ id: 31 }])
-  const { data: approved } = await api.post(transition, {
-    action: 'approve',
+  const { data: approved } = await act('approve', {
     version: 2,
   })
   expect(approved.status).toBe('READY_TO_PUBLISH')
   expect((await api.get(inbox)).data.pendingCount).toBe(0)
 
   const writes = await Promise.allSettled([
-    api.post(transition, { action: 'publish', version: 3 }),
-    api.post(transition, { action: 'publish', version: 3 }),
+    act('publish', { version: 3 }),
+    act('publish', { version: 3 }),
   ])
   expect(writes.filter((write) => write.status === 'fulfilled')).toHaveLength(1)
   expect(writes.find((write) => write.status === 'rejected')).toMatchObject({
@@ -70,8 +69,7 @@ it('keeps approval assignment, filters, versions and publication consistent', as
   })
   const published = await documentsApi.get(31)
   expect(published.documentNumber).toMatch(/\S/)
-  await api.post(transition, {
-    action: 'recall',
+  await act('revoke', {
     reason: ' Correct number ',
     version: 4,
   })
@@ -92,16 +90,13 @@ it('keeps approval assignment, filters, versions and publication consistent', as
 
 it('enforces reviewer assignment and requires a rejection reason', async () => {
   await login('employee')
-  await api.post(transition, { action: 'submit', reviewerId: 2, version: 1 })
-  await login('admin')
-  await expect(
-    api.post(transition, { action: 'approve', version: 2 }),
-  ).rejects.toMatchObject({
+  await act('submit', { approverId: 2, version: 1 })
+  await expect(act('approve', { version: 2 })).rejects.toMatchObject({
     response: { status: 403 },
   })
   await login('manager')
   await expect(
-    api.post(transition, { action: 'reject', reason: '  ', version: 2 }),
+    act('reject', { reason: '  ', version: 2 }),
   ).rejects.toMatchObject({
     response: {
       status: 422,
@@ -109,8 +104,7 @@ it('enforces reviewer assignment and requires a rejection reason', async () => {
     },
   })
   expect((await documentsApi.get(31)).version).toBe(2)
-  await api.post(transition, {
-    action: 'reject',
+  await act('reject', {
     reason: ' Wrong recipient ',
     version: 2,
   })
@@ -120,7 +114,7 @@ it('enforces reviewer assignment and requires a rejection reason', async () => {
 
 it('lets another manager in the department read but keeps decisions and inbox private to the reviewer', async () => {
   await login('employee')
-  await api.post(transition, { action: 'submit', reviewerId: 2, version: 1 })
+  await act('submit', { approverId: 2, version: 1 })
   await login('admin')
   await api.put('/accounts/11', {
     email: 'staff07@demo.test',
@@ -136,14 +130,11 @@ it('lets another manager in the department read but keeps decisions and inbox pr
     content: [],
     pendingCount: 0,
   })
-  await expect(
-    api.post(transition, { action: 'approve', version: 2 }),
-  ).rejects.toMatchObject({
+  await expect(act('approve', { version: 2 })).rejects.toMatchObject({
     response: { status: 403 },
   })
   await expect(
-    api.post(transition, {
-      action: 'reject',
+    act('reject', {
       reason: 'Wrong recipient',
       version: 2,
     }),
