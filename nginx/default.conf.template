@@ -87,6 +87,13 @@ server {
         proxy_pass http://$gateway:9090;
     }
 
+    location ~ ^/api/files(/|$) {
+        limit_req zone=file burst=40 nodelay;
+        client_max_body_size 100m;
+        proxy_read_timeout 300s;
+        proxy_pass http://$gateway:9090;
+    }
+
     location /api/ {
         limit_req zone=file burst=40 nodelay;
         proxy_pass http://$gateway:9090;

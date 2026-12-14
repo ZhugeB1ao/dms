@@ -129,7 +129,7 @@ services:
       timeout: 5s
       retries: 12
 
-  ocr-worker:
+  ocr-worker-dev:
     build: ./ocr-worker
     container_name: dms-ocr-worker-dev
     restart: unless-stopped
@@ -142,6 +142,7 @@ services:
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672/
       DOCUMENT_SERVICE_URL: http://host.docker.internal:8085
+      FILE_SERVICE_URL: http://host.docker.internal:8086
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}
       OCR_ENGINE: ${OCR_ENGINE:-tesseract}
       OCR_DPI: ${OCR_DPI:-300}
@@ -149,7 +150,28 @@ services:
       OCR_PREPROCESS: ${OCR_PREPROCESS:-true}
       PADDLE_VL_BASE_URL: ${PADDLE_VL_BASE_URL:-}
 
+  # Database của file-service, chỉ chạy khi bật profile ai
+  file-postgres:
+    profiles: ["ai"]
+    image: postgres:17-alpine
+    container_name: dms-file-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: file_service
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5439:5432"
+    volumes:
+      - file_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d file_service"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
 volumes:
+  file_postgres_data:
   category_postgres_data:
   department_postgres_data:
   organization_postgres_data:

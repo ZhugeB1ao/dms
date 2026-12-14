@@ -27,6 +27,7 @@ jobs:
           - department-service
           - organization-service
           - document-service
+          - file-service
           - api-gateway
     defaults:
       run:
@@ -153,6 +154,7 @@ jobs:
           - department-service
           - organization-service
           - document-service
+          - file-service
           - api-gateway
           - front-end
           - nginx
@@ -225,6 +227,7 @@ jobs:
           - department-service
           - organization-service
           - document-service
+          - file-service
           - api-gateway
           - front-end
           - nginx
