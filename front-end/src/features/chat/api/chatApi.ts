@@ -52,9 +52,7 @@ function mapSource(raw: RawApiSource, index: number): SourceCitation {
   const title =
     raw.file_name ||
     raw.source ||
-    (raw.document_id != null
-      ? `Document #${raw.document_id}`
-      : 'Document')
+    (raw.document_id != null ? `Document #${raw.document_id}` : 'Document')
   const extension = title.includes('.') ? title.split('.').pop()?.trim() : ''
 
   return {
