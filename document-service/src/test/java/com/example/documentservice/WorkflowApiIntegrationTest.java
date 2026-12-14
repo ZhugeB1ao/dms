@@ -100,6 +100,19 @@ class WorkflowApiIntegrationTest {
                 AccountInfo.newBuilder().setId(id).setUsername("user" + id).setRole(role).setDepartmentId(dept).setActive(active).build()));
     }
 
+    @Test
+    void participantsNameOnlyTheAccountsOfAVisibleDocument() throws Exception {
+        long id = draft();
+        submit(User.OWNER, id, User.MANAGER).andExpect(status().isOk());
+
+        mvc.perform(as(User.OWNER, get("/api/documents/{id}/participants", id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(10, 30)))
+                .andExpect(jsonPath("$[*].name", containsInAnyOrder("user10", "user30")));
+        mvc.perform(as(User.OTHER_MANAGER, get("/api/documents/{id}/participants", id)))
+                .andExpect(status().isNotFound());
+    }
+
     // ── Hỗ trợ ─────────────────────────────────────────────────────────────────
 
     private static MockHttpServletRequestBuilder as(User u, MockHttpServletRequestBuilder b) {
