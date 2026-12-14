@@ -8,14 +8,13 @@
 #
 # - Cung "name: dms-staging" voi file build tai cho => dung lai volume, KHONG mat du lieu.
 # - IMAGE_TAG mac dinh "latest"; muon quay lai ban cu thi dat IMAGE_TAG=sha-xxxxxxx trong .env.staging.
-# - CI hien chi build linux/amd64; Mac chip Apple chay qua Rosetta (bat trong Docker Desktop).
+# - CI build image da kien truc (linux/amd64 + linux/arm64): VPS va Mac chip Apple tu keo dung ban, khong can Rosetta.
 # ==============================================================================
 
 name: dms-staging
 
 x-app: &app
   restart: unless-stopped
-  platform: linux/amd64
 
 x-java-service: &java-service
   <<: *app
@@ -179,7 +178,8 @@ services:
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
-      GATEWAY_CORS_ORIGINS: ${STAGING_ORIGIN:?Thieu STAGING_ORIGIN trong .env.staging}
+      # Nhieu origin cach nhau dau phay (vd them FE tren Cloudflare); khong dat thi dung STAGING_ORIGIN.
+      GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-${STAGING_ORIGIN:?Thieu STAGING_ORIGIN trong .env.staging}}
 
   minio:
     image: cgr.dev/chainguard/minio:latest
