@@ -214,3 +214,40 @@ jobs:
           test "${{ needs.ocr-worker.result }}" = success
           test "${{ needs.ai-service.result }}" = success
           test "${{ needs.docker.result }}" = success
+
+  deploy-frontend:
+    name: Deploy front-end (Cloudflare)
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-frontend
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: front-end
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: front-end/package-lock.json
+
+      - run: npm ci
+
+      - name: Build
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_ENABLE_MOCKS: "false"
+        run: |
+          test -n "$VITE_API_BASE_URL" || { echo "Thiếu biến VITE_API_BASE_URL"; exit 1; }
+          npm run build
+          grep -rq "$VITE_API_BASE_URL" dist/assets || { echo "Bundle không chứa API URL"; exit 1; }
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy
