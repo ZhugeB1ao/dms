@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Chỉ lo xác thực và cấp token. Dữ liệu tài khoản (mật khẩu, trạng thái, role) thuộc account-service. */
@@ -27,16 +29,18 @@ public class AuthService {
     private final AccountClient accounts;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
+    private final TransactionTemplate transactions;
 
     @Value("${application.jwt.refresh-token-expiration}")
     private long refreshTokenExpiration;
 
     public AuthService(RefreshTokenRepository refreshTokenRepository, AccountClient accounts, JwtService jwtService,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder, TransactionTemplate transactions) {
         this.refreshTokenRepository = refreshTokenRepository;
         this.accounts = accounts;
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
+        this.transactions = transactions;
     }
 
     public AuthResponse login(LoginRequest req) {
@@ -76,13 +80,32 @@ public class AuthService {
         });
     }
 
-    @Transactional
     public AuthResponse refreshToken(RefreshTokenRequest req) {
         if (req.refreshToken() == null || req.refreshToken().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Refresh token must not be blank!");
         }
 
         String tokenHash = hashSha256(req.refreshToken());
+        // Hỏi account-service trước khi khóa dòng token, để account-service chậm thì không request nào phải chờ khóa.
+        // Chỉ lấy userId, không nạp entity: lần đọc có khóa trong rotate phải thấy dữ liệu mới nhất.
+        Optional<AccountInfo> account = refreshTokenRepository.findUserIdByTokenHash(tokenHash).flatMap(accounts::find);
+        Rotation rotation = transactions.execute(status -> rotate(tokenHash, account));
+        if (rotation.response() != null) return rotation.response();
+
+        // Token đã dùng rồi: thu hồi mọi phiên (ngoài khóa). Chỉ khi token còn thuộc tokenVersion hiện tại,
+        // tránh DoS từ token đã thu hồi ở phiên trước
+        RefreshToken reused = rotation.reused();
+        account.filter(u -> u.getTokenVersion() == reused.getTokenVersion())
+                .ifPresent(u -> accounts.bumpTokenVersion(u.getId()));
+        Audit.log("auth.token-reuse", "user:" + reused.getUserId(), "sessions=revoked");
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                "Security warning: Token has been used. All login session has been revoked!");
+    }
+
+    private record Rotation(AuthResponse response, RefreshToken reused) {}
+
+    /** Chạy trong transaction và giữ khóa dòng token, nên không gọi service khác ở đây. */
+    private Rotation rotate(String tokenHash, Optional<AccountInfo> account) {
         RefreshToken oldToken = refreshTokenRepository.findByTokenHashForUpdate(tokenHash)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token is invalid!"));
         if (oldToken.isExpired()) {
@@ -90,16 +113,10 @@ public class AuthService {
         }
 
         if (oldToken.isRevoked() || oldToken.getReplacedBy() != null) {
-            // Chỉ thu hồi toàn bộ phiên nếu token cũ vẫn thuộc tokenVersion hiện tại (tránh DoS từ token đã thu hồi ở phiên trước)
-            accounts.find(oldToken.getUserId())
-                    .filter(u -> u.getTokenVersion() == oldToken.getTokenVersion())
-                    .ifPresent(u -> accounts.bumpTokenVersion(u.getId()));
-            Audit.log("auth.token-reuse", "user:" + oldToken.getUserId(), "sessions=revoked");
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
-                    "Security warning: Token has been used. All login session has been revoked!");
+            return new Rotation(null, oldToken);
         }
 
-        AccountInfo user = accounts.find(oldToken.getUserId())
+        AccountInfo user = account
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User does not exist!"));
 
         if (!user.getActive()) {
@@ -117,7 +134,7 @@ public class AuthService {
         oldToken.setReplacedBy(newToken.getId());
         refreshTokenRepository.save(oldToken);
 
-        return respond(user, newRawRefreshToken);
+        return new Rotation(respond(user, newRawRefreshToken), null);
     }
 
     // Sai username và sai mật khẩu phải cùng một thông báo để không lộ username nào tồn tại

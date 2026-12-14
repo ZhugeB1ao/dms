@@ -23,7 +23,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -134,6 +140,28 @@ class AuthFlowIntegrationTest {
 
         login("bob", "Temp@1234").andExpect(status().isForbidden());
         assertThat(refreshTokens.count()).isZero();
+    }
+
+    /** account-service chậm không được giữ khóa dòng token: cả hai request đều hỏi được, và chỉ một cái được cấp token mới. */
+    @Test
+    void concurrentRefresh_asksAccountServiceOutsideTheLock_andIssuesOneToken() throws Exception {
+        String refreshToken = loginAsBob()[1];
+        var bothAsking = new CyclicBarrier(2);
+        when(accounts.find(7L)).thenAnswer(i -> {
+            AccountInfo seen = bob.get();
+            bothAsking.await(5, TimeUnit.SECONDS); // gọi trong lúc khóa thì request kia không tới được đây
+            return Optional.of(seen);
+        });
+
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> call = () -> refresh(refreshToken).andReturn().getResponse().getStatus();
+            var statuses = new ArrayList<Integer>();
+            for (var result : pool.invokeAll(List.of(call, call))) statuses.add(result.get());
+            assertThat(statuses).containsExactlyInAnyOrder(200, 401);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     // ── Vô hiệu hóa / đặt lại mật khẩu: token cũ bị từ chối ────────────────────
