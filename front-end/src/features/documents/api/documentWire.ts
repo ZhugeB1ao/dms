@@ -1,8 +1,10 @@
+import { api } from '@/shared/api/http.ts'
 import { categoryApi } from '@/features/categories/api/categoryApi.ts'
 import { departmentApi } from '@/features/departments/api/departmentApi.ts'
 import { organizationApi } from '@/features/organizations/api/organizationApi.ts'
 import type {
   DocumentDetail,
+  DocumentExportQuery,
   DocumentDirection,
   DocumentPage,
   DocumentQuery,
@@ -61,13 +63,33 @@ export interface WireHistoryEntry {
   action: string
 }
 
-const userLabel = (id: number) => `User #${id}`
+type Names = Map<number, string>
+
+export function fetchNames(id: number, signal?: AbortSignal): Promise<Names> {
+  return api
+    .get<{ id: number; name: string }[]>(`/documents/${id}/participants`, {
+      signal,
+    })
+    .then(({ data }) => new Map(data.map(({ id, name }) => [id, name])))
+    .catch(() => new Map<number, string>())
+}
+
+const nameOf = (names: Names, id: number | null | undefined) =>
+  id ? (names.get(id) ?? `User #${id}`) : '—'
+
+// SRS: cả hai bước đều là "Hoàn thành chờ công bố"; còn người giữ lượt thì đang chờ duyệt.
+function viewStatus(raw: WireDocument) {
+  if (raw.status !== 'PENDING_PUBLICATION') return raw.status
+  return raw.currentApproverId || raw.currentApproverDepartmentId
+    ? 'PENDING_APPROVAL'
+    : 'READY_TO_PUBLISH'
+}
 
 export function toDocumentParams({
   documentTypeId,
   sort,
   ...params
-}: DocumentQuery) {
+}: DocumentQuery | DocumentExportQuery) {
   return {
     ...params,
     docTypeId: documentTypeId,
@@ -115,6 +137,7 @@ type Lookups = Awaited<ReturnType<typeof loadLookups>>
 function documentSummary(
   wire: WireDocument,
   lookups: Lookups,
+  names: Names,
 ): DocumentSummary {
   if (
     !Number.isSafeInteger(wire?.id) ||
@@ -146,7 +169,7 @@ function documentSummary(
     dossierId: wire.dossierId,
     createdBy: wire.ownerId,
     assigneeIds: assigneeId == null ? [] : [assigneeId],
-    status: wire.status,
+    status: viewStatus(wire),
     documentTypeName: type?.name ?? fallbackLookup(wire.docTypeId).name,
     departmentName: dept?.name ?? fallbackLookup(wire.departmentId).name,
     issuingOrganizationName:
@@ -161,18 +184,18 @@ function documentSummary(
           originalNumber: incoming.originalNumber,
           receivedDate: wire.receivedDate ?? '',
           dueAt: incoming.dueAt,
-          registeredBy: userLabel(incoming.registeredBy),
+          registeredBy: nameOf(names, incoming.registeredBy),
           result: incoming.result ?? undefined,
           assignment:
             assigneeId == null
               ? undefined
               : {
                   employeeId: assigneeId,
-                  employeeName: userLabel(assigneeId),
+                  employeeName: nameOf(names, assigneeId),
                   assignedBy:
                     incoming.assignedBy == null
                       ? '—'
-                      : userLabel(incoming.assignedBy),
+                      : nameOf(names, incoming.assignedBy),
                   instructions: incoming.instructions ?? '',
                 },
         }
@@ -192,9 +215,23 @@ export async function fromDocumentPage(
     throw new Error('Unexpected /documents response')
   if (!page.content.length) return { ...page, content: [] }
   const lookups = await loadLookups(signal)
+  const names: Names = new Map()
+  for (const row of page.content) {
+    const assignment = row.incoming
+    if (
+      assignment?.assigneeId &&
+      [assignment.assigneeId, assignment.assignedBy].some(
+        (id) => id && !names.has(id),
+      )
+    ) {
+      for (const [id, name] of await fetchNames(row.id, signal))
+        names.set(id, name)
+      signal?.throwIfAborted()
+    }
+  }
   return {
     ...page,
-    content: page.content.map((row) => documentSummary(row, lookups)),
+    content: page.content.map((row) => documentSummary(row, lookups, names)),
   }
 }
 
@@ -202,13 +239,21 @@ export async function fromDocumentDetail(
   wire: WireDocument,
   signal?: AbortSignal,
 ): Promise<DocumentDetail> {
-  const lookups = await loadLookups(signal, wire)
-  const summary = documentSummary(wire, lookups)
+  const [lookups, names] = await Promise.all([
+    loadLookups(signal, wire),
+    fetchNames(wire.id, signal),
+  ])
+  signal?.throwIfAborted()
+  const summary = documentSummary(wire, lookups, names)
   const category = (id: number) =>
     lookups.categories.find((entry) => entry.id === id) ?? fallbackLookup(id)
   const orgId = summary.issuingOrganizationId ?? 0
   return {
     ...summary,
+    createdByName: names.get(wire.ownerId),
+    reviewerName: wire.currentApproverId
+      ? nameOf(names, wire.currentApproverId)
+      : undefined,
     reviewerId: wire.currentApproverId ?? undefined,
     reviewerDepartmentId: wire.currentApproverDepartmentId ?? undefined,
     approvalStep: wire.approvalStep ?? undefined,
@@ -229,6 +274,7 @@ export async function fromDocumentDetail(
 
 export function fromDocumentHistory(
   entries: WireHistoryEntry[],
+  names: Names,
 ): StatusHistoryEntry[] {
   const workflow = {
     SUBMIT: 'submit',
@@ -247,7 +293,7 @@ export function fromDocumentHistory(
     id: entry.id,
     fromStatus: entry.fromStatus,
     toStatus: entry.toStatus,
-    actorName: userLabel(entry.actorId),
+    actorName: nameOf(names, entry.actorId),
     occurredAt: entry.createdAt,
     note: entry.comment ?? entry.docNumberSnapshot ?? undefined,
     docNumberSnapshot: entry.docNumberSnapshot ?? undefined,

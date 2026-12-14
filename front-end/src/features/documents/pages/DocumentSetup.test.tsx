@@ -18,6 +18,10 @@ const catalog = [
 beforeEach(() => {
   env.mockEnabled = false
   server.use(
+    http.get('/api/documents/:id/participants', () => HttpResponse.json([])),
+    http.get('/api/documents/90/workflow/reviewers', () =>
+      HttpResponse.json([]),
+    ),
     http.get('/api/categories/active', ({ request }) => {
       const type = new URL(request.url).searchParams.get('type')
       return HttpResponse.json(
@@ -103,9 +107,7 @@ it('lets an admin replace levels in order and confirm clearing the configuration
   await screen.findByText('Approval flow saved.')
   expect(body).toEqual({ levels: [{ userId: 8 }, { departmentId: 3 }] })
   await user.click(screen.getByRole('button', { name: 'Clear flow' }))
-  expect(
-    screen.getByText(/cannot be submitted until a new flow is configured/i),
-  ).toBeVisible()
+  expect(screen.getByText(/individual reviewer/i)).toBeVisible()
   expect(deleted).toBe(false)
   await user.click(screen.getByRole('button', { name: 'Confirm removal' }))
   await waitFor(() => expect(deleted).toBe(true))
@@ -317,6 +319,35 @@ it('keeps configured levels and blocks edits when the flow read fails', async ()
   expect(screen.getByRole('button', { name: 'Save flow' })).toBeDisabled()
 })
 
+it('submits to a selected reviewer when no approval flow exists', async () => {
+  let body: unknown
+  server.use(
+    http.get('/api/documents/90', () => HttpResponse.json(draft)),
+    http.get(path, () => HttpResponse.json({ docTypeId: 5, levels: [] })),
+    http.get('/api/documents/90/workflow/reviewers', () =>
+      HttpResponse.json([{ id: 7, name: 'mia' }]),
+    ),
+    http.post('/api/documents/90/submit', async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({
+        ...draft,
+        status: 'PENDING_PUBLICATION',
+        currentApproverId: 7,
+      })
+    }),
+  )
+  const user = userEvent.setup()
+  await renderDocumentRoute('/documents/90', 'employee')
+  await user.click(
+    await screen.findByRole('button', { name: 'Submit for approval' }),
+  )
+  const dialog = within(screen.getByRole('dialog'))
+  await user.selectOptions(await dialog.findByRole('combobox'), '7')
+  await user.click(dialog.getByRole('button', { name: 'Submit for approval' }))
+  await screen.findByText('Document submitted for approval.')
+  expect(body).toEqual({ approverId: 7 })
+})
+
 it('guides an employee when a flow is missing and submits after configuration without a reviewer ID', async () => {
   let configured = false
   let body: unknown
@@ -406,35 +437,46 @@ it.each([
   '/documents/outgoing',
   '/approvals',
   '/documents/pending-approvals',
-])('does not scan for reviews from %s', async (url) => {
-  const requests: string[] = []
-  server.use(
-    http.get('/api/documents/pending-approvals', ({ request }) => {
-      requests.push(request.url)
-      return HttpResponse.json({})
-    }),
-    http.get('/api/documents', ({ request }) => {
-      if (
-        new URL(request.url).searchParams.get('status') ===
-        'PENDING_PUBLICATION'
-      )
+])(
+  'uses the reviewer inbox without scanning documents from %s',
+  async (url) => {
+    const requests: string[] = []
+    server.use(
+      http.get('/api/documents/pending-approvals', ({ request }) => {
         requests.push(request.url)
-      return HttpResponse.json({
-        page: 0,
-        size: 10,
-        totalElements: 0,
-        totalPages: 0,
-        content: [],
-      })
-    }),
-  )
-  await renderDocumentRoute(url, 'manager')
-  expect(
-    await screen.findByText('Pending approvals are not available yet.'),
-  ).toBeVisible()
-  expect(screen.queryByText('0 pending')).toBeNull()
-  expect(requests).toHaveLength(0)
-})
+        return HttpResponse.json({
+          content: [],
+          pendingCount: 0,
+          page: 0,
+          size: 10,
+          totalPages: 0,
+          totalElements: 0,
+        })
+      }),
+      http.get('/api/documents', ({ request }) => {
+        if (
+          new URL(request.url).searchParams.get('status') ===
+          'PENDING_PUBLICATION'
+        )
+          requests.push(request.url)
+        return HttpResponse.json({
+          page: 0,
+          size: 10,
+          totalElements: 0,
+          totalPages: 0,
+          content: [],
+        })
+      }),
+    )
+    await renderDocumentRoute(url, 'manager')
+    await waitFor(() => expect(requests).toHaveLength(1))
+    expect(new URL(requests[0]).pathname).toBe(
+      '/api/documents/pending-approvals',
+    )
+    if (url.includes('approvals'))
+      await screen.findByText('No pending approvals.')
+  },
+)
 
 it('retains a stale target and focuses the missing level', async () => {
   server.use(

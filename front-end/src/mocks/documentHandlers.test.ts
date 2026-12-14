@@ -398,3 +398,28 @@ it('searches every direction with permission, stable sorting, paging and OCR sni
     api.get('/documents?keyword=zeta&sort=random'),
   ).rejects.toMatchObject({ response: { status: 400 } })
 })
+
+it('exports Excel and PDF through MSW with auth and format checks', async () => {
+  await expect(
+    api.get('/documents/export?format=xlsx', { skipRefresh: true }),
+  ).rejects.toMatchObject({ response: { status: 401 } })
+
+  await login('manager')
+  const xlsx = await documentsApi.exportFile('xlsx', {
+    direction: 'INCOMING',
+    departmentId: 1,
+  })
+  expect(xlsx.fileName).toBe('danh-sach-van-ban.xlsx')
+  expect(xlsx.blob.size).toBeGreaterThan(0)
+
+  const pdf = await documentsApi.exportFile('pdf', {
+    direction: 'INCOMING',
+    departmentId: 1,
+  })
+  expect(pdf.fileName).toBe('danh-sach-van-ban.pdf')
+  expect(pdf.blob.size).toBeGreaterThan(0)
+
+  await expect(api.get('/documents/export?format=csv')).rejects.toMatchObject({
+    response: { status: 400 },
+  })
+})

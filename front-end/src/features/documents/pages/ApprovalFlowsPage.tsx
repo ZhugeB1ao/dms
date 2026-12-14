@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { env } from '@/config/env.ts'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
 import Button from '@/shared/components/Button.tsx'
 import Select from '@/shared/components/Select.tsx'
@@ -321,11 +320,7 @@ function FlowEditor({
         confirmModalRef={confirm}
         confirmTitleId="clear-flow"
         title="Remove approval flow?"
-        description={
-          env.mockEnabled
-            ? 'New submissions will require an individual reviewer until a flow is configured again.'
-            : 'Documents of this type cannot be submitted until a new flow is configured.'
-        }
+        description="New submissions will require an individual reviewer until a flow is configured again."
         confirmLabel="Confirm removal"
         pendingLabel="Removing…"
         submitting={mutation.busy}

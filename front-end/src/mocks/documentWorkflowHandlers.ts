@@ -27,16 +27,6 @@ const asUser = (actor: MockAccount) => ({
   departmentId: actor.departmentId === null ? null : String(actor.departmentId),
 })
 
-export function withMockPublicationPermission(
-  doc: DocumentDetail,
-  actor: { id: number; departmentId: number | null },
-) {
-  return {
-    ...doc,
-    canPublish: actor.id === 2 && doc.departmentId === actor.departmentId,
-  }
-}
-
 export function createDocumentWorkflowHandlers(
   base: string,
   getActor: (request: Request) => MockAccount | null,
@@ -76,12 +66,13 @@ export function createDocumentWorkflowHandlers(
     http.get(`${base}/documents/pending-approvals`, ({ request }) => {
       const actor = getActor(request)
       if (!actor) return failure(401, 'Please log in again.')
-      if (actor.role !== 'MANAGER') return failure(403, 'Forbidden.')
+      if (actor.role !== 'MANAGER' && actor.role !== 'ADMIN')
+        return failure(403, 'Forbidden.')
       const params = new URL(request.url).searchParams
       const page = Number(params.get('page') ?? 0)
       const size = Number(params.get('size') ?? 10)
       const direction = params.get('direction')
-      const type = params.get('documentTypeId')
+      const type = params.get('docTypeId') ?? params.get('documentTypeId')
       if (
         !Number.isSafeInteger(page) ||
         page < 0 ||
@@ -136,21 +127,21 @@ export function createDocumentWorkflowHandlers(
       },
     ),
     http.post(
-      `${base}/documents/:id/workflow/transition`,
+      `${base}/documents/:id/:operation`,
       async ({ request, params }) => {
+        const operation = String(params.operation)
+        const action = (
+          operation === 'revoke' ? 'recall' : operation
+        ) as WorkflowCommand['action']
+        if (!Object.hasOwn(workflowSourceStatus, action)) return
         const body = (await request.json().catch(() => null)) as Record<
           string,
           unknown
         > | null
         const result = resolve(request, String(params.id))
         if (result instanceof Response) return result
-        if (
-          typeof body?.action !== 'string' ||
-          !Object.hasOwn(workflowSourceStatus, body.action) ||
-          !Number.isSafeInteger(body.version)
-        )
+        if (!body || !Number.isSafeInteger(body.version))
           return failure(400, 'Invalid workflow request.')
-        const action = body.action as WorkflowCommand['action']
         const { actor, user, doc } = result
         if (
           doc.direction === 'INCOMING' &&
@@ -160,13 +151,7 @@ export function createDocumentWorkflowHandlers(
           return failure(409, 'Incoming documents do not go through approval.')
         if (doc.version !== body.version)
           return failure(409, 'The document changed. Reload before continuing.')
-        if (
-          !hasWorkflowAuthority(
-            user,
-            withMockPublicationPermission(doc, actor),
-            action,
-          )
-        )
+        if (!hasWorkflowAuthority(user, doc, action))
           return failure(403, 'Forbidden.')
         if (doc.status !== workflowSourceStatus[action])
           return failure(409, 'The document changed. Reload before continuing.')
@@ -221,10 +206,10 @@ export function createDocumentWorkflowHandlers(
             setTurn(doc, levels[0], 1)
           } else {
             const reviewer = reviewersFor(doc).find(
-              (a) => a.id === body.reviewerId,
+              (a) => a.id === body.approverId,
             )
             if (!reviewer) {
-              if (body.reviewerId == null)
+              if (body.approverId == null)
                 return failure(
                   400,
                   'The approval flow has changed. Reload the document.',
@@ -300,7 +285,7 @@ export function createDocumentWorkflowHandlers(
         documentStore.histories.set(doc.id, history)
         doc.version += 1
         doc.updatedAt = now
-        return HttpResponse.json(withMockPublicationPermission(doc, actor))
+        return HttpResponse.json(doc)
       },
     ),
   ]

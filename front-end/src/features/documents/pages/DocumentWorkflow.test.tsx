@@ -130,7 +130,7 @@ it('retries only the read when the acknowledged decision returns 204', async () 
   let writes = 0
   let reads = 0
   documentServer.use(
-    http.post('/api/documents/31/workflow/transition', () => {
+    http.post('/api/documents/31/approve', () => {
       writes += 1
       return new HttpResponse(null, { status: 204 })
     }),
@@ -161,7 +161,7 @@ it('keeps the acknowledgement if the reviewer loses read access after deciding',
   let reads = 0
   documentServer.use(
     http.post(
-      '/api/documents/31/workflow/transition',
+      '/api/documents/31/approve',
       () => new HttpResponse(null, { status: 204 }),
     ),
     http.get('/api/documents/31', () => {
@@ -284,4 +284,29 @@ it('edits a template draft, passes it between two managers, and preserves its nu
   await user.click(screen.getByRole('tab', { name: 'Status history' }))
   expect(await screen.findByText('Date correction')).toBeVisible()
   expect(screen.getByText('Recalled number: ' + number)).toBeVisible()
+})
+
+it('tells a reviewer that a rejected draft went back to its author', async () => {
+  seedPending()
+  documentServer.use(
+    http.post('/api/documents/31/reject', () =>
+      // document-service returns it as a DRAFT, visible to its author only
+      HttpResponse.json({
+        ...documentStore.documents.find((doc) => doc.id === 31),
+        status: 'DRAFT',
+      }),
+    ),
+  )
+  await renderDocumentRoute('/documents/31', 'manager')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Reject' }))
+  const dialog = screen.getByRole('dialog', { name: 'Reject document' })
+  await user.type(within(dialog).getByRole('textbox'), 'Wrong recipient')
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Reject document' }),
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    /back to its author/,
+  )
+  expect(screen.queryByRole('tab')).toBeNull()
 })

@@ -102,10 +102,10 @@ export interface DocumentDetail extends DocumentSummary {
   reviewerId?: number
   reviewerDepartmentId?: number
   approvalStep?: number
+  createdByName?: string
   reviewerName?: string
   submittedAt?: string
   submittedByName?: string
-  canPublish?: boolean
   dossier?: {
     id: number
     code: string
@@ -122,6 +122,8 @@ export interface DocumentDetail extends DocumentSummary {
     Lookup
   >
 }
+export type DocumentExportFormat = 'xlsx' | 'pdf'
+export type DocumentExportQuery = Omit<DocumentQuery, 'page' | 'size'>
 export interface DocumentQuery {
   /** Omit to search every direction. */
   direction?: DocumentDirection

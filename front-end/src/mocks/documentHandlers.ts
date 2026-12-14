@@ -22,7 +22,6 @@ import {
 } from '@/features/documents/incomingDeadline.ts'
 import { canViewDocument } from '@/features/documents/permissions.ts'
 import { isProcessingDeadline } from '@/mocks/incomingDocumentHandlers.ts'
-import { withMockPublicationPermission } from '@/mocks/documentWorkflowHandlers.ts'
 import { dossierStore } from '@/mocks/dossierHandlers.ts'
 
 const SAMPLE_PDF_DATA_URL =
@@ -253,6 +252,58 @@ export function createDocumentHandlers(
     ])
     return doc
   }
+  function filterDocuments(user: Actor, q: URLSearchParams) {
+    const typeId = q.get('docTypeId')
+    if (typeId !== null) q.set('documentTypeId', typeId)
+    const direction = q.get('direction'),
+      sort = q.get('sort') ?? 'newest',
+      keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
+    if (
+      (direction !== null &&
+        !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(direction)) ||
+      !['newest', 'oldest'].includes(sort) ||
+      ['departmentId', 'documentTypeId'].some(
+        (k) =>
+          q.has(k) &&
+          (!Number.isSafeInteger(Number(q.get(k))) || Number(q.get(k)) <= 0),
+      )
+    )
+      return { error: failure(400, 'Invalid document query.') }
+    const matchesFields = (d: DocumentDetail) =>
+      [d.summary, d.documentNumber, d.incoming?.originalNumber].some((value) =>
+        value?.toLowerCase().includes(keyword),
+      )
+    const ocrMatch = (d: DocumentDetail) =>
+      (documentStore.attachments.get(d.id) ?? [])
+        .filter((att) => att.isCurrent && att.ocrStatus === 'DONE')
+        .map((att) => documentStore.ocrTexts.get(att.id) ?? '')
+        .find((text) => text.toLowerCase().includes(keyword))
+    const order = sort === 'oldest' ? 1 : -1
+    const rows = documentStore.documents
+      .filter(
+        (d) =>
+          visible(user, d) &&
+          (!direction || d.direction === direction) &&
+          (!q.get('status') ||
+            d.status === q.get('status') ||
+            (q.get('status') === 'PENDING_PUBLICATION' &&
+              ['PENDING_APPROVAL', 'READY_TO_PUBLISH'].includes(d.status))) &&
+          (direction !== 'INCOMING' ||
+            q.get('overdueOnly') !== 'true' ||
+            isIncomingOverdue(d)) &&
+          (!q.get('departmentId') ||
+            d.departmentId === Number(q.get('departmentId'))) &&
+          (!q.get('documentTypeId') ||
+            d.documentTypeId === Number(q.get('documentTypeId'))) &&
+          (!keyword || matchesFields(d) || ocrMatch(d) !== undefined),
+      )
+      .sort(
+        (a, b) =>
+          order *
+          (Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id),
+      )
+    return { rows, keyword, matchesFields, ocrMatch }
+  }
   return [
     ...createTemplateHandlers(
       base,
@@ -265,55 +316,17 @@ export function createDocumentHandlers(
       const user = getUser(request)
       if (!user) return failure(401, 'Please log in again.')
       const q = new URL(request.url).searchParams
-      const direction = q.get('direction'),
-        sort = q.get('sort') ?? 'newest',
-        page = Number(q.get('page') ?? 0),
-        size = Number(q.get('size') ?? 10),
-        keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
+      const page = Number(q.get('page') ?? 0)
+      const size = Number(q.get('size') ?? 10)
       if (
-        (direction !== null &&
-          !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(direction)) ||
-        !['newest', 'oldest'].includes(sort) ||
         !Number.isSafeInteger(page) ||
         page < 0 ||
-        ![10, 20, 50].includes(size) ||
-        ['departmentId', 'documentTypeId'].some(
-          (k) =>
-            q.has(k) &&
-            (!Number.isSafeInteger(Number(q.get(k))) || Number(q.get(k)) <= 0),
-        )
+        ![10, 20, 50].includes(size)
       )
         return failure(400, 'Invalid document query.')
-      const matchesFields = (d: DocumentDetail) =>
-        [d.summary, d.documentNumber, d.incoming?.originalNumber].some(
-          (value) => value?.toLowerCase().includes(keyword),
-        )
-      const ocrMatch = (d: DocumentDetail) =>
-        (documentStore.attachments.get(d.id) ?? [])
-          .filter((att) => att.isCurrent && att.ocrStatus === 'DONE')
-          .map((att) => documentStore.ocrTexts.get(att.id) ?? '')
-          .find((text) => text.toLowerCase().includes(keyword))
-      const order = sort === 'oldest' ? 1 : -1
-      const rows = documentStore.documents
-        .filter(
-          (d) =>
-            visible(user, d) &&
-            (!direction || d.direction === direction) &&
-            (!q.get('status') || d.status === q.get('status')) &&
-            (direction !== 'INCOMING' ||
-              q.get('overdueOnly') !== 'true' ||
-              isIncomingOverdue(d)) &&
-            (!q.get('departmentId') ||
-              d.departmentId === Number(q.get('departmentId'))) &&
-            (!q.get('documentTypeId') ||
-              d.documentTypeId === Number(q.get('documentTypeId'))) &&
-            (!keyword || matchesFields(d) || ocrMatch(d) !== undefined),
-        )
-        .sort(
-          (a, b) =>
-            order *
-            (Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id),
-        )
+      const filtered = filterDocuments(user, q)
+      if ('error' in filtered) return filtered.error
+      const { rows, keyword, matchesFields, ocrMatch } = filtered
       return HttpResponse.json({
         content: rows.slice(page * size, (page + 1) * size).map((d) => {
           if (!keyword || matchesFields(d)) return d
@@ -331,6 +344,38 @@ export function createDocumentHandlers(
         totalPages: Math.ceil(rows.length / size),
         page,
         size,
+      })
+    }),
+    http.get(`${base}/documents/export`, ({ request }) => {
+      const user = getUser(request)
+      if (!user) return failure(401, 'Please log in again.')
+      const q = new URL(request.url).searchParams
+      const format = q.get('format')?.trim().toLowerCase()
+      if (format !== 'xlsx' && format !== 'pdf') {
+        return failure(400, 'Unsupported export format. Allowed: xlsx, pdf')
+      }
+      const filtered = filterDocuments(user, q)
+      if ('error' in filtered) return filtered.error
+      if (filtered.rows.length > 5000) {
+        return failure(
+          400,
+          'Export exceeds the 5,000-row limit. Please narrow your filters and try again.',
+        )
+      }
+      const bytes =
+        format === 'xlsx'
+          ? new Uint8Array([0x50, 0x4b, 0x03, 0x04])
+          : new TextEncoder().encode('%PDF-1.4\n%%EOF')
+      const contentType =
+        format === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf'
+      return new HttpResponse(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Disposition': `attachment; filename="danh-sach-van-ban.${format}"`,
+        },
       })
     }),
     http.get(`${base}/documents/ocr-attachments`, ({ request }) => {
@@ -423,12 +468,7 @@ export function createDocumentHandlers(
           ? { id: current.id, name: current.name, isActive: current.isActive }
           : { ...lookups[key], isActive: false }
       }
-      return HttpResponse.json(
-        withMockPublicationPermission(
-          withDossier({ ...checked.doc, lookups }),
-          checked.user,
-        ),
-      )
+      return HttpResponse.json(withDossier({ ...checked.doc, lookups }))
     }),
     http.post(`${base}/documents/incoming/register`, async ({ request }) => {
       const user = getUser(request)

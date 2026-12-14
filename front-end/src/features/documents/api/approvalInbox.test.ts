@@ -18,24 +18,26 @@ const manager: User = {
 }
 const query = { page: 0, size: 10 } as const
 
-it('blocks pending and pendingCount before any HTTP request outside mock mode', async () => {
+it('reads the unfiltered pending count from the real reviewer inbox', async () => {
   const requests: string[] = []
   server.use(
-    http.all('/api/*', ({ request }) => {
+    http.get('/api/documents/pending-approvals', ({ request }) => {
       requests.push(request.url)
-      return new HttpResponse(null, { status: 503 })
+      return HttpResponse.json({
+        content: [],
+        page: 0,
+        size: 10,
+        totalElements: 0,
+        totalPages: 0,
+        pendingCount: 3,
+      })
     }),
   )
-  for (const request of [
-    () => documentWorkflowApi.pending(query, manager),
-    () => documentWorkflowApi.pendingCount(manager),
-  ]) {
-    await expect(request()).rejects.toMatchObject({
-      name: 'ApprovalInboxUnavailableError',
-      message: 'Pending approvals are not available yet.',
-    })
-  }
-  expect(requests).toHaveLength(0)
+  await expect(documentWorkflowApi.pendingCount(manager)).resolves.toBe(3)
+  await expect(
+    documentWorkflowApi.pending(query, { ...manager, roles: ['EMPLOYEE'] }),
+  ).rejects.toThrow(/access required/i)
+  expect(requests).toHaveLength(1)
 })
 
 it('rejects incomplete pages when loading reviewer choices', async () => {

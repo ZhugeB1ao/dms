@@ -1,7 +1,3 @@
-import {
-  canLoadApprovalInbox,
-  inboxUnavailable,
-} from '@/features/documents/api/approvalInbox.ts'
 import { useCallback, useEffect } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
@@ -26,19 +22,6 @@ const loadTypes = (signal: AbortSignal) =>
 
 export default function PendingApprovalsPage() {
   const { user } = useAuth()
-  if (user && !canLoadApprovalInbox())
-    return (
-      <section className="p-6 sm:p-10">
-        <OverviewBackLink />
-        <h1 className="mb-4 text-3xl">Pending approvals</h1>
-        <p role="status" className="mb-4 text-neutral-400">
-          {inboxUnavailable}
-        </p>
-        <Link to="/documents" className="text-link">
-          Back to documents
-        </Link>
-      </section>
-    )
   return user ? (
     <PendingApprovalsList user={user} key={`${user.id}-${user.departmentId}`} />
   ) : null

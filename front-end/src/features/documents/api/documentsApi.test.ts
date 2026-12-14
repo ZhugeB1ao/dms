@@ -4,6 +4,7 @@ import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
 import { setupServer } from 'msw/node'
 import { delay, http, HttpResponse } from 'msw'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
+import { documentError } from '@/features/documents/api/documentErrors.ts'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -119,6 +120,7 @@ it('sends docTypeId on create/list and adapts real backend DocumentResponse & Hi
     http.get('/api/departments/active', () =>
       HttpResponse.json([{ id: 2, name: 'Phòng Hành chính', isActive: true }]),
     ),
+    http.get('/api/documents/:id/participants', () => HttpResponse.json([])),
     http.get('/api/documents/9/history', () =>
       HttpResponse.json([
         {
@@ -174,4 +176,61 @@ it('sends docTypeId on create/list and adapts real backend DocumentResponse & Hi
     occurredAt: '2026-12-14T10:00:00Z',
     action: undefined,
   })
+})
+
+it('exports blob with filter params, parses filename, and decodes blob error JSON', async () => {
+  let seenSearch = ''
+  server.use(
+    http.get('/api/documents/export', ({ request }) => {
+      const url = new URL(request.url)
+      seenSearch = url.search
+      if (url.searchParams.get('format') === 'pdf') {
+        return HttpResponse.json(
+          {
+            status: 400,
+            error: 'Bad Request',
+            message:
+              'Export exceeds the 5,000-row limit (found 5,120 rows). Please narrow your filters and try again.',
+          },
+          { status: 400 },
+        )
+      }
+      return new HttpResponse(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+        status: 200,
+        headers: {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition':
+            'attachment; filename="danh-sach-van-ban-20261214.xlsx"',
+        },
+      })
+    }),
+  )
+
+  const ok = await documentsApi.exportFile('xlsx', {
+    direction: 'OUTGOING',
+    status: 'PUBLISHED',
+    documentTypeId: 2,
+    departmentId: 3,
+    keyword: 'khen',
+  })
+  const query = new URLSearchParams(seenSearch)
+  expect(query.get('format')).toBe('xlsx')
+  expect(query.get('docTypeId')).toBe('2')
+  expect(query.get('direction')).toBe('OUTGOING')
+  expect(query.get('status')).toBe('PUBLISHED')
+  expect(query.get('departmentId')).toBe('3')
+  expect(query.get('keyword')).toBe('khen')
+  expect(query.has('page')).toBe(false)
+  expect(query.has('size')).toBe(false)
+  expect(ok.fileName).toBe('danh-sach-van-ban-20261214.xlsx')
+  expect(ok.blob.size).toBe(4)
+
+  await expect(
+    documentsApi.exportFile('pdf', { direction: 'OUTGOING' }).catch((err) => {
+      throw new Error(documentError(err).message)
+    }),
+  ).rejects.toThrow(
+    'Export exceeds the 5,000-row limit (found 5,120 rows). Please narrow your filters and try again.',
+  )
 })

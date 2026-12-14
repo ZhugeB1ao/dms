@@ -1,7 +1,3 @@
-import {
-  canLoadApprovalInbox,
-  inboxUnavailable,
-} from '@/features/documents/api/approvalInbox.ts'
 import { useCallback } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
@@ -109,18 +105,7 @@ function Overview({ user }: { user: User }) {
         </p>
       )}
       <div className="mt-6 grid gap-4 md:grid-cols-2">
-        {canUseApprovalInbox(user) && !canLoadApprovalInbox() && (
-          <section
-            className="rounded-xl border border-stroke p-5"
-            aria-label="Pending approvals"
-          >
-            <h2 className="font-medium">Pending approvals</h2>
-            <p role="status" className="mt-3 text-sm text-neutral-400">
-              {inboxUnavailable}
-            </p>
-          </section>
-        )}
-        {canUseApprovalInbox(user) && canLoadApprovalInbox() && (
+        {canUseApprovalInbox(user) && (
           <MetricCard
             title="Pending approvals"
             accent="text-amber-200"

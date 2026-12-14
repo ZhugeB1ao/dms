@@ -32,13 +32,13 @@ export const routes: RouteConfig[] = [
   {
     path: '/documents/pending-approvals',
     label: 'Pending approvals',
-    roles: ['MANAGER'],
+    roles: ['ADMIN', 'MANAGER'],
     showInSidebar: false,
   },
   {
     path: '/approvals',
     label: 'Pending approvals',
-    roles: ['MANAGER'],
+    roles: ['ADMIN', 'MANAGER'],
     showInSidebar: false,
   },
   { path: '/admin/approval-flows', label: 'Approval flows', roles: ['ADMIN'] },

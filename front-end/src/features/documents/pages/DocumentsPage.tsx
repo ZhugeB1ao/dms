@@ -1,7 +1,3 @@
-import {
-  canLoadApprovalInbox,
-  inboxUnavailable,
-} from '@/features/documents/api/approvalInbox.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
@@ -28,6 +24,7 @@ import {
   incomingStatuses,
   type DocumentDetail,
   type DocumentDirection,
+  type DocumentExportFormat,
 } from '@/features/documents/types.ts'
 import DocumentsTable from '@/features/documents/components/DocumentsTable.tsx'
 import DocumentFilters from '@/features/documents/components/DocumentFilters.tsx'
@@ -128,7 +125,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
       ],
     ),
   )
-  const canReview = canUseApprovalInbox(user) && canLoadApprovalInbox()
+  const canReview = canUseApprovalInbox(user)
   const registerIncoming = direction === 'INCOMING' && canRegisterIncoming(user)
   const approvals = useFetch(
     useCallback(
@@ -146,8 +143,14 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   >(null)
   const [actionError, setActionError] = useState('')
   const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [exportState, setExportState] = useState<{
+    key: string
+    format: DocumentExportFormat
+  } | null>(null)
   const busy = busyKey === queryString
+  const exporting = exportState?.key === queryString ? exportState.format : null
   const action = useRef<AbortController | null>(null)
+  const exportAction = useRef<AbortController | null>(null)
   // Past the last page (e.g. after a delete) the URL is moved back to it.
   const lastPage = list.data ? Math.max(0, list.data.totalPages - 1) : page
   const targetQuery =
@@ -168,7 +171,13 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
     if (originalQuery !== targetQuery)
       void navigate({ search: targetQuery, hash }, { replace: true })
   }, [originalQuery, targetQuery, hash, navigate])
-  useEffect(() => () => action.current?.abort(), [queryString])
+  useEffect(
+    () => () => {
+      action.current?.abort()
+      exportAction.current?.abort()
+    },
+    [queryString],
+  )
   const trimmedSearch = searchInput.trim()
   useEffect(() => {
     if (trimmedSearch === (keyword ?? '')) return
@@ -218,6 +227,44 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
       if (action.current === controller) setBusyKey(null)
     }
   }
+  async function exportDocuments(format: DocumentExportFormat) {
+    exportAction.current?.abort()
+    const controller = new AbortController()
+    exportAction.current = controller
+    setExportState({ key: queryString, format })
+    setActionError('')
+    try {
+      const { blob, fileName } = await documentsApi.exportFile(
+        format,
+        {
+          direction,
+          status,
+          documentTypeId,
+          departmentId,
+          overdueOnly,
+          keyword,
+        },
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      const url = URL.createObjectURL(blob)
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = fileName
+        document.body.append(link)
+        link.click()
+        link.remove()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setActionError(documentError(error).message)
+    } finally {
+      if (exportAction.current === controller) setExportState(null)
+    }
+  }
   return (
     <section className="p-6 sm:p-10 min-w-0">
       <OverviewBackLink />
@@ -226,11 +273,6 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
           {documentDirections[direction]} documents
         </h1>
         <div className="flex flex-wrap items-center gap-3">
-          {canUseApprovalInbox(user) && !canLoadApprovalInbox() && (
-            <p role="status" className="text-sm text-neutral-400">
-              {inboxUnavailable}
-            </p>
-          )}
           {canReview && (
             <Link
               className="button button--secondary !rounded-full inline-flex items-center gap-2"
@@ -301,15 +343,33 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         resultCount={data?.totalElements}
         resultNoun={['document', 'documents']}
         actions={
-          direction === 'INCOMING' && (
+          <>
+            {direction === 'INCOMING' && (
+              <Button
+                aria-pressed={!!overdueOnly}
+                className="!rounded-full"
+                onClick={() => change('overdueOnly', overdueOnly ? '' : 'true')}
+              >
+                Overdue only{overdueOnly ? ' ×' : ''}
+              </Button>
+            )}
             <Button
-              aria-pressed={!!overdueOnly}
+              variant="secondary"
               className="!rounded-full"
-              onClick={() => change('overdueOnly', overdueOnly ? '' : 'true')}
+              disabled={exporting !== null}
+              onClick={() => void exportDocuments('xlsx')}
             >
-              Overdue only{overdueOnly ? ' ×' : ''}
+              {exporting === 'xlsx' ? 'Exporting Excel…' : 'Export Excel'}
             </Button>
-          )
+            <Button
+              variant="secondary"
+              className="!rounded-full"
+              disabled={exporting !== null}
+              onClick={() => void exportDocuments('pdf')}
+            >
+              {exporting === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}
+            </Button>
+          </>
         }
         extraFilters={
           <DocumentFilters

@@ -4,25 +4,37 @@ import com.example.accountservice.grpc.AccountInfo;
 import com.example.documentservice.client.AccountClient;
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.AssigneeResponse;
 import com.example.documentservice.dto.DocumentResponse;
+import com.example.documentservice.dto.PendingApprovalsResponse;
+import com.example.documentservice.dto.ReviewerResponse;
 import com.example.documentservice.entity.ApprovalStep;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.DocumentDirection;
+import com.example.documentservice.entity.DocumentHistory;
 import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.entity.HistoryAction;
 import com.example.documentservice.repository.ApprovalStepRepository;
+import com.example.documentservice.repository.DocumentHistoryRepository;
+import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.NumberCounterRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BinaryOperator;
+import java.util.stream.Collectors;
 
 /**
  * Trình duyệt → duyệt/từ chối → cấp số và công bố → thu hồi. Thứ tự kiểm tra của mọi thao tác: xem được (404) →
@@ -51,6 +63,22 @@ public class WorkflowService {
     private final AccountClient accounts;
     private final CatalogClient catalog;
     private final ApprovalStepRepository steps;
+    private final DocumentRepository documentRepository;
+    private final DocumentHistoryRepository histories;
+
+    /** Tên của các tài khoản xuất hiện trên một văn bản người gọi xem được, vì các API văn bản chỉ trả id. */
+    public List<AssigneeResponse> participants(Caller caller, long id) {
+        Document d = documents.requireVisible(caller, id);
+        var ids = new LinkedHashSet<Long>();
+        ids.add(d.getOwnerId());
+        ids.add(d.getCurrentApproverId());
+        ids.add(d.getAssigneeId());
+        ids.add(d.getAssignedBy());
+        histories.findByDocumentIdOrderByIdAsc(id).forEach(h -> ids.add(h.getActorId()));
+        ids.remove(null);
+        return ids.stream().map(accounts::find).flatMap(Optional::stream)
+                .map(a -> new AssigneeResponse(a.getId(), a.getUsername())).toList();
+    }
 
     public DocumentResponse submit(Caller caller, long id, Long approverId, String comment) {
         var approver = approverId == null ? Optional.<AccountInfo>empty() : accounts.find(approverId).filter(AccountInfo::getActive);
@@ -143,6 +171,64 @@ public class WorkflowService {
             if (d.getDocTypeId() != docTypeId) throw error(HttpStatus.CONFLICT, "Document changed, please try again");
             return issue(caller, d, symbol, 1);
         });
+    }
+
+    /** "Chờ tôi duyệt" (US20, US21): đúng những văn bản người gọi bấm Phê duyệt được, trình sau đứng trước. */
+    // shortcut: lọc và sắp xếp cả hộp duyệt trong bộ nhớ; chuyển thành query nếu một hộp lên tới vài nghìn văn bản
+    public PendingApprovalsResponse pendingApprovals(Caller caller, DocumentDirection direction, Long docTypeId, int page, int size) {
+        if (!caller.isAdmin() && !"MANAGER".equals(caller.role())) {
+            throw error(HttpStatus.FORBIDDEN, "Only Admin or Manager can approve documents");
+        }
+        List<Document> pending = documentRepository.findAll(DocumentService.visibleToSpec(caller)
+                        .and((root, query, cb) -> cb.equal(root.get("status"), DocumentStatus.PENDING_PUBLICATION)))
+                .stream().filter(d -> canApprove(caller, d)).toList();
+        Map<Long, Instant> submitted = histories
+                .findByDocumentIdInAndAction(pending.stream().map(Document::getId).toList(), HistoryAction.SUBMIT).stream()
+                .collect(Collectors.toMap(DocumentHistory::getDocumentId, DocumentHistory::getCreatedAt,
+                        BinaryOperator.maxBy(Comparator.<Instant>naturalOrder())));
+        Comparator<Document> bySubmitTime = Comparator.comparing(d -> submitted.getOrDefault(d.getId(), d.getCreatedAt()));
+        List<Document> filtered = pending.stream()
+                .filter(d -> direction == null || d.getDirection() == direction)
+                .filter(d -> docTypeId == null || Objects.equals(d.getDocTypeId(), docTypeId))
+                .sorted(bySubmitTime.thenComparing(Document::getId).reversed())
+                .toList();
+        var names = new HashMap<Long, String>();
+        var content = filtered.stream().skip((long) page * size).limit(size)
+                .map(d -> new PendingApprovalsResponse.Item(DocumentResponse.from(d),
+                        names.computeIfAbsent(d.getOwnerId(), this::accountName),
+                        submitted.getOrDefault(d.getId(), d.getCreatedAt())))
+                .toList();
+        return new PendingApprovalsResponse(content, page, size, filtered.size(), (filtered.size() + size - 1) / size,
+                pending.size());
+    }
+
+    /** Cùng điều kiện với approve: đang chờ duyệt, không phải của chính mình, Admin hoặc đang giữ lượt. */
+    private static boolean canApprove(Caller caller, Document d) {
+        boolean awaiting = d.getCurrentApproverId() != null || d.getCurrentApproverDepartmentId() != null;
+        if (!awaiting || d.getDirection() == DocumentDirection.INCOMING || d.getOwnerId() == caller.id()) return false;
+        return caller.isAdmin() || (holdsTurn(caller, d)
+                && (d.getApprovalStep() != null || hasAuthority(caller.role(), caller.departmentId(), d)));
+    }
+
+    /**
+     * Người chọn được khi trình: chưa cấu hình thì Manager đang hoạt động của đơn vị ban hành, đã cấu hình thì người giữ
+     * cấp 1 (submit bỏ qua approverId trong trường hợp này). Người soạn không tự duyệt nên không có trong danh sách.
+     */
+    public List<ReviewerResponse> reviewers(Caller caller, long id) {
+        DocumentResponse d = documents.get(caller, id);
+        if (d.ownerId() != caller.id()) throw error(HttpStatus.FORBIDDEN, "Only the owner can submit this document");
+        if (d.status() != DocumentStatus.DRAFT) throw error(HttpStatus.CONFLICT, "Only a draft can be submitted");
+        var flow = steps.findByDocTypeIdAndDocumentIdIsNullOrderByStepOrder(d.docTypeId());
+        var level = flow.isEmpty() ? null : flow.get(0);
+        var candidates = level != null && level.getApproverUserId() != null
+                ? accounts.find(level.getApproverUserId()).filter(ApprovalFlowService::canApprove).stream().toList()
+                : accounts.listActive(level == null ? d.departmentId() : level.getApproverDepartmentId(), "MANAGER");
+        return candidates.stream().filter(a -> a.getId() != caller.id())
+                .map(a -> new ReviewerResponse(a.getId(), a.getUsername())).toList();
+    }
+
+    private String accountName(long id) {
+        return accounts.find(id).map(AccountInfo::getUsername).filter(name -> !name.isEmpty()).orElse("User #" + id);
     }
 
     private String symbolOf(long docTypeId) {

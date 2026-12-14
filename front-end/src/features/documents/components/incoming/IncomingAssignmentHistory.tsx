@@ -41,7 +41,7 @@ export default function IncomingAssignmentHistory({
           event.incomingAction === 'assign'
             ? event.assigneeName
               ? `Assigned to ${event.assigneeName}`
-              : 'Work assigned'
+              : 'Assigned for processing'
             : event.incomingAction === 'accept'
               ? 'Work accepted'
               : event.incomingAction === 'complete'

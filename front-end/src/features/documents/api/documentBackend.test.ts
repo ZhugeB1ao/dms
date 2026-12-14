@@ -6,7 +6,9 @@ import { documentsApi } from './documentsApi.ts'
 import { incomingDocumentsApi } from './incomingDocumentsApi.ts'
 import { documentWorkflowApi } from './documentWorkflowApi.ts'
 
-const server = setupServer()
+const server = setupServer(
+  http.get('/api/documents/:id/participants', () => HttpResponse.json([])),
+)
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())

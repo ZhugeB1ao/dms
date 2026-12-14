@@ -155,3 +155,23 @@ it.each([1, undefined])(
     ).toBe(false)
   },
 )
+
+it.each([1, undefined])(
+  'uses the issuing department for publication with version %s',
+  (version) => {
+    const ready = {
+      ...documentStore.documents[30],
+      version,
+      departmentId: 1,
+      status: 'READY_TO_PUBLISH',
+    }
+    const manager: User = { id: '11', departmentId: '1', roles: ['MANAGER'] }
+    expect(canRunWorkflowAction(manager, ready, 'publish')).toBe(true)
+    expect(
+      canRunWorkflowAction({ ...manager, departmentId: '2' }, ready, 'publish'),
+    ).toBe(false)
+    expect(
+      canRunWorkflowAction({ id: '1', roles: ['ADMIN'] }, ready, 'publish'),
+    ).toBe(true)
+  },
+)

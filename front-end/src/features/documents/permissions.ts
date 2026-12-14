@@ -92,7 +92,9 @@ export function canRunIncomingAction(
 }
 
 export function canUseApprovalInbox(user: User | null): boolean {
-  return user?.roles.includes('MANAGER') ?? false
+  return (
+    user?.roles.some((role) => role === 'ADMIN' || role === 'MANAGER') ?? false
+  )
 }
 
 export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
@@ -123,15 +125,10 @@ export function hasWorkflowAuthority(
   const issuingDepartment =
     user.roles.includes('MANAGER') &&
     user.departmentId === String(doc.departmentId)
-  if (action === 'recall') return admin || issuingDepartment
-  if (action === 'publish')
-    return mock ? doc.canPublish === true : admin || issuingDepartment
+  if (action === 'publish' || action === 'recall')
+    return admin || issuingDepartment
   if (action === 'approve' && owner) return false
-  // The original single-reviewer mock has no administrator override.
-  return (
-    holdsManagerTurn(user, doc) ||
-    (admin && (!mock || doc.approvalStep != null))
-  )
+  return admin || holdsManagerTurn(user, doc)
 }
 
 export function holdsManagerTurn(
@@ -158,9 +155,12 @@ export function canRunWorkflowAction(
   action: WorkflowCommand['action'],
 ): boolean {
   if (!hasWorkflowAuthority(user, doc, action)) return false
-  if (doc.version !== undefined || action === 'submit' || action === 'recall')
+  if (
+    doc.status !== 'PENDING_PUBLICATION' ||
+    action === 'submit' ||
+    action === 'recall'
+  )
     return doc.status === workflowSourceStatus[action]
-  if (doc.status !== 'PENDING_PUBLICATION') return false
   const awaiting = doc.reviewerId != null || doc.reviewerDepartmentId != null
   return action === 'publish' ? !awaiting : awaiting
 }
