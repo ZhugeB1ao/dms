@@ -117,6 +117,7 @@ services:
       CATEGORY_SERVICE_URL: http://category-service:8080
       ACCOUNT_GRPC_HOST: account-service
       ORGANIZATION_SERVICE_URL: http://organization-service:8083
+      DEPARTMENT_SERVICE_URL: http://department-service:8082
       MINIO_ENDPOINT: http://minio:9000
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:3000}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}

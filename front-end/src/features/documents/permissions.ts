@@ -120,6 +120,7 @@ export function canRunWorkflowAction(
 const activeOutgoingStatuses = new Set([
   'DRAFT',
   'PENDING_APPROVAL',
+  'PENDING_PUBLICATION',
   'READY_TO_PUBLISH',
   'PUBLISHED',
 ])

@@ -22,10 +22,10 @@ import java.util.Optional;
  */
 @Component
 public class CatalogClient {
-    public enum Type { DOC_TYPE, URGENCY, CONFIDENTIALITY }
+    public enum Type { DOC_TYPE, URGENCY, CONFIDENTIALITY, SEND_METHOD }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Item(Long id, String code, String symbol) {}
+    private record Item(Long id, String code, String name, String symbol) {}
 
     private final RestClient http;
 
@@ -56,6 +56,11 @@ public class CatalogClient {
     /** Ký hiệu loại văn bản dùng trong số hiệu (vd. QĐ), không có ký hiệu thì dùng mã. Empty nếu loại không còn hoạt động. */
     public Optional<String> docTypeSymbol(long id) {
         return findActive(Type.DOC_TYPE, id).map(i -> i.symbol() == null || i.symbol().isBlank() ? i.code() : i.symbol());
+    }
+
+    /** Tên hiển thị của danh mục đang hoạt động (vd. phương thức gửi), fallback sang mã nếu tên trống. */
+    public Optional<String> activeName(Type type, long id) {
+        return findActive(type, id).map(i -> i.name() == null || i.name().isBlank() ? i.code() : i.name());
     }
 
     /** @throws ResponseStatusException 503 nếu category-service không trả lời, để không nhầm với "danh mục không hợp lệ" */

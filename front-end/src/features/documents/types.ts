@@ -8,6 +8,7 @@ export const documentDirections: Record<DocumentDirection, string> = {
 export const documentStatuses: Record<string, string> = {
   DRAFT: 'Draft',
   PENDING_APPROVAL: 'Pending approval',
+  PENDING_PUBLICATION: 'Pending publication',
   READY_TO_PUBLISH: 'Ready to publish',
   PUBLISHED: 'Published',
   REJECTED: 'Rejected',

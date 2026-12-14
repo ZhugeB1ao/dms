@@ -134,7 +134,7 @@ class DocumentApiIntegrationTest {
 
     @Test
     void create_inactiveOrUnknownCategory_400_andNothingSaved() throws Exception {
-        for (var type : CatalogClient.Type.values()) {
+        for (var type : List.of(CatalogClient.Type.DOC_TYPE, CatalogClient.Type.URGENCY, CatalogClient.Type.CONFIDENTIALITY)) {
             when(catalog.isActive(any(), anyLong())).thenReturn(true);
             when(catalog.isActive(type, type == CatalogClient.Type.DOC_TYPE ? 1L : type == CatalogClient.Type.URGENCY ? 2L : 3L)).thenReturn(false);
             mvc.perform(as(OWNER, post("/api/documents")).content(body("INTERNAL", "x")))

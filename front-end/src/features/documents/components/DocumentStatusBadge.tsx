@@ -24,7 +24,9 @@ export default function DocumentStatusBadge({
   const color =
     status === 'DRAFT'
       ? 'text-amber-200 bg-amber-950/50'
-      : status === 'READY_TO_PUBLISH' || status === 'PENDING_APPROVAL'
+      : status === 'READY_TO_PUBLISH' ||
+          status === 'PENDING_APPROVAL' ||
+          status === 'PENDING_PUBLICATION'
         ? 'text-sky-200 bg-sky-950/50'
         : status === 'PUBLISHED'
           ? 'text-emerald-200 bg-emerald-950/50'

@@ -122,6 +122,7 @@ services:
       CATEGORY_SERVICE_URL: http://category-service:8080
       ACCOUNT_GRPC_HOST: account-service
       ORGANIZATION_SERVICE_URL: http://organization-service:8083
+      DEPARTMENT_SERVICE_URL: http://department-service:8082
       # Service noi chuyen voi MinIO qua mang noi bo...
       MINIO_ENDPOINT: http://minio:9000
       # ...nhung presigned URL tra cho trinh duyet phai ky theo dia chi cong khai.

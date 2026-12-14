@@ -89,4 +89,11 @@ class CatalogClientTest {
         assertThatThrownBy(() -> unreachable.isActive(CatalogClient.Type.DOC_TYPE, 1))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
     }
+
+    @Test
+    void activeName_returnsDisplayNameOrCodeFallback_forSendMethod() {
+        assertThat(client.activeName(CatalogClient.Type.SEND_METHOD, 1)).contains("Khẩn");
+        assertThat(lastQuery).isEqualTo("type=SEND_METHOD");
+        assertThat(client.activeName(CatalogClient.Type.SEND_METHOD, 99)).isEmpty();
+    }
 }

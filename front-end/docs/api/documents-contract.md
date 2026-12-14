@@ -91,7 +91,9 @@ Read the record, attachments and history using the existing document ID and read
 
 The mock registers file and metadata together. The file is optional and uses the existing attachment limits. The original number is the sender's reference. The BE-5 OpenAPI will determine wire names, unique-number rules, upload semantics and real permissions. These mock endpoints are unverified against staging.
 
-## FS-5 outgoing recipients & reply links mock
+## FS-5 outgoing recipients & reply links
+
+Backend endpoints are implemented in `document-service` (`OutgoingDocumentController` / `OutgoingDocumentService` with Flyway migration `V12__create_outgoing_recipients_and_links.sql`) matching this contract, with `PENDING_PUBLICATION` also treated as an active pre-publication status on both backend and frontend.
 
 With `VITE_ENABLE_MOCKS=true`, seeded outgoing document `id=33` (`PUBLISHED`) includes 2 recipients (1 internal `SENT` department and 1 external `PENDING` organization) and 2 `REPLY` links to incoming documents `id=5` and `id=9`.
 

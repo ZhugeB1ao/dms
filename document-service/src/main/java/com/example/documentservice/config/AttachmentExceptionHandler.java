@@ -29,13 +29,22 @@ public class AttachmentExceptionHandler {
 
     @ExceptionHandler(FieldConflictException.class)
     public ResponseEntity<Map<String, Object>> handleFieldConflict(FieldConflictException ex) {
-        HttpStatus status = HttpStatus.CONFLICT;
-        String message = ex.getMessage() == null ? status.getReasonPhrase() : ex.getMessage();
+        return fieldErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), ex.getFieldErrors());
+    }
+
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<Map<String, Object>> handleFieldValidation(FieldValidationException ex) {
+        return fieldErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), ex.getFieldErrors());
+    }
+
+    private static ResponseEntity<Map<String, Object>> fieldErrorResponse(
+            HttpStatus status, String rawMessage, Map<String, String> fieldErrors) {
+        String message = rawMessage == null ? status.getReasonPhrase() : rawMessage;
         return ResponseEntity.status(status).body(Map.of(
                 "status", status.value(),
                 "error", status.getReasonPhrase(),
                 "message", message,
-                "fieldErrors", ex.getFieldErrors()
+                "fieldErrors", fieldErrors
         ));
     }
 

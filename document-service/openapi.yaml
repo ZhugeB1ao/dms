@@ -34,6 +34,8 @@ tags:
     Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
     Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
     người được giao, người đăng ký và ADMIN.
+- name: Outgoing
+  description: Nơi nhận công văn đi (phòng ban nội bộ hoặc cơ quan ngoài) và liên kết trả lời công văn đến.
 paths:
   /api/documents/{id}:
     get:
@@ -1198,6 +1200,272 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/PageResponseDocumentResponse"
+  /api/documents/{id}/recipients:
+    get:
+      tags:
+      - Outgoing
+      summary: Danh sách nơi nhận của công văn đi
+      operationId: listRecipients
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Danh sách nơi nhận
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentRecipientResponse"
+        "400":
+          description: Văn bản không phải hướng OUTGOING
+        "401":
+          description: Chưa đăng nhập
+        "404":
+          description: Không có văn bản, đã xóa, hoặc người gọi không được xem
+    post:
+      tags:
+      - Outgoing
+      summary: Thêm nơi nhận công văn đi (chọn đúng một phòng ban nội bộ hoặc cơ quan ngoài)
+      operationId: addRecipient
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipientRequest"
+        required: true
+      responses:
+        "201":
+          description: Đã thêm nơi nhận
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentRecipientResponse"
+        "400":
+          description: Sai hướng văn bản, thiếu/trùng đối tượng nhận, hoặc danh mục ngưng hoạt động
+        "401":
+          description: Chưa đăng nhập
+        "403":
+          description: Không có quyền cập nhật công văn đi
+        "404":
+          description: Không có văn bản, đã xóa, hoặc người gọi không được xem
+        "409":
+          description: Trạng thái không cho phép hoặc trùng nơi nhận
+        "503":
+          description: Không gọi được department/organization/category-service
+  /api/documents/{id}/recipients/{recipientId}:
+    put:
+      tags:
+      - Outgoing
+      summary: Cập nhật nơi nhận chưa gửi của công văn đi
+      operationId: updateRecipient
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: recipientId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipientRequest"
+        required: true
+      responses:
+        "200":
+          description: Nơi nhận sau cập nhật
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentRecipientResponse"
+        "400":
+          description: Dữ liệu nơi nhận không hợp lệ
+        "401":
+          description: Chưa đăng nhập
+        "403":
+          description: Không có quyền cập nhật công văn đi
+        "404":
+          description: Không tìm thấy văn bản hoặc nơi nhận
+        "409":
+          description: Nơi nhận đã gửi hoặc trùng nơi nhận
+        "503":
+          description: Không gọi được department/organization/category-service
+    delete:
+      tags:
+      - Outgoing
+      summary: Xóa nơi nhận chưa gửi của công văn đi
+      operationId: removeRecipient
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: recipientId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: Đã xóa nơi nhận
+        "401":
+          description: Chưa đăng nhập
+        "403":
+          description: Không có quyền cập nhật công văn đi
+        "404":
+          description: Không tìm thấy văn bản hoặc nơi nhận
+        "409":
+          description: Nơi nhận đã gửi
+  /api/documents/{id}/recipients/{recipientId}/sent:
+    patch:
+      tags:
+      - Outgoing
+      summary: Đánh dấu nơi nhận đã gửi (chỉ khi công văn đi đã PUBLISHED)
+      operationId: markRecipientSent
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: recipientId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkSentRequest"
+      responses:
+        "200":
+          description: Nơi nhận đã chuyển trạng thái SENT
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentRecipientResponse"
+        "400":
+          description: Ngày gửi không hợp lệ
+        "401":
+          description: Chưa đăng nhập
+        "403":
+          description: Không có quyền cập nhật công văn đi
+        "404":
+          description: Không tìm thấy văn bản hoặc nơi nhận
+        "409":
+          description: Văn bản chưa PUBLISHED hoặc nơi nhận đã được đánh dấu gửi
+  /api/documents/{id}/links:
+    get:
+      tags:
+      - Outgoing
+      summary: Danh sách liên kết trả lời (repliedTo cho công văn đi, repliedBy cho công văn đến)
+      operationId: listLinks
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Các liên kết mà người gọi được quyền xem
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentLinksResponse"
+        "401":
+          description: Chưa đăng nhập
+        "404":
+          description: Không có văn bản, đã xóa, hoặc người gọi không được xem
+    post:
+      tags:
+      - Outgoing
+      summary: Liên kết công văn đi trả lời công văn đến
+      operationId: addReplyLink
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentLinkRequest"
+        required: true
+      responses:
+        "201":
+          description: Đã tạo liên kết REPLY
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentReplyLinkResponse"
+        "400":
+          description: Sai linkType, tự liên kết, hoặc văn bản đích không phải INCOMING
+        "401":
+          description: Chưa đăng nhập
+        "403":
+          description: Không có quyền sửa công văn đi hoặc xem văn bản đến đích
+        "404":
+          description: Không tìm thấy văn bản nguồn hoặc đích
+        "409":
+          description: Liên kết REPLY đã tồn tại
+  /api/documents/{id}/links/{linkId}:
+    delete:
+      tags:
+      - Outgoing
+      summary: Gỡ liên kết trả lời của công văn đi
+      operationId: removeReplyLink
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: linkId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: Đã gỡ liên kết
+        "401":
+          description: Chưa đăng nhập
+        "403":
+          description: Không có quyền cập nhật công văn đi
+        "404":
+          description: Không tìm thấy văn bản hoặc liên kết
 components:
   schemas:
     AttachmentResponse:
@@ -1698,6 +1966,127 @@ components:
           format: int64
         name:
           type: string
+    RecipientRequest:
+      type: object
+      properties:
+        departmentId:
+          type: integer
+          format: int64
+        organizationId:
+          type: integer
+          format: int64
+        sendMethodId:
+          type: integer
+          format: int64
+    MarkSentRequest:
+      type: object
+      properties:
+        sentDate:
+          type: string
+          format: date
+    DocumentRecipientResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        documentId:
+          type: integer
+          format: int64
+        departmentId:
+          type: integer
+          format: int64
+        departmentName:
+          type: string
+        organizationId:
+          type: integer
+          format: int64
+        organizationName:
+          type: string
+        sendMethodId:
+          type: integer
+          format: int64
+        sendMethodName:
+          type: string
+        dispatchStatus:
+          type: string
+          enum:
+          - PENDING
+          - SENT
+        sentDate:
+          type: string
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+    DocumentLinkRequest:
+      type: object
+      properties:
+        targetDocumentId:
+          type: integer
+          format: int64
+        linkType:
+          type: string
+    RelatedDocument:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        direction:
+          type: string
+          enum:
+          - INCOMING
+          - OUTGOING
+          - INTERNAL
+        summary:
+          type: string
+        documentNumber:
+          type: string
+        originalNumber:
+          type: string
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - PENDING_PUBLICATION
+          - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
+    DocumentReplyLinkResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        sourceDocumentId:
+          type: integer
+          format: int64
+        targetDocumentId:
+          type: integer
+          format: int64
+        linkType:
+          type: string
+          enum:
+          - REPLY
+        createdAt:
+          type: string
+          format: date-time
+        relatedDocument:
+          $ref: "#/components/schemas/RelatedDocument"
+    DocumentLinksResponse:
+      type: object
+      properties:
+        repliedTo:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocumentReplyLinkResponse"
+        repliedBy:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocumentReplyLinkResponse"
   securitySchemes:
     bearerAuth:
       type: http

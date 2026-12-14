@@ -88,6 +88,7 @@ it.each([
     for (const status of [
       'DRAFT',
       'PENDING_APPROVAL',
+      'PENDING_PUBLICATION',
       'READY_TO_PUBLISH',
       'PUBLISHED',
     ]) {
