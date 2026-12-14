@@ -15,6 +15,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -26,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,7 +48,9 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(refreshTokenRepository, accounts, jwtService, passwordEncoder);
+        authService = new AuthService(refreshTokenRepository, accounts, jwtService, passwordEncoder,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+        lenient().when(refreshTokenRepository.findUserIdByTokenHash(any())).thenReturn(Optional.of(1L));
         account = AccountInfo.newBuilder()
                 .setId(1L)
                 .setUsername("u")
@@ -106,7 +112,7 @@ class AuthServiceTest {
     @Test
     void refreshRotatesTokenAndMarksOldOneRevokedAndReplaced() {
         RefreshToken old = storedToken(Instant.now().plusSeconds(60));
-        when(refreshTokenRepository.findByTokenHash(SHA256_OF_ABC)).thenReturn(Optional.of(old));
+        when(refreshTokenRepository.findByTokenHashForUpdate(SHA256_OF_ABC)).thenReturn(Optional.of(old));
         when(accounts.find(1L)).thenReturn(Optional.of(account));
         when(jwtService.generateAccessToken(account)).thenReturn("access2");
         when(refreshTokenRepository.save(any())).thenAnswer(inv -> {
@@ -127,29 +133,41 @@ class AuthServiceTest {
     void refreshWithAlreadyUsedTokenBumpsTokenVersion() {
         RefreshToken old = storedToken(Instant.now().plusSeconds(60));
         old.setRevokedAt(Instant.now());
-        when(refreshTokenRepository.findByTokenHash(SHA256_OF_ABC)).thenReturn(Optional.of(old));
+        when(refreshTokenRepository.findByTokenHashForUpdate(SHA256_OF_ABC)).thenReturn(Optional.of(old));
+        when(accounts.find(1L)).thenReturn(Optional.of(account));
 
         assertEquals(HttpStatus.UNAUTHORIZED, statusOf(assertThrows(ResponseStatusException.class,
                 () -> authService.refreshToken(new RefreshTokenRequest("abc")))));
         verify(accounts).bumpTokenVersion(1L);
-        verify(accounts, never()).find(1L);
+    }
+
+    @Test
+    void reusedTokenFromAnEarlierSessionDoesNotRevokeTheCurrentOne() {
+        RefreshToken old = storedToken(Instant.now().plusSeconds(60));
+        old.setRevokedAt(Instant.now());
+        when(refreshTokenRepository.findByTokenHashForUpdate(SHA256_OF_ABC)).thenReturn(Optional.of(old));
+        when(accounts.find(1L)).thenReturn(Optional.of(account.toBuilder().setTokenVersion(1).build()));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, statusOf(assertThrows(ResponseStatusException.class,
+                () -> authService.refreshToken(new RefreshTokenRequest("abc")))));
+        verify(accounts, never()).bumpTokenVersion(1L);
     }
 
     @Test
     void refreshRejectsBlankUnknownExpiredInactiveAndStaleVersionTokens() {
-        when(refreshTokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        when(refreshTokenRepository.findByTokenHashForUpdate(any())).thenReturn(Optional.empty());
 
         assertEquals(HttpStatus.BAD_REQUEST, statusOf(assertThrows(ResponseStatusException.class,
                 () -> authService.refreshToken(new RefreshTokenRequest(" ")))));
         assertEquals(HttpStatus.UNAUTHORIZED, statusOf(assertThrows(ResponseStatusException.class,
                 () -> authService.refreshToken(new RefreshTokenRequest("nope")))));
 
-        when(refreshTokenRepository.findByTokenHash(SHA256_OF_ABC))
+        when(refreshTokenRepository.findByTokenHashForUpdate(SHA256_OF_ABC))
                 .thenReturn(Optional.of(storedToken(Instant.now().minusSeconds(1))));
         assertEquals(HttpStatus.UNAUTHORIZED, statusOf(assertThrows(ResponseStatusException.class,
                 () -> authService.refreshToken(new RefreshTokenRequest("abc")))));
 
-        when(refreshTokenRepository.findByTokenHash(SHA256_OF_ABC))
+        when(refreshTokenRepository.findByTokenHashForUpdate(SHA256_OF_ABC))
                 .thenReturn(Optional.of(storedToken(Instant.now().plusSeconds(60))));
         when(accounts.find(1L)).thenReturn(Optional.of(account.toBuilder().setActive(false).build()));
         assertEquals(HttpStatus.FORBIDDEN, statusOf(assertThrows(ResponseStatusException.class,
@@ -163,7 +181,7 @@ class AuthServiceTest {
     @Test
     void logoutRevokesRefreshTokenAndBumpsTokenVersion() {
         RefreshToken token = storedToken(Instant.now().plusSeconds(60));
-        when(refreshTokenRepository.findByTokenHash(SHA256_OF_ABC)).thenReturn(Optional.of(token));
+        when(refreshTokenRepository.findByTokenHashForUpdate(SHA256_OF_ABC)).thenReturn(Optional.of(token));
 
         authService.logout(new RefreshTokenRequest("abc"));
 
