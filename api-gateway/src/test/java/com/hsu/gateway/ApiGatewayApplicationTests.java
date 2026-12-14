@@ -4,6 +4,7 @@ import com.hsu.gateway.filter.JwtAuthFilter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.RouteProperties;
@@ -17,11 +18,17 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiGatewayApplicationTests {
 
 	@Autowired
@@ -36,6 +43,11 @@ class ApiGatewayApplicationTests {
 
 	@Autowired
 	private ApplicationContext applicationContext;
+
+	@Value("${local.server.port}")
+	int port;
+
+	final HttpClient http = HttpClient.newHttpClient();
 
 	@Test
 	void contextLoads() {
@@ -124,6 +136,24 @@ class ApiGatewayApplicationTests {
 	void rateLimitFilterIsNotRegistered() {
 		assertThat(applicationContext.getBeanNamesForType(OncePerRequestFilter.class))
 				.doesNotContain("rateLimitFilter");
+	}
+
+	@Test
+	void actuatorOnlyExposesMinimalHealthWithoutDetails() throws Exception {
+		for (String path : new String[]{"/actuator/gateway/routes", "/actuator/info", "/actuator/metrics"}) {
+			HttpResponse<String> blocked = http.send(
+					HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build(),
+					HttpResponse.BodyHandlers.ofString()
+			);
+			assertEquals(401, blocked.statusCode(), path);
+		}
+
+		HttpResponse<String> healthRes = http.send(
+				HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health")).GET().build(),
+				HttpResponse.BodyHandlers.ofString()
+		);
+		assertEquals(200, healthRes.statusCode());
+		assertFalse(healthRes.body().contains("components"), healthRes.body());
 	}
 
 }

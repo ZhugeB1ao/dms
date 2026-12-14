@@ -20,11 +20,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class AppConfig implements WebMvcConfigurer {
 
+    private final GatewayIdentity identity;
+
     @Value("${app.security.gateway-secret:}")
     private String gatewaySecret;
 
+    public AppConfig(@Value("${identity.signing-key:}") String signingKey) {
+        this.identity = new GatewayIdentity(signingKey);
+    }
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new AccountAccessInterceptor(gatewaySecret)).addPathPatterns("/api/accounts", "/api/accounts/**");
+        registry.addInterceptor(new AccountAccessInterceptor(identity, gatewaySecret))
+                .addPathPatterns("/api/accounts", "/api/accounts/**");
     }
 }

@@ -13,6 +13,8 @@ spring:
       server:
         webmvc:
           routes:
+          # Phân quyền: ADMIN dùng mọi route. Với role khác, gateway khóa /api/files và các API quản trị của /api/ai
+          # (RoleAccessPolicy); các route còn lại do service phía sau kiểm role.
           # ── Auth Service: xác thực & người dùng ─────────────────────────
           - id: auth-service
             uri: ${AUTH_SERVICE_URL:http://localhost:8081}
@@ -55,9 +57,17 @@ spring:
 
           # ── Document Service: quản lý văn bản, hồ sơ & tệp đính kèm (:8085) ────
           - id: file-service
-            uri: ${DOCUMENT_SERVICE_URL:${FILE_SERVICE_URL:http://localhost:8085}}
+            uri: ${DOCUMENT_SERVICE_URL:http://localhost:8085}
             predicates:
               - Path=/api/documents, /api/documents/**, /api/dossiers, /api/dossiers/**
+            filters:
+              - RemoveRequestHeader=Origin
+
+          # ── File Service: kho tệp và OCR của chatbot (:8086, chỉ ADMIN) ─
+          - id: file-storage-service
+            uri: ${FILE_SERVICE_URL:http://localhost:8086}
+            predicates:
+              - Path=/api/files, /api/files/**
             filters:
               - RemoveRequestHeader=Origin
 
@@ -79,6 +89,11 @@ spring:
             filters:
               - StripPrefix=2
               - RemoveRequestHeader=Origin
+          streaming-media-types:
+            - text/event-stream
+            - application/stream+json
+            - application/x-ndjson
+            - audio/mpeg
 server:
   port: ${SERVER_PORT:9090}
   tomcat:
@@ -88,16 +103,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,gateway,metrics
+        include: health
   endpoint:
     health:
-      # /health cong khai (qua nginx) chi tra status, khong lo chi tiet thanh phan.
-      show-details: when-authorized
-    gateway:
-      access: unrestricted
-  info:
-    env:
-      enabled: true
+      show-details: never
 
 info:
   app:
@@ -105,8 +114,36 @@ info:
     version: 1.0.0
     description: API Gateway proxy cho file-service và ai-service
 
+identity:
+  # Khóa HMAC gateway dùng để ký danh tính (X-User-Sig); account-service, file-service, ai-service dùng cùng khóa để kiểm.
+  # Để trống thì gateway không ký: file-service và ai-service từ chối mọi yêu cầu.
+  signing-key: ${IDENTITY_SIGNING_KEY:}
+
 gateway:
   shared-secret: ${GATEWAY_SHARED_SECRET:}
+  # Swagger UI gom tài liệu API của các service tại http://localhost:9090/swagger-ui.html (công khai, không cần token;
+  # "Try it out" cần Authorize bằng access token). Triển khai thật nên đặt GATEWAY_DOCS_ENABLED=false.
+  docs:
+    enabled: ${GATEWAY_DOCS_ENABLED:true}
+    sources:
+      - name: auth
+        title: Auth Service
+        url: ${AUTH_SERVICE_URL:http://localhost:8081}/v3/api-docs
+        include: [/api/auth]
+      - name: accounts
+        title: Account Service
+        url: ${ACCOUNT_SERVICE_URL:http://localhost:8084}/v3/api-docs
+        include: [/api/accounts]
+      - name: files
+        title: File Service
+        url: ${FILE_SERVICE_URL:http://localhost:8086}/v3/api-docs
+        include: [/api/files]
+      - name: ai
+        title: AI Service
+        url: ${AI_SERVICE_URL:http://localhost:8000}/openapi.json
+        path-prefix: /api/ai   # ai-service bị StripPrefix=2 nên spec gốc không có /api/ai
+        include: [/api/ai/]
+
   cors:
     allowed-origins: ${GATEWAY_CORS_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:5174}
 
