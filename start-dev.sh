@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # HSU Document Management System - Runner Script Môi Trường Dev Cục Bộ
-# Khởi chạy: FE (Vite) + 7 Microservices (Java/Spring Boot) + 6 Databases (Docker)
-# Loại trừ: OCR & AI (ai-service) để tối ưu RAM/CPU.
-# Toàn bộ dịch vụ chạy 100% trong thư mục docs/ độc lập.
+# Chỉ chạy Databases/Infra (Postgres, RabbitMQ, MinIO, Qdrant) qua Docker.
+# Toàn bộ Service (7 Java + ocr-worker + ai-service + FE Vite) chạy trực tiếp trên máy.
+# Tùy chọn: --no-ai (bỏ ai-service & qdrant), --lite (bỏ cả ocr-worker & ai-service).
 # ==============================================================================
 
 set -eo pipefail
@@ -12,6 +12,8 @@ DOCS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="$DOCS_DIR/.logs"
 PID_FILE="$LOG_DIR/dev.pids"
 COMPOSE_FILE="$DOCS_DIR/docker-compose.db.yml"
+RUN_OCR=1
+RUN_AI=1
 
 # Màu hiển thị console
 CYAN='\033[0;36m'
@@ -22,6 +24,17 @@ BOLD='\033[1m'
 NC='\033[0m' # No Color
 
 mkdir -p "$LOG_DIR"
+
+# Nạp biến môi trường từ docs/.env nếu có (VD: GROQ_API_KEY, GEMINI_API_KEY, ELEVENLABS_API_KEY)
+load_env() {
+  if [ -f "$DOCS_DIR/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$DOCS_DIR/.env"
+    set +a
+    echo -e "${CYAN}→ Đã nạp cấu hình từ:${NC} ${GREEN}$DOCS_DIR/.env${NC}"
+  fi
+}
 
 # ------------------------------------------------------------------------------
 # 1. Phát hiện Java 21
@@ -74,12 +87,17 @@ check_docker() {
 # 3. Khởi động Databases qua Docker
 # ------------------------------------------------------------------------------
 start_databases() {
-  echo -e "\n${BOLD}${CYAN}=== [1/3] KHỞI ĐỘNG CÁC DATABASE TRÊN DOCKER ===${NC}"
+  echo -e "\n${BOLD}${CYAN}=== [1/4] KHỞI ĐỘNG CÁC DATABASE & INFRA TRÊN DOCKER ===${NC}"
   docker compose -f "$COMPOSE_FILE" up -d --wait
   docker compose -f "$DOCS_DIR/docker-compose.yml" up -d minio minio-init
+  if [ "$RUN_AI" -eq 1 ]; then
+    docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai up -d qdrant
+  fi
 
-  echo -n "Đang kiểm tra kết nối PostgreSQL, RabbitMQ & MinIO"
+  echo -n "Đang kiểm tra kết nối PostgreSQL, RabbitMQ, MinIO"
+  [ "$RUN_AI" -eq 1 ] && echo -n " & Qdrant"
   local ports=(5433 5434 5435 5436 5437 5438 5672 9000)
+  [ "$RUN_AI" -eq 1 ] && ports+=(6333)
   for port in "${ports[@]}"; do
     local ok=0
     for i in {1..20}; do
@@ -90,7 +108,7 @@ start_databases() {
       echo -n "."
       sleep 1
     done
-    [ "$ok" -eq 1 ] || { echo -e "\n${RED}[LỖI] Cổng DB/RabbitMQ/MinIO $port không sẵn sàng.${NC}"; exit 1; }
+    [ "$ok" -eq 1 ] || { echo -e "\n${RED}[LỖI] Cổng DB/Infra $port không sẵn sàng.${NC}"; exit 1; }
   done
   echo -e " ${GREEN}SẴN SÀNG!${NC}"
   echo -e "  • category_db:     ${GREEN}localhost:5433${NC}"
@@ -101,6 +119,7 @@ start_databases() {
   echo -e "  • document_db:     ${GREEN}localhost:5438${NC}"
   echo -e "  • rabbitmq:        ${GREEN}localhost:5672${NC} (UI :15672)"
   echo -e "  • minio:           ${GREEN}localhost:9000${NC} (console :9001)"
+  [ "$RUN_AI" -eq 1 ] && echo -e "  • qdrant:          ${GREEN}localhost:6333${NC}"
 }
 
 # ------------------------------------------------------------------------------
@@ -148,9 +167,10 @@ start_backend() {
   trap 'cleanup; exit 130' INT
   trap 'cleanup; exit 143' TERM
   trap cleanup EXIT
-  echo -e "\n${BOLD}${CYAN}=== [2/3] KHỞI ĐỘNG CÁC SERVICE BACKEND (JAVA) ===${NC}"
+  echo -e "\n${BOLD}${CYAN}=== [2/4] KHỞI ĐỘNG CÁC SERVICE BACKEND (JAVA) ===${NC}"
   : > "$PID_FILE"
   local gw_secret="${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}"
+  local internal_token="${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}"
 
   echo -e "  • Đang chạy ${BOLD}auth-service${NC} (Port 8081, gRPC 9091)..."
   run_java_service "auth" "$DOCS_DIR/auth-service" \
@@ -222,6 +242,7 @@ start_backend() {
     "RABBITMQ_PORT=${RABBITMQ_PORT:-5672}" \
     "RABBITMQ_USER=${RABBITMQ_USER:-guest}" \
     "RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}" \
+    "INTERNAL_TOKEN=$internal_token" \
     "APP_OCR_ENGINE=${APP_OCR_ENGINE:-tesseract}"
 
   echo -e "  • Đang chạy ${BOLD}api-gateway${NC} (Port 9090)..."
@@ -233,6 +254,7 @@ start_backend() {
     "DEPARTMENT_SERVICE_URL=http://localhost:8082" \
     "ORGANIZATION_SERVICE_URL=http://localhost:8083" \
     "DOCUMENT_SERVICE_URL=http://localhost:8085" \
+    "AI_SERVICE_URL=http://localhost:8000" \
     "AUTH_GRPC_HOST=localhost" \
     "AUTH_GRPC_PORT=9091" \
     "GATEWAY_SHARED_SECRET=$gw_secret"
@@ -255,6 +277,97 @@ start_backend() {
 }
 
 # ------------------------------------------------------------------------------
+# 5b. Khởi động các dịch vụ Python (ocr-worker & ai-service) trực tiếp qua .venv
+# ------------------------------------------------------------------------------
+ensure_python_venv() {
+  local dir="$1"
+  local name
+  name="$(basename "$dir")"
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo -e "${RED}[LỖI] Không tìm thấy python3 trên máy. Cài Python 3.12+ hoặc chạy với --lite.${NC}"
+    exit 1
+  fi
+
+  if [ ! -x "$dir/.venv/bin/python" ]; then
+    echo -e "  • Tạo virtualenv & cài thư viện cho ${BOLD}$name${NC} (chỉ làm lần đầu)..."
+    python3 -m venv "$dir/.venv"
+    if command -v uv >/dev/null 2>&1; then
+      uv pip install --python "$dir/.venv/bin/python" -r "$dir/requirements.txt"
+    else
+      "$dir/.venv/bin/pip" install --upgrade pip >/dev/null
+      "$dir/.venv/bin/pip" install -r "$dir/requirements.txt"
+    fi
+  fi
+}
+
+start_python_services() {
+  if [ "$RUN_OCR" -eq 0 ] && [ "$RUN_AI" -eq 0 ]; then
+    return 0
+  fi
+
+  echo -e "\n${BOLD}${CYAN}=== [3/4] KHỞI ĐỘNG PYTHON SERVICES (OCR & AI) ===${NC}"
+  local gw_secret="${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}"
+  local internal_token="${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}"
+  local amqp_url="amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@localhost:5672/"
+
+  if [ "$RUN_OCR" -eq 1 ]; then
+    ensure_python_venv "$DOCS_DIR/ocr-worker"
+    if [ "${OCR_ENGINE:-tesseract}" = "tesseract" ] && ! command -v tesseract >/dev/null 2>&1; then
+      echo -e "  ${YELLOW}[!] Chưa cài tesseract trên máy (brew install tesseract tesseract-lang) — ocr-worker vẫn chạy nhưng job tesseract sẽ lỗi.${NC}"
+    fi
+    echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (RabbitMQ consumer)..."
+    (
+      cd "$DOCS_DIR/ocr-worker"
+      export PYTHONUNBUFFERED=1
+      export PYTHONPATH="$DOCS_DIR/ocr-worker"
+      export RABBITMQ_URL="$amqp_url"
+      export DOCUMENT_SERVICE_URL="http://localhost:8085"
+      export INTERNAL_TOKEN="$internal_token"
+      export OCR_ENGINE="${OCR_ENGINE:-tesseract}"
+      export OCR_DPI="${OCR_DPI:-300}"
+      export OCR_MAX_PAGES="${OCR_MAX_PAGES:-50}"
+      export OCR_PREPROCESS="${OCR_PREPROCESS:-true}"
+      export PADDLE_VL_BASE_URL="${PADDLE_VL_BASE_URL:-}"
+      exec "$DOCS_DIR/ocr-worker/.venv/bin/python" -m app.main > "$LOG_DIR/ocr-worker.log" 2>&1
+    ) &
+    echo "$!" >> "$PID_FILE"
+  fi
+
+  if [ "$RUN_AI" -eq 1 ]; then
+    ensure_python_venv "$DOCS_DIR/ai-service"
+    echo -e "  • Đang chạy ${BOLD}ai-service${NC} (Port 8000)..."
+    (
+      cd "$DOCS_DIR/ai-service"
+      export PYTHONUNBUFFERED=1
+      export QDRANT_URL="http://localhost:6333"
+      export RABBITMQ_URL="$amqp_url"
+      export DOCUMENT_SERVICE_URL="http://localhost:8085"
+      export INTERNAL_TOKEN="$internal_token"
+      export GATEWAY_SHARED_SECRET="$gw_secret"
+      export SESSION_STORE="memory"
+      export RERANK_ENABLED="${RERANK_ENABLED:-false}"
+      export GROQ_CACHE_DIR="$DOCS_DIR/ai-service/.groq_cache"
+      exec "$DOCS_DIR/ai-service/.venv/bin/uvicorn" app.api:app --host 127.0.0.1 --port 8000 --http h11 > "$LOG_DIR/ai-service.log" 2>&1
+    ) &
+    echo "$!" >> "$PID_FILE"
+
+    echo -n "Đang đợi ai-service lắng nghe cổng 8000"
+    local ok=0
+    for i in {1..90}; do
+      if nc -z localhost 8000 2>/dev/null; then
+        ok=1
+        break
+      fi
+      echo -n "."
+      sleep 1
+    done
+    [ "$ok" -eq 1 ] || { echo -e "\n${RED}[LỖI] ai-service trên cổng 8000 chưa lên. Kiểm tra $LOG_DIR/ai-service.log${NC}"; exit 1; }
+    echo -e " ${GREEN}HOÀN TẤT!${NC}"
+  fi
+}
+
+# ------------------------------------------------------------------------------
 # 6. Dọn dẹp tiến trình khi dừng
 # ------------------------------------------------------------------------------
 cleanup() {
@@ -270,13 +383,14 @@ cleanup() {
   fi
 
   # Dọn dẹp triệt để các process con trên cổng dev
-  for port in 8080 8081 8082 8083 8084 8085 9090 5173; do
+  for port in 8000 8080 8081 8082 8083 8084 8085 9090 5173; do
     local p
     p="$(lsof -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
     if [ -n "$p" ]; then
       kill "$p" 2>/dev/null || true
     fi
   done
+  pkill -f "ocr-worker/.venv/bin/python -m app.main" 2>/dev/null || true
 
   echo -e "${GREEN}✓ Đã dừng toàn bộ service thành công.${NC}"
   echo -e "${CYAN}Lưu ý: Các container Database trong Docker vẫn đang chạy ngầm để lần sau bật nhanh.${NC}"
@@ -288,7 +402,7 @@ cleanup() {
 # ------------------------------------------------------------------------------
 start_frontend() {
 
-  echo -e "\n${BOLD}${CYAN}=== [3/3] KHỞI ĐỘNG FRONTEND (REACT 19 / VITE) ===${NC}"
+  echo -e "\n${BOLD}${CYAN}=== [4/4] KHỞI ĐỘNG FRONTEND (REACT 19 / VITE) ===${NC}"
   echo -e "${GREEN}┌──────────────────────────────────────────────────────────────┐${NC}"
   echo -e "${GREEN}│${NC} ${BOLD}HỆ THỐNG ĐÃ SẴN SÀNG HOẠT ĐỘNG!${NC}                              ${GREEN}│${NC}"
   echo -e "${GREEN}├──────────────────────────────────────────────────────────────┤${NC}"
@@ -300,6 +414,8 @@ start_frontend() {
   echo -e "${GREEN}│${NC} • Department Service:${CYAN}http://localhost:8082${NC}                    ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} • Org Service:       ${CYAN}http://localhost:8083${NC}                    ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} • Document Service:  ${CYAN}http://localhost:8085${NC}                    ${GREEN}│${NC}"
+  [ "$RUN_OCR" -eq 1 ] && echo -e "${GREEN}│${NC} • OCR Worker:        ${CYAN}RabbitMQ consumer (.venv)${NC}                ${GREEN}│${NC}"
+  [ "$RUN_AI" -eq 1 ] && echo -e "${GREEN}│${NC} • AI Service:        ${CYAN}http://localhost:8000${NC} (Qdrant :6333)     ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC}                                                              ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} ${YELLOW}Tài khoản test (seed sẵn):${NC}                                   ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC}   - Admin:    ${BOLD}admin${NC}     / ${BOLD}Admin@123${NC}                         ${GREEN}│${NC}"
@@ -320,10 +436,10 @@ cmd_stop() {
   echo -e "${YELLOW}→ Đang dừng toàn bộ service và database...${NC}"
   cleanup
   if docker info >/dev/null 2>&1; then
-    docker compose -f "$DOCS_DIR/docker-compose.yml" stop minio minio-init >/dev/null 2>&1 || true
-    docker compose -f "$DOCS_DIR/docker-compose.yml" rm -f minio minio-init >/dev/null 2>&1 || true
+    docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai stop minio minio-init qdrant >/dev/null 2>&1 || true
+    docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai rm -f minio minio-init qdrant >/dev/null 2>&1 || true
     docker compose -f "$COMPOSE_FILE" down
-    echo -e "${GREEN}✓ Đã tắt các container Database & MinIO trong Docker.${NC}"
+    echo -e "${GREEN}✓ Đã tắt các container Database, MinIO & Qdrant trong Docker.${NC}"
   fi
 }
 
@@ -351,6 +467,7 @@ cmd_status() {
     "8082:Department Service"
     "8083:Organization Service"
     "8085:Document Service"
+    "8000:AI Service (FastAPI)"
     "5433:Category DB"
     "5434:Department DB"
     "5435:Organization DB"
@@ -359,6 +476,7 @@ cmd_status() {
     "5438:Document DB"
     "5672:RabbitMQ Broker"
     "9000:MinIO Object Storage"
+    "6333:Qdrant Vector DB"
   )
   for item in "${ports[@]}"; do
     local p="${item%%:*}"
@@ -369,6 +487,11 @@ cmd_status() {
       printf "  • %-26s Port %-5s: ${RED}ĐÃ TẮT${NC}\n" "$desc" "$p"
     fi
   done
+  if pgrep -f "ocr-worker/.venv/bin/python -m app.main" >/dev/null 2>&1; then
+    printf "  • %-26s %-10s: ${GREEN}ĐANG CHẠY${NC}\n" "OCR Worker (Python)" "RabbitMQ"
+  else
+    printf "  • %-26s %-10s: ${RED}ĐÃ TẮT${NC}\n" "OCR Worker (Python)" "RabbitMQ"
+  fi
   echo ""
 }
 
@@ -404,11 +527,21 @@ cmd_build() {
 # Entrypoint Router
 # ------------------------------------------------------------------------------
 case "${1:-start}" in
-  start|"")
+  start|--no-ai|--lite|"")
+    [ "${1:-}" = "start" ] && shift || true
+    for arg in "$@"; do
+      case "$arg" in
+        --no-ai) RUN_AI=0 ;;
+        --lite)  RUN_OCR=0; RUN_AI=0 ;;
+        *) echo "Cờ không hợp lệ: $arg"; exit 1 ;;
+      esac
+    done
+    load_env
     setup_java
     check_docker
     start_databases
     start_backend
+    start_python_services
     start_frontend
     ;;
   stop)
@@ -432,7 +565,7 @@ case "${1:-start}" in
     fi
     ;;
   *)
-    echo "Cách sử dụng: $0 [start|stop|status|build|logs <service>]"
+    echo "Cách sử dụng: $0 [start [--no-ai|--lite]|stop|status|build|logs <service>]"
     exit 1
     ;;
 esac

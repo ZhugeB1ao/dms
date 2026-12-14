@@ -14,7 +14,7 @@ dms/
 ├── config/checkstyle/       Luật lint Java dùng chung
 ├── scripts/shared-db/       Script tạo database trên DB dùng chung
 ├── docker-compose.yml       Chạy toàn bộ hệ thống
-├── docker-compose.db.yml    Chỉ chạy 5 PostgreSQL (dùng cho start-dev.sh)
+├── docker-compose.db.yml    Chỉ chạy 6 PostgreSQL + RabbitMQ (dùng cho start-dev.sh)
 └── .env.example             Mẫu cấu hình DB dùng chung (copy thành .env)
 ```
 
@@ -49,7 +49,7 @@ Tài khoản mẫu: `admin` / `Admin@123`, `manager` / `Manager@123`, `employee1
 - Mặc định dùng **DB local** (5 container PostgreSQL), không cần cấu hình gì.
 - Mỗi service một database, **không query sang database của service khác**. Cần dữ liệu thì gọi API hoặc gRPC.
 - Bảng được tạo **tự động khi service khởi động**: Flyway (category, department, organization), Hibernate `ddl-auto=update` (auth, account).
-- Muốn dùng **DB dùng chung của nhóm qua Tailscale**: `cp .env.example .env`, điền tài khoản được cấp, chạy bằng `docker compose` (`./start-dev.sh` không đọc `.env`, luôn dùng DB local). Chi tiết ở [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).
+- Muốn dùng **DB dùng chung của nhóm qua Tailscale**: `cp .env.example .env`, điền tài khoản được cấp, chạy bằng `docker compose` (`./start-dev.sh` có nạp `.env` cho API key/secret nhưng các service Java vẫn kết nối DB local). Chi tiết ở [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).
 
 ## Cấu hình
 

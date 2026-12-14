@@ -65,7 +65,7 @@ Host của DB theo nơi chạy:
 
 | Chạy ở | Host trong URL |
 |---|---|
-| IDE / `./start-dev.sh` | `localhost:<5433–5437>` |
+| IDE / `./start-dev.sh` | `localhost:<5433–5438>` |
 | Docker Compose | `<tên>-postgres:5432` (vd. `category-postgres`) |
 | DB dùng chung | `100.67.250.1:5432` |
 
@@ -90,7 +90,7 @@ DEPARTMENT_DB_URL=jdbc:postgresql://100.67.250.1:5432/department_db
 ORGANIZATION_DB_URL=jdbc:postgresql://100.67.250.1:5432/organization_db
 ```
 
-Rồi chạy `docker compose up -d --build` (`./start-dev.sh` không đọc `.env`, luôn dùng DB local). Muốn quay lại DB local thì xóa file `.env`.
+Rồi chạy `docker compose up -d --build` (`./start-dev.sh` có nạp `.env` cho API key/secret nhưng luôn nối DB local). Muốn quay lại DB local thì xóa file `.env`.
 
 DB dùng chung chỉ truy cập được khi máy chủ DB đang bật Docker và Tailscale. Database trên DB dùng chung không tự được tạo, service mới phải tạo database theo các bước dưới.
 

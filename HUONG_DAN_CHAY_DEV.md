@@ -1,39 +1,49 @@
 # Hướng Dẫn Khởi Chạy Môi Trường Phát Triển Cục Bộ (Dev Environment)
 
-Tài liệu này hướng dẫn cách khởi chạy toàn bộ hệ thống (Frontend + 6 Backend Microservices + 5 Databases) bằng **1 lệnh duy nhất** thông qua script `start-dev.sh` đặt tại thư mục `docs/`.
+Tài liệu này hướng dẫn cách khởi chạy **toàn bộ dự án** bằng **1 lệnh duy nhất** thông qua script `start-dev.sh` — **chỉ chạy Databases & hạ tầng lưu trữ qua Docker**, còn toàn bộ dịch vụ ứng dụng (7 Java microservices, 2 Python services, Frontend Vite) chạy trực tiếp trên máy cục bộ.
 
 ---
 
 ## 1. Tổng Quan Kiến Trúc Khi Chạy Dev
 
-Hệ thống được thiết kế theo tiêu chí **nhẹ - mát máy - khởi động nhanh**:
-- **Chạy trên Host (Java 21 / Node.js)**: Không đóng gói ứng dụng vào Docker. Toàn bộ 6 microservice chạy trực tiếp bằng OpenJDK 21 với cờ giới hạn RAM `-Xmx256m -Xms64m`, giúp tiết kiệm tối đa tài nguyên máy.
-- **Chạy trên Docker**: Chỉ chạy duy nhất 5 container PostgreSQL dạng Alpine (`postgres:16-alpine`), chiếm tổng cộng chưa tới **100MB RAM**.
-- **Tự trị 100% trong `docs/`**: Toàn bộ Frontend và Backend Services đều nằm trong thư mục `docs/`.
-- **Loại trừ**: Tạm thời loại bỏ `file-service` (OCR), `ai-service` (RAG AI), MinIO, RabbitMQ và Qdrant để tránh tiêu tốn CPU/GPU/RAM.
+- **Chạy trực tiếp trên Host (không đóng gói Docker):**
+  - **7 dịch vụ Java (OpenJDK 21):** `auth-service`, `account-service`, `category-service`, `department-service`, `organization-service`, `document-service`, `api-gateway` (giới hạn RAM `-Xmx256m -Xms64m`).
+  - **2 dịch vụ Python (`.venv` tự tạo ở lần đầu):** `ocr-worker` (AMQP consumer) và `ai-service` (FastAPI `:8000`).
+  - **Frontend (Node.js / Vite):** React 19 + TypeScript trên cổng `:5173`.
+- **Chạy trên Docker (chỉ DB & stateful infra):**
+  - 6 container PostgreSQL 16 Alpine (`5433`–`5438`) + RabbitMQ (`5672`, UI `15672`) từ `docker-compose.db.yml`.
+  - MinIO (`9000`, console `9001`), `minio-init`, và Qdrant (`6333`) từ `docker-compose.yml`.
+- **Chế độ nhẹ máy tùy chọn:** dùng `--no-ai` (bỏ `ai-service` & `qdrant`) hoặc `--lite` (chỉ chạy 7 Java + Frontend, bỏ cả `ocr-worker` & `ai-service`).
 
 ```mermaid
 flowchart TD
-    subgraph Host ["Máy Cục Bộ (Host OS)"]
+    subgraph Host ["Máy Cục Bộ (Host OS - Không qua Docker)"]
         FE["Frontend (React 19 / Vite)\n:5173"]
-        GW["API Gateway (Spring Boot)\n:9090"]
-        AUTH["Auth Service\nREST :8081 | gRPC :9091"]
-        ACC["Account Service\nREST :8084 | gRPC :9092"]
+        GW["API Gateway\n:9090"]
+        AUTH["Auth Service\n:8081 | gRPC :9091"]
+        ACC["Account Service\n:8084 | gRPC :9092"]
         CAT["Category Service\n:8080"]
         DEPT["Department Service\n:8082"]
         ORG["Organization Service\n:8083"]
+        DOC["Document Service\n:8085"]
+        OCR["OCR Worker (Python .venv)\nRabbitMQ Consumer"]
+        AI["AI Service (FastAPI .venv)\n:8000"]
     end
 
-    subgraph Docker ["Docker (postgres:16-alpine)"]
-        DB_AUTH["auth_db\n:5436"]
-        DB_ACC["account_db\n:5437"]
-        DB_CAT["category_db\n:5433"]
-        DB_DEPT["department_db\n:5434"]
-        DB_ORG["organization_db\n:5435"]
+    subgraph Docker ["Docker (Chỉ DB & Hạ tầng)"]
+        DB_AUTH["auth_db :5436"]
+        DB_ACC["account_db :5437"]
+        DB_CAT["category_db :5433"]
+        DB_DEPT["department_db :5434"]
+        DB_ORG["organization_db :5435"]
+        DB_DOC["document_db :5438"]
+        MQ["RabbitMQ :5672 / :15672"]
+        MINIO["MinIO :9000 / :9001"]
+        QDRANT["Qdrant :6333"]
     end
 
     FE -->|"/api/*"| GW
-    GW --> AUTH & ACC & CAT & DEPT & ORG
+    GW --> AUTH & ACC & CAT & DEPT & ORG & DOC & AI
     GW -->|gRPC :9091| AUTH
     AUTH <-->|gRPC :9091/:9092| ACC
     DEPT -->|gRPC :9092| ACC
@@ -42,99 +52,99 @@ flowchart TD
     CAT --> DB_CAT
     DEPT --> DB_DEPT
     ORG --> DB_ORG
+    DOC --> DB_DOC & MINIO & MQ
+    OCR --> MQ & DOC
+    AI --> QDRANT & MQ & DOC
 ```
 
 ---
 
 ## 2. Bảng Phân Bổ Cổng & Cơ Sở Dữ Liệu
 
-| Phân hệ | Cổng Service | Cổng Database (Docker) | Tên Database | Username / Password |
+| Phân hệ | Cổng Service (Host) | Cổng DB / Infra (Docker) | Tên DB / Ghi chú | Tài khoản mặc định |
 | :--- | :--- | :--- | :--- | :--- |
-| **Frontend** | `http://localhost:5173` | — | — | — |
-| **API Gateway** | `http://localhost:9090` | — | — | — |
+| **Frontend (Vite)** | `http://localhost:5173` | — | Proxy `/api/*` → `:9090` | — |
+| **API Gateway** | `http://localhost:9090` | — | Entrypoint API | — |
 | **Auth Service** | `http://localhost:8081` *(gRPC :9091)* | `localhost:5436` | `auth_db` | `postgres` / `Bao1234567890@` |
 | **Account Service** | `http://localhost:8084` *(gRPC :9092)* | `localhost:5437` | `account_db` | `postgres` / `postgres` |
 | **Category Service** | `http://localhost:8080` | `localhost:5433` | `category_db` | `postgres` / `postgres` |
 | **Department Service** | `http://localhost:8082` | `localhost:5434` | `department_db` | `postgres` / `postgres` |
-| **Organization Service**| `http://localhost:8083` | `localhost:5435` | `organization_db` | `postgres` / `postgres` |
+| **Organization Service** | `http://localhost:8083` | `localhost:5435` | `organization_db` | `postgres` / `postgres` |
+| **Document Service** | `http://localhost:8085` | `localhost:5438` | `document_db` + MinIO `:9000` | `postgres` / `postgres` |
+| **OCR Worker** | Worker (không mở cổng) | `localhost:5672` | RabbitMQ *(UI `:15672`)* | `guest` / `guest` |
+| **AI Service** | `http://localhost:8000` | `localhost:6333` | Qdrant *(bỏ khi `--no-ai`)* | — |
+| **MinIO** | — | `localhost:9000` *(UI `:9001`)* | Bucket `attachments` | `minioadmin` / `minioadmin` |
 
 ---
 
 ## 3. Yêu Cầu Môi Trường (Prerequisites)
 
-1. **Java Runtime**: OpenJDK 21 (Temurin, Microsoft, hoặc Oracle JDK 21). Script sẽ tự động nhận diện qua `/usr/libexec/java_home -v 21` trên macOS.
-2. **Node.js & npm**: Node.js v20+ hoặc v22+.
-3. **Docker Desktop**: Cần bật Docker Desktop để khởi chạy 5 cơ sở dữ liệu. *(Nếu chưa bật, script sẽ thử tự mở ứng dụng trên macOS)*.
+1. **Java Runtime:** OpenJDK 21 (Temurin, Microsoft, hoặc Oracle JDK 21). Script tự nhận diện qua `/usr/libexec/java_home -v 21` trên macOS.
+2. **Node.js & npm:** Node.js v22+ (hoặc v20+).
+3. **Docker Desktop:** Đang chạy để khởi động PostgreSQL, RabbitMQ, MinIO và Qdrant *(script sẽ tự mở Docker Desktop trên macOS nếu chưa chạy)*.
+4. **Python 3.12+** *(cho `ocr-worker` và `ai-service`; bỏ qua được nếu chạy `--lite`)*:
+   - Script tự tạo `.venv` và cài `requirements.txt` ở lần chạy đầu (ưu tiên `uv` nếu có).
+   - Để `ocr-worker` chạy OCR bằng Tesseract cục bộ: cài thêm Tesseract (`brew install tesseract tesseract-lang` trên macOS).
+5. **Biến môi trường AI (tùy chọn):** Nếu dùng tính năng hỏi đáp AI / giọng nói, tạo file `.env` tại gốc repo (không commit) với các khóa cần thiết (`GROQ_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`). Script sẽ tự nạp `.env` nếu file tồn tại.
 
 ---
 
 ## 4. Các Lệnh Sử Dụng Chính
 
-Toàn bộ lệnh được thực thi bên trong thư mục `docs/`:
+Chạy tại thư mục gốc repo:
 
+### 4.1. Khởi chạy hệ thống
 ```bash
-cd docs
+./start-dev.sh             # Chạy FULL toàn bộ dự án (DB/Infra Docker, toàn bộ service chạy native)
+./start-dev.sh --no-ai     # Chạy nhẹ hơn: bỏ ai-service & Qdrant (vẫn có 7 Java + OCR + FE)
+./start-dev.sh --lite      # Chạy siêu nhẹ: bỏ cả ocr-worker & ai-service (chỉ 7 Java + FE)
 ```
 
-### 4.1. Khởi chạy toàn bộ hệ thống (Chạy 1 lần)
-```bash
-./start-dev.sh
-```
-
-**Quy trình script tự động xử lý**:
-1. Kiểm tra môi trường Java 21 và Docker Desktop.
-2. Khởi động 5 container PostgreSQL qua `docker-compose.db.yml` và kiểm tra sẵn sàng (`pg_isready`).
-3. Khởi động ngầm 6 dịch vụ Java bằng các gói JAR siêu nhẹ (hoặc qua Maven Spring Boot nếu chưa build).
-4. Kiểm tra sức khỏe các cổng mạng (8080, 8081, 8082, 8083, 8084, 9090).
-5. Khởi chạy Frontend Vite (`npm run dev`) ở foreground để bạn theo dõi log và mở trình duyệt tại `http://localhost:5173`.
+**Quy trình script tự động xử lý:**
+1. Nạp `.env` (nếu có), kiểm tra Java 21 và Docker Desktop.
+2. Khởi động 6 PostgreSQL + RabbitMQ (`docker-compose.db.yml`), MinIO + `minio-init`, và Qdrant (`--profile ai`).
+3. Khởi động 7 dịch vụ Java (ưu tiên dùng file `.jar` nếu đã build, ngược lại dùng `./mvnw spring-boot:run`) và đợi các cổng sẵn sàng.
+4. Tự tạo `.venv` (nếu chưa có) và chạy `ocr-worker`, `ai-service` (đợi cổng `8000`).
+5. Khởi chạy Frontend Vite (`npm run dev`) ở foreground tại `http://localhost:5173`.
 
 > [!NOTE]
-> **Cách dừng**: Nhấn `Ctrl+C` tại cửa sổ terminal đang chạy script. Toàn bộ tiến trình Java và Frontend sẽ dừng lại an toàn ngay lập tức. Các container DB vẫn giữ nguyên để lần sau bạn bật lại nhanh hơn.
+> **Cách dừng nhanh:** Nhấn `Ctrl+C` ở terminal đang chạy. Toàn bộ tiến trình Java, Python (`ocr-worker`, `ai-service`) và Frontend sẽ dừng an toàn; các container DB/Infra trong Docker được giữ nguyên để lần sau bật nhanh hơn.
 
----
-
-### 4.2. Dừng toàn bộ hệ thống & Tắt cả Docker Database
-Khi bạn kết thúc buổi làm việc và muốn tắt sạch mọi thứ:
+### 4.2. Dừng toàn bộ (gồm cả Docker DB/MinIO/Qdrant)
 ```bash
 ./start-dev.sh stop
 ```
-Lệnh này sẽ tắt các service Java, tắt Frontend và gọi `docker compose down` để giải phóng hoàn toàn tài nguyên.
 
----
-
-### 4.3. Kiểm tra trạng thái hệ thống
-Xem danh sách các database container và các cổng dịch vụ đang lắng nghe:
+### 4.3. Kiểm tra trạng thái toàn hệ thống
 ```bash
 ./start-dev.sh status
 ```
 
----
-
-### 4.4. Xem log chi tiết của từng service khi cần debug
-Các file log được lưu tự động trong thư mục `docs/.logs/`. Bạn có thể theo dõi trực tiếp:
+### 4.4. Xem log chi tiết từng service
+Log được lưu tại `.logs/<service>.log`:
 ```bash
-./start-dev.sh logs auth          # Theo dõi log auth-service
-./start-dev.sh logs account       # Theo dõi log account-service
-./start-dev.sh logs category      # Theo dõi log category-service
-./start-dev.sh logs department    # Theo dõi log department-service
-./start-dev.sh logs organization  # Theo dõi log organization-service
-./start-dev.sh logs gateway       # Theo dõi log api-gateway
+./start-dev.sh logs auth
+./start-dev.sh logs account
+./start-dev.sh logs category
+./start-dev.sh logs department
+./start-dev.sh logs organization
+./start-dev.sh logs document
+./start-dev.sh logs gateway
+./start-dev.sh logs ocr-worker
+./start-dev.sh logs ai-service
 ```
 
----
-
-### 4.5. Đóng gói lại các gói JAR (Khi có chỉnh sửa code Backend)
-Nếu bạn thay đổi mã nguồn Java của bất kỳ microservice nào, hãy chạy lệnh sau để build lại các file `.jar`:
+### 4.5. Đóng gói JAR để khởi động nhanh (khi có sửa code Java)
 ```bash
 ./start-dev.sh build
 ```
-Khi có file `.jar` trong thư mục `target/`, script sẽ tự động kích hoạt chế độ chạy siêu tốc `java -jar` thay vì thông qua Maven daemon.
+Sau khi build `.jar`, các lần chạy `./start-dev.sh` tiếp theo sẽ chạy trực tiếp `java -jar` (nhanh hơn và tốn ít RAM hơn Maven).
 
 ---
 
 ## 5. Tài Khoản Đăng Nhập Mẫu
 
-`auth-service` và `account-service` đã được kích hoạt tính năng seed dữ liệu mẫu (`APP_SEED_ENABLED=true`), bạn có thể đăng nhập ngay trên giao diện Frontend:
+`account-service` tự seed sẵn tài khoản mẫu (`APP_SEED_ENABLED=true`):
 
 | Vai trò (Role) | Username | Password | Quyền hạn |
 | :--- | :--- | :--- | :--- |
@@ -146,14 +156,14 @@ Khi có file `.jar` trong thư mục `target/`, script sẽ tự động kích h
 
 ## 6. Xử Lý Sự Cố Thường Gặp (Troubleshooting)
 
-1. **Bị báo lỗi cổng bị chiếm (Port already in use)**:
-   - Hãy chạy:
-     ```bash
-     ./start-dev.sh stop
-     ```
-     Script sẽ tự động tìm và kill các process tồn đọng trên các cổng 8080, 8081, 8082, 8083, 8084, 9090, 5173.
-2. **Không kết nối được cơ sở dữ liệu**:
-   - Chạy `./start-dev.sh status` để kiểm tra xem Docker daemon có hoạt động không.
-   - Chạy `docker compose -f docker-compose.db.yml logs` để xem chi tiết log của Postgres.
-3. **Frontend báo lỗi kết nối mạng**:
-   - Kiểm tra xem `api-gateway` (port 9090) hoặc các service thành phần đã sẵn sàng chưa bằng lệnh `./start-dev.sh logs gateway`.
+1. **Cổng bị chiếm (`Port already in use`):**
+   - Chạy `./start-dev.sh stop` để dọn toàn bộ tiến trình đang chiếm các cổng `8000`, `8080`–`8085`, `9090`, `5173` và `ocr-worker`.
+   - Lưu ý: không chạy đồng thời `docker compose up` và `./start-dev.sh` vì dùng chung cổng.
+2. **Không kết nối được Database / RabbitMQ / MinIO / Qdrant:**
+   - Chạy `./start-dev.sh status` để xem container nào chưa lên.
+   - Xem log DB: `docker compose -f docker-compose.db.yml logs`.
+3. **Lỗi OCR hoặc `ai-service` khởi động chậm:**
+   - Kiểm tra `./start-dev.sh logs ocr-worker` hoặc `./start-dev.sh logs ai-service`.
+   - Lần đầu chạy `ai-service` cần tải model embedding nên có thể mất vài chục giây; nếu không cần AI khi dev chức năng khác, chạy `./start-dev.sh --no-ai`.
+4. **Frontend báo lỗi mạng / 502 / 503:**
+   - Kiểm tra `./start-dev.sh logs gateway` và đảm bảo service tương ứng đang `ĐANG CHẠY` trong `./start-dev.sh status`.
