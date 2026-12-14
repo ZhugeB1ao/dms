@@ -72,6 +72,22 @@ class AccountApiIntegrationTest {
 
     // ── Chỉ Admin ──────────────────────────────────────────────────────────────
 
+    /** Cùng khuôn lỗi với các service khác: {status, error, message, fieldErrors}; request hỏng không lộ tên lớp Java. */
+    @Test
+    void errors_shareOneShape_withoutInternals() throws Exception {
+        mvc.perform(asAdmin(post("/api/accounts")).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.fieldErrors.username").exists());
+        mvc.perform(asAdmin(get("/api/accounts")).param("size", "101"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.size").exists());
+        for (var req : new MockHttpServletRequestBuilder[]{
+                asAdmin(post("/api/accounts")).content("{oops"), asAdmin(put("/api/accounts/abc")).content("{}")}) {
+            String body = mvc.perform(req).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(body).contains("\"message\"").doesNotContain("java.");
+        }
+    }
+
     @Test
     void withoutIdentity_401() throws Exception {
         mvc.perform(get("/api/accounts")).andExpect(status().isUnauthorized());

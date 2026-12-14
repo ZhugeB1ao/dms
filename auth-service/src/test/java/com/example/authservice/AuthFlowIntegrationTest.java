@@ -123,6 +123,13 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
+    void login_malformedJson_400_withoutInternals() throws Exception {
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{oops"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(body).contains("\"message\"").doesNotContain("java.");
+    }
+
+    @Test
     void login_missingFields_401() throws Exception {
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());

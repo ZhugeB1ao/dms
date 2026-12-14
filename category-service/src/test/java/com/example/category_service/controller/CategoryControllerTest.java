@@ -130,6 +130,17 @@ class CategoryControllerTest {
                 .andExpect(jsonPath("$.message").value("Mã danh mục 'CV' đã tồn tại trong nhóm DOC_TYPE"));
     }
 
+    /** Cùng tên khóa với các service khác (FE đọc fieldErrors). */
+    @Test
+    void createCategory_MissingFields_ReturnsFieldErrors() throws Exception {
+        mockMvc.perform(post("/api/categories")
+                        .header("Authorization", "Bearer mock-admin-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.code").exists());
+    }
+
     // =========================================================================
     // TIÊU CHÍ 3: PHÂN QUYỀN - MANAGER & EMPLOYEE BỊ 403, THIẾU TOKEN BỊ 401
     // =========================================================================
