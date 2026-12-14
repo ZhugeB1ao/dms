@@ -899,11 +899,12 @@ paths:
       responses:
         "400":
           description: "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hà\
-            nh đang hoạt động, là chính người trình, hoặc body sai"
+            nh đang hoạt động, là chính người trình, quy trình có cấp mà ngoài ngư\
+            ời trình không còn ai duyệt được, hoặc body sai"
         "403":
           description: Không phải chủ sở hữu
         "409":
-          description: Văn bản không còn là bản thảo
+          description: "Văn bản không còn là bản thảo, hoặc là công văn đến"
         "503":
           description: "Không gọi được account-service, hoặc văn bản đang bận, thử\
             \ lại"
@@ -1014,8 +1015,8 @@ paths:
         "403":
           description: Không có quyền đơn vị
         "409":
-          description: "Chưa được duyệt, đã công bố, hoặc loại văn bản ngưng hoạt\
-            \ động"
+          description: "Chưa được duyệt, đã công bố, là công văn đến, hoặc loại vă\
+            n bản ngưng hoạt động"
         "503":
           description: "Không gọi được category-service, hoặc bộ đếm đang bận, thử\
             \ lại"
@@ -1054,7 +1055,7 @@ paths:
           description: "Không có quyền đơn vị, không phải người đang giữ lượt duyệ\
             t, hoặc là người soạn văn bản"
         "409":
-          description: Văn bản không ở trạng thái chờ duyệt
+          description: "Văn bản không ở trạng thái chờ duyệt, hoặc là công văn đến"
         "503":
           description: "Văn bản đang bận, thử lại"
         "200":

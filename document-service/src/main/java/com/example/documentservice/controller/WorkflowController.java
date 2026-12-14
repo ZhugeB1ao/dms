@@ -33,9 +33,9 @@ public class WorkflowController {
     private final WorkflowService workflow;
 
     @Operation(summary = "Trình duyệt: chủ sở hữu gửi bản thảo cho người duyệt; văn bản bị khóa sửa/xóa")
-    @ApiResponse(responseCode = "400", description = "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hành đang hoạt động, là chính người trình, hoặc body sai", content = @Content)
+    @ApiResponse(responseCode = "400", description = "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hành đang hoạt động, là chính người trình, quy trình có cấp mà ngoài người trình không còn ai duyệt được, hoặc body sai", content = @Content)
     @ApiResponse(responseCode = "403", description = "Không phải chủ sở hữu", content = @Content)
-    @ApiResponse(responseCode = "409", description = "Văn bản không còn là bản thảo", content = @Content)
+    @ApiResponse(responseCode = "409", description = "Văn bản không còn là bản thảo, hoặc là công văn đến", content = @Content)
     @ApiResponse(responseCode = "503", description = "Không gọi được account-service, hoặc văn bản đang bận, thử lại", content = @Content)
     @PostMapping("/submit")
     public DocumentResponse submit(Caller caller, @PathVariable long id, @Valid @RequestBody SubmitRequest req) {
@@ -44,7 +44,7 @@ public class WorkflowController {
 
     @Operation(summary = "Phê duyệt (người đang giữ lượt duyệt, hoặc ADMIN). Ý kiến không bắt buộc. Một cấp: sau đó gọi publish để cấp số; nhiều cấp: cấp cuối duyệt là công bố luôn")
     @ApiResponse(responseCode = "403", description = "Không có quyền đơn vị, không phải người đang giữ lượt duyệt, hoặc là người soạn văn bản", content = @Content)
-    @ApiResponse(responseCode = "409", description = "Văn bản không ở trạng thái chờ duyệt", content = @Content)
+    @ApiResponse(responseCode = "409", description = "Văn bản không ở trạng thái chờ duyệt, hoặc là công văn đến", content = @Content)
     @ApiResponse(responseCode = "503", description = "Văn bản đang bận, thử lại", content = @Content)
     @PostMapping("/approve")
     public DocumentResponse approve(Caller caller, @PathVariable long id, @Valid @RequestBody(required = false) ApproveRequest req) {
@@ -63,7 +63,7 @@ public class WorkflowController {
 
     @Operation(summary = "Cấp số và công bố (quyền đơn vị). Số hiệu {số}/{năm}/{ký hiệu loại}, tăng theo loại văn bản và năm, không trùng, không dùng lại")
     @ApiResponse(responseCode = "403", description = "Không có quyền đơn vị", content = @Content)
-    @ApiResponse(responseCode = "409", description = "Chưa được duyệt, đã công bố, hoặc loại văn bản ngưng hoạt động", content = @Content)
+    @ApiResponse(responseCode = "409", description = "Chưa được duyệt, đã công bố, là công văn đến, hoặc loại văn bản ngưng hoạt động", content = @Content)
     @ApiResponse(responseCode = "503", description = "Không gọi được category-service, hoặc bộ đếm đang bận, thử lại", content = @Content)
     @PostMapping("/publish")
     public DocumentResponse publish(Caller caller, @PathVariable long id) {

@@ -223,7 +223,22 @@ class ApprovalFlowApiIntegrationTest {
     }
 
     @Test
+    void levelThatOnlyTheOwnerCouldApprove_400_atSubmit() throws Exception {
+        long id = draft(User.MANAGER1);
+        // cấp chỉ định đúng người soạn, và cấp phòng ban mà người soạn là Manager duy nhất
+        for (String levels : new String[]{"{\"userId\":50},{\"userId\":30}", "{\"departmentId\":2},{\"departmentId\":1}"}) {
+            configure(User.ADMIN, levels).andExpect(status().isOk());
+            act(User.MANAGER1, id, "submit", "{}").andExpect(status().isBadRequest());
+        }
+        assertThat(history(id)).isEmpty();
+        assertThat(documents.findById(id).orElseThrow().getStatus()).isEqualTo(DocumentStatus.DRAFT);
+    }
+
+    @Test
     void ownerHoldingTheTurn_cannotApproveOwnDocument() throws Exception {
+        // phòng 1 còn một Manager khác nên trình được, nhưng người soạn vẫn không tự duyệt
+        when(accounts.listActive(1, "MANAGER")).thenReturn(List.of(info(User.MANAGER1),
+                AccountInfo.newBuilder().setId(31).setRole("MANAGER").setDepartmentId(1).setActive(true).build()));
         configure(User.ADMIN, "{\"departmentId\":1}").andExpect(status().isOk());
         long id = draft(User.MANAGER1);
         act(User.MANAGER1, id, "submit", "{}").andExpect(status().isOk());

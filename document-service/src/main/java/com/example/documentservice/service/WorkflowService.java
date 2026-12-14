@@ -7,6 +7,7 @@ import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.entity.ApprovalStep;
 import com.example.documentservice.entity.Document;
+import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.entity.HistoryAction;
 import com.example.documentservice.repository.ApprovalStepRepository;
@@ -53,11 +54,16 @@ public class WorkflowService {
 
     public DocumentResponse submit(Caller caller, long id, Long approverId, String comment) {
         var approver = approverId == null ? Optional.<AccountInfo>empty() : accounts.find(approverId).filter(AccountInfo::getActive);
+        // Đọc cấu hình và gọi account-service trước khi mở transaction
+        long docTypeId = documents.get(caller, id).docTypeId();
+        List<ApprovalStep> flow = steps.findByDocTypeIdAndDocumentIdIsNullOrderByStepOrder(docTypeId);
+        // Chỉ chủ văn bản trình được nên người soạn là caller: cấp không còn ai khác duyệt được thì văn bản kẹt ở đó
+        boolean stuck = !flow.stream().allMatch(level -> someoneElseCanApprove(level, caller.id()));
         return documents.inTransaction(() -> {
             Document d = documents.lockVisible(caller, id);
             if (d.getOwnerId() != caller.id()) throw error(HttpStatus.FORBIDDEN, "Only the owner can submit this document");
             requireState(d, HistoryAction.SUBMIT);
-            List<ApprovalStep> flow = steps.findByDocTypeIdAndDocumentIdIsNullOrderByStepOrder(d.getDocTypeId());
+            if (d.getDocTypeId() != docTypeId) throw error(HttpStatus.CONFLICT, "Document changed, please try again");
             if (flow.isEmpty()) {
                 if (approver.filter(a -> a.getId() != d.getOwnerId() && hasAuthority(a.getRole(), a.getDepartmentId(), d)).isEmpty()) {
                     throw error(HttpStatus.BAD_REQUEST,
@@ -65,6 +71,10 @@ public class WorkflowService {
                 }
                 d.setCurrentApproverId(approverId);
             } else {
+                if (stuck) {
+                    throw error(HttpStatus.BAD_REQUEST,
+                            "An approval level has no approver other than you; ask an Admin to change the approval flow");
+                }
                 // Chụp cấu hình cho lần trình này; trình lại sau khi bị từ chối bắt đầu từ cấp 1
                 steps.deleteByDocumentId(d.getId());
                 steps.saveAll(flow.stream().map(s -> s.toBuilder().id(null).documentId(d.getId()).build()).toList());
@@ -72,6 +82,11 @@ public class WorkflowService {
             }
             return move(d, HistoryAction.SUBMIT, DocumentStatus.PENDING_PUBLICATION, caller, level(d), comment);
         });
+    }
+
+    private boolean someoneElseCanApprove(ApprovalStep level, long ownerId) {
+        if (level.getApproverUserId() != null) return level.getApproverUserId() != ownerId;
+        return accounts.listActive(level.getApproverDepartmentId(), "MANAGER").stream().anyMatch(a -> a.getId() != ownerId);
     }
 
     /**
@@ -217,6 +232,10 @@ public class WorkflowService {
         };
         if (state != ALLOWED_FROM.get(action)) {
             throw error(HttpStatus.CONFLICT, "Cannot " + action + " a document in state " + state);
+        }
+        // Bản INCOMING tạo trước khi API chặn direction này: không đi tiếp tới số hiệu đi, chỉ từ chối hoặc thu hồi được
+        if (d.getDirection() == DocumentDirection.INCOMING && action != HistoryAction.REJECT && action != HistoryAction.REVOKE) {
+            throw error(HttpStatus.CONFLICT, "Incoming documents do not go through approval");
         }
     }
 
