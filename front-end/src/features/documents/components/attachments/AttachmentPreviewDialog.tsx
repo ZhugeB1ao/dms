@@ -58,7 +58,9 @@ export default function AttachmentPreviewDialog({
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-    const handleClose = () => onCloseRef.current()
+    const handleClose = () => {
+      if (!dialog.open) onCloseRef.current()
+    }
     dialog.addEventListener('close', handleClose)
     if (!dialog.open) dialog.showModal()
 

@@ -75,6 +75,12 @@ export default function AppLayout() {
     if (event.target === event.currentTarget) closeMobileSidebar()
   }
 
+  function handleLogout() {
+    void auth.logout().then(() => {
+      void navigate('/login', { replace: true })
+    })
+  }
+
   return (
     <>
       <a href="#main-content" className="skip-link">
@@ -99,7 +105,7 @@ export default function AppLayout() {
             onToggleSidebar={toggleSidebar}
             onAuth={openAuth}
             user={auth.user}
-            onLogout={auth.logout}
+            onLogout={handleLogout}
           />
           <main
             id="main-content"

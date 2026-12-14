@@ -1,37 +1,246 @@
 import { api } from '@/shared/api/http.ts'
+import { categoryApi } from '@/features/categories/api/categoryApi.ts'
+import { departmentApi } from '@/features/departments/api/departmentApi.ts'
 import type {
   DocumentAttachment,
   DocumentDetail,
+  DocumentDirection,
   DocumentPage,
   DocumentQuery,
+  DocumentSummary,
   DraftInput,
+  Lookup,
   StatusHistoryEntry,
 } from '@/features/documents/types.ts'
+
+// Adapter for BE-3 document-service responses that return docTypeId/ownerId/createdAt
+// without mock-only fields (lookups, version, createdBy, *Name).
+interface BackendDocumentRaw {
+  id: number
+  direction: DocumentDirection
+  summary: string
+  docTypeId?: number
+  documentTypeId?: number
+  urgencyId: number
+  confidentialityId: number
+  issuingOrganizationId?: number
+  departmentId: number
+  dossierId?: number | null
+  ownerId?: number
+  createdBy?: number
+  assigneeIds?: number[]
+  status: string
+  docNumber?: string | null
+  documentNumber?: string
+  currentApproverId?: number | null
+  createdAt?: string
+  updatedAt?: string
+  version?: number
+  documentTypeName?: string
+  issuingOrganizationName?: string
+  departmentName?: string
+  lookups?: DocumentDetail['lookups']
+}
+
+interface BackendHistoryRaw {
+  id: number
+  fromStatus: string | null
+  toStatus: string
+  actorName?: string
+  actorId?: number
+  occurredAt?: string
+  createdAt?: string
+  note?: string
+  action?: string
+  incomingAction?: StatusHistoryEntry['incomingAction']
+  assigneeName?: string
+  dueAt?: string
+}
+
+const workflowActions = new Set([
+  'submit',
+  'approve',
+  'reject',
+  'publish',
+  'recall',
+])
+
+type CatalogMaps = {
+  categories: Map<number, Lookup>
+  departments: Map<number, Lookup>
+}
+
+async function fetchCatalogMaps(signal?: AbortSignal): Promise<CatalogMaps> {
+  const [cats, depts] = await Promise.all([
+    categoryApi.listActive(undefined, signal).catch(() => []),
+    departmentApi.listActive(signal).catch(() => []),
+  ])
+  return {
+    categories: new Map(
+      cats.map((c) => [c.id, { id: c.id, name: c.name, isActive: c.isActive }]),
+    ),
+    departments: new Map(
+      depts.map((d) => [
+        d.id,
+        { id: d.id, name: d.name, isActive: d.isActive },
+      ]),
+    ),
+  }
+}
+
+function lookupOrFallback(
+  map: Map<number, Lookup>,
+  id: number,
+  prefix: string,
+): Lookup {
+  if (!id) return { id: 0, name: '—', isActive: true }
+  return map.get(id) ?? { id, name: `${prefix} #${id}`, isActive: true }
+}
+
+function isRawBackendDocument(raw: BackendDocumentRaw): boolean {
+  return (
+    raw.docTypeId !== undefined &&
+    (raw.lookups === undefined || raw.documentTypeName === undefined)
+  )
+}
+
+function mapSummary(
+  raw: BackendDocumentRaw,
+  maps: CatalogMaps,
+): DocumentSummary {
+  if (!isRawBackendDocument(raw)) return raw as unknown as DocumentSummary
+  const documentTypeId = raw.documentTypeId ?? raw.docTypeId ?? 0
+  const docType = lookupOrFallback(maps.categories, documentTypeId, 'Type')
+  const dept = lookupOrFallback(maps.departments, raw.departmentId, 'Dept')
+  return {
+    ...(raw as unknown as DocumentSummary),
+    documentTypeId,
+    issuingOrganizationId: raw.issuingOrganizationId ?? 0,
+    createdBy: raw.createdBy ?? raw.ownerId ?? 0,
+    assigneeIds: raw.assigneeIds ?? [],
+    documentTypeName: raw.documentTypeName ?? docType.name,
+    departmentName: raw.departmentName ?? dept.name,
+    issuingOrganizationName: raw.issuingOrganizationName ?? '—',
+    createdAt: raw.createdAt ?? '',
+    updatedAt: raw.updatedAt ?? raw.createdAt ?? '',
+  }
+}
+
+function mapDetail(raw: BackendDocumentRaw, maps: CatalogMaps): DocumentDetail {
+  if (raw.lookups && raw.documentTypeId !== undefined) {
+    return raw as unknown as DocumentDetail
+  }
+  const summary = mapSummary(raw, maps)
+  const docType = lookupOrFallback(
+    maps.categories,
+    summary.documentTypeId,
+    'Type',
+  )
+  const urgency = lookupOrFallback(maps.categories, raw.urgencyId, 'Urgency')
+  const confidentiality = lookupOrFallback(
+    maps.categories,
+    raw.confidentialityId,
+    'Confidentiality',
+  )
+  const dept = lookupOrFallback(maps.departments, raw.departmentId, 'Dept')
+  const issuingOrg: Lookup = raw.issuingOrganizationId
+    ? {
+        id: raw.issuingOrganizationId,
+        name:
+          raw.issuingOrganizationName ?? `Org #${raw.issuingOrganizationId}`,
+        isActive: true,
+      }
+    : { id: 0, name: '—', isActive: true }
+  return {
+    ...summary,
+    version: raw.version ?? 1,
+    documentNumber: raw.documentNumber ?? raw.docNumber ?? undefined,
+    lookups: raw.lookups ?? {
+      documentType: docType,
+      urgency,
+      confidentiality,
+      issuingOrganization: issuingOrg,
+      department: dept,
+    },
+  }
+}
+
+function toRequestBody<T extends DraftInput>(input: T) {
+  return { ...input, docTypeId: input.documentTypeId }
+}
+
+function mapHistoryEntry(raw: BackendHistoryRaw): StatusHistoryEntry {
+  const action =
+    raw.action && workflowActions.has(raw.action)
+      ? (raw.action as StatusHistoryEntry['action'])
+      : undefined
+  return {
+    ...raw,
+    action,
+    actorName:
+      raw.actorName ??
+      (raw.actorId !== undefined ? `User #${raw.actorId}` : 'System'),
+    occurredAt: raw.occurredAt ?? raw.createdAt ?? '',
+  }
+}
+
 export const documentsApi = {
-  list: (params: DocumentQuery, signal?: AbortSignal) =>
-    api.get<DocumentPage>('/documents', { params, signal }).then((r) => {
-      // /api/documents is shared with the OCR file-service, which returns a bare array.
-      if (
-        !Array.isArray(r.data?.content) ||
-        !Number.isFinite(r.data.totalPages)
-      )
-        throw new Error('Unexpected /documents response')
-      return r.data
-    }),
+  list: (params: DocumentQuery, signal?: AbortSignal) => {
+    const query =
+      params.documentTypeId !== undefined
+        ? { ...params, docTypeId: params.documentTypeId }
+        : params
+    return api
+      .get<DocumentPage & { content: BackendDocumentRaw[] }>('/documents', {
+        params: query,
+        signal,
+      })
+      .then(async (r) => {
+        // /api/documents is shared with the OCR file-service, which returns a bare array.
+        if (
+          !Array.isArray(r.data?.content) ||
+          !Number.isFinite(r.data.totalPages)
+        )
+          throw new Error('Unexpected /documents response')
+        const needsEnrich = r.data.content.some(isRawBackendDocument)
+        if (!needsEnrich) return r.data as DocumentPage
+        const maps = await fetchCatalogMaps(signal)
+        return {
+          ...r.data,
+          content: r.data.content.map((item) => mapSummary(item, maps)),
+        }
+      })
+  },
   get: (id: number, signal?: AbortSignal) =>
-    api.get<DocumentDetail>(`/documents/${id}`, { signal }).then((r) => r.data),
+    api
+      .get<BackendDocumentRaw>(`/documents/${id}`, { signal })
+      .then(async (r) => {
+        if (!isRawBackendDocument(r.data))
+          return r.data as unknown as DocumentDetail
+        return mapDetail(r.data, await fetchCatalogMaps(signal))
+      }),
   create: (input: DraftInput, signal?: AbortSignal) =>
     api
-      .post<DocumentDetail>('/documents', input, { signal })
-      .then((r) => r.data),
+      .post<BackendDocumentRaw>('/documents', toRequestBody(input), { signal })
+      .then(async (r) => {
+        if (!isRawBackendDocument(r.data))
+          return r.data as unknown as DocumentDetail
+        return mapDetail(r.data, await fetchCatalogMaps(signal))
+      }),
   update: (
     id: number,
     input: DraftInput & { version: number },
     signal?: AbortSignal,
   ) =>
     api
-      .put<DocumentDetail>(`/documents/${id}`, input, { signal })
-      .then((r) => r.data),
+      .put<BackendDocumentRaw>(`/documents/${id}`, toRequestBody(input), {
+        signal,
+      })
+      .then(async (r) => {
+        if (!isRawBackendDocument(r.data))
+          return r.data as unknown as DocumentDetail
+        return mapDetail(r.data, await fetchCatalogMaps(signal))
+      }),
   remove: async (
     id: number,
     version: number,
@@ -41,8 +250,8 @@ export const documentsApi = {
   },
   history: (id: number, signal?: AbortSignal) =>
     api
-      .get<StatusHistoryEntry[]>(`/documents/${id}/history`, { signal })
-      .then((r) => r.data),
+      .get<BackendHistoryRaw[]>(`/documents/${id}/history`, { signal })
+      .then((r) => r.data.map(mapHistoryEntry)),
   attachments: (id: number, signal?: AbortSignal) =>
     api
       .get<DocumentAttachment[]>(`/documents/${id}/attachments`, { signal })

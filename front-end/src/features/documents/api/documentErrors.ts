@@ -27,6 +27,9 @@ export function documentError(error: unknown) {
           ),
         )
       : {}
+  if (fields.docTypeId && !fields.documentTypeId) {
+    fields.documentTypeId = fields.docTypeId
+  }
   const serverMessage =
     typeof response?.data?.message === 'string'
       ? response.data.message.trim()
