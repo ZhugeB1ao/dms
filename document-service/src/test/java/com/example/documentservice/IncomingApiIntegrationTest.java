@@ -334,7 +334,7 @@ class IncomingApiIntegrationTest {
         long id = registered();
         mvc.perform(as(User.MANAGER, delete("/api/documents/{id}", id))).andExpect(status().isConflict());
         mvc.perform(as(User.MANAGER, put("/api/documents/{id}", id)).contentType(MediaType.APPLICATION_JSON).content("""
-                {"direction":"INCOMING","docTypeId":1,"summary":"x","urgencyId":2,"confidentialityId":3}"""))
+                {"direction":"OUTGOING","docTypeId":1,"summary":"x","urgencyId":2,"confidentialityId":3}"""))
                 .andExpect(status().isConflict());
         mvc.perform(as(User.MANAGER, post("/api/documents/{id}/submit", id)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"approverId\":30}")).andExpect(status().isConflict());

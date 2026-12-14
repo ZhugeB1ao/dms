@@ -245,7 +245,8 @@ paths:
       responses:
         "400":
           description: "Danh mục không tồn tại hoặc ngưng hoạt động, hồ sơ không tồ\
-            n tại, hoặc cột công văn đến dùng cho văn bản không phải INCOMING"
+            n tại, direction là INCOMING (công văn đến chỉ tạo qua tiếp nhận), hoặ\
+            c gửi cột công văn đến"
         "503":
           description: Không gọi được category-service
         "201":

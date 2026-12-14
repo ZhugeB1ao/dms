@@ -314,7 +314,11 @@ public class DocumentService {
     // ── Ghi ────────────────────────────────────────────────────────────────────
 
     void validate(DocumentRequest r) {
-        if (r.direction() != DocumentDirection.INCOMING && (r.incomingNumber() != null || r.receivedDate() != null || r.sender() != null)) {
+        // Công văn đến phải có số đến, chỉ IncomingService cấp; bản thảo INCOMING sẽ đi quy trình duyệt và nhận số hiệu đi
+        if (r.direction() == DocumentDirection.INCOMING) {
+            throw badRequest("Incoming documents are registered through /api/documents/incoming/register");
+        }
+        if (r.incomingNumber() != null || r.receivedDate() != null || r.sender() != null) {
             throw badRequest("incomingNumber, receivedDate, sender only apply to INCOMING documents");
         }
         requireActive(CatalogClient.Type.DOC_TYPE, r.docTypeId());

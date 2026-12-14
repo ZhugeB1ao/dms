@@ -238,14 +238,16 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
               )}
             </Link>
           )}
-          <Button
-            className="!rounded-full px-5 py-2 font-medium"
-            onClick={() =>
-              setModal({ kind: registerIncoming ? 'register' : 'create' })
-            }
-          >
-            {registerIncoming ? '+ Register incoming' : '+ Create draft'}
-          </Button>
+          {(direction !== 'INCOMING' || registerIncoming) && (
+            <Button
+              className="!rounded-full px-5 py-2 font-medium"
+              onClick={() =>
+                setModal({ kind: registerIncoming ? 'register' : 'create' })
+              }
+            >
+              {registerIncoming ? '+ Register incoming' : '+ Create draft'}
+            </Button>
+          )}
         </div>
       </div>
       {canReview && approvals.error !== undefined && (

@@ -191,6 +191,8 @@ class TemplateApiIntegrationTest {
         }
         when(catalog.isActive(CatalogClient.Type.DOC_TYPE, 7)).thenReturn(false);
         send("ADMIN", HttpMethod.POST, "/api/documents/templates", body("x", 7), file("a.pdf")).andExpect(status().isBadRequest());
+        send("ADMIN", HttpMethod.POST, "/api/documents/templates", body("x", 1).replace("OUTGOING", "INCOMING"), null)
+                .andExpect(status().isBadRequest()); // công văn đến chỉ tạo qua tiếp nhận
         assertThat(templates.count()).isZero();
         draftFrom(999).andExpect(status().isNotFound());
 
