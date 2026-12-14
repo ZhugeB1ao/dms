@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         service:
           - auth-service
@@ -41,7 +42,15 @@ jobs:
           cache-dependency-path: ${{ matrix.service }}/pom.xml
 
       - name: Lint (Checkstyle)
-        run: mvn -B checkstyle:check -Dcheckstyle.config.location=../config/checkstyle/checkstyle.xml -Dcheckstyle.consoleOutput=true
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check \
+              -Dcheckstyle.config.location=../config/checkstyle/checkstyle.xml \
+              -Dcheckstyle.consoleOutput=true && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Retry Checkstyle ($attempt/3) after transient Maven error..."
+            sleep 10
+          done
 
       - name: Test
         run: mvn -B test
@@ -134,6 +143,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         include:
           - image: auth-service

@@ -15,6 +15,7 @@ import { setupServer } from 'msw/node'
 import { http, HttpResponse } from 'msw'
 import { handlers, resetMock } from '@/mocks/handlers.ts'
 import { authHttp, session } from '@/shared/api/http.ts'
+import { chatApi } from '@/features/chat/api/chatApi.ts'
 import { AiAssistantWidget } from '@/features/chat/components/AiAssistantWidget.tsx'
 
 const UUID_REGEX =
@@ -389,22 +390,25 @@ describe('AiAssistantWidget', () => {
     const user = userEvent.setup()
     let capturedStreamSignal: AbortSignal | undefined
 
-    server.use(
-      http.post('/api/ai/ask/stream', async ({ request }) => {
-        const body = (await request.json()) as { question: string }
-        if (body.question === 'Hang forever') {
-          capturedStreamSignal = request.signal
-          await new Promise<void>((resolve) => {
-            if (request.signal.aborted) {
+    const originalAskStream = chatApi.askQuestionStream.bind(chatApi)
+    vi.spyOn(chatApi, 'askQuestionStream').mockImplementation(
+      (question, sessionId, callbacks, signal, topK) => {
+        if (question === 'Hang forever') {
+          capturedStreamSignal = signal
+          return new Promise<void>((resolve) => {
+            if (signal?.aborted) {
               resolve()
               return
             }
-            request.signal.addEventListener('abort', () => resolve(), {
-              once: true,
-            })
+            signal?.addEventListener('abort', () => resolve(), { once: true })
           })
-          return new HttpResponse(null, { status: 499 })
         }
+        return originalAskStream(question, sessionId, callbacks, signal, topK)
+      },
+    )
+
+    server.use(
+      http.post('/api/ai/ask/stream', () => {
         const sse = [
           'data: {"event":"delta","text":"Audio ready."}',
           'data: [DONE]',
