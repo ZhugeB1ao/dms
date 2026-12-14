@@ -8,17 +8,33 @@
 #
 # - Cung "name: dms-staging" voi file build tai cho => dung lai volume, KHONG mat du lieu.
 # - IMAGE_TAG mac dinh "latest"; muon quay lai ban cu thi dat IMAGE_TAG=sha-xxxxxxx trong .env.staging.
-# - CI hien chi build linux/amd64; Mac chip Apple chay qua Rosetta (bat trong Docker Desktop).
+# - CI build image da kien truc (linux/amd64 + linux/arm64): VPS va Mac chip Apple tu keo dung ban, khong can Rosetta.
 # ==============================================================================
 
 name: dms-staging
 
+# Log xoay vong: moi container giu toi da 3 file x 10MB (xem: docker compose logs -f <service>).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Health Java: image alpine chi co wget, image ubuntu chi co curl -> thu ca hai. SERVER_PORT co trong env tung service.
+x-java-healthcheck: &java-healthcheck
+  test: ["CMD-SHELL", "wget -qO- http://localhost:$${SERVER_PORT}/actuator/health >/dev/null 2>&1 || curl -fsS http://localhost:$${SERVER_PORT}/actuator/health >/dev/null"]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 120s
+
 x-app: &app
   restart: unless-stopped
-  platform: linux/amd64
+  logging: *logging
 
 x-java-service: &java-service
   <<: *app
+  healthcheck: *java-healthcheck
   mem_limit: 768m
   depends_on:
     postgres:
@@ -35,6 +51,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Thieu POSTGRES_USER trong .env.staging}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thieu POSTGRES_PASSWORD trong .env.staging}
@@ -158,6 +175,7 @@ services:
 
   api-gateway:
     <<: *app
+    healthcheck: *java-healthcheck
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-api-gateway:${IMAGE_TAG:-latest}
     mem_limit: 768m
     deploy:
@@ -182,11 +200,18 @@ services:
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
-      GATEWAY_CORS_ORIGINS: ${STAGING_ORIGIN:?Thieu STAGING_ORIGIN trong .env.staging}
+      # Nhieu origin cach nhau dau phay (vd them FE tren Cloudflare); khong dat thi dung STAGING_ORIGIN.
+      GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-${STAGING_ORIGIN:?Thieu STAGING_ORIGIN trong .env.staging}}
 
   minio:
     image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r l <&3 && [[ $$l == *' 200 '* ]]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Thieu MINIO_ROOT_USER trong .env.staging}
@@ -197,6 +222,7 @@ services:
   minio-init:
     image: cgr.dev/chainguard/minio-client:latest
     restart: on-failure
+    logging: *logging
     depends_on:
       - minio
     environment:
@@ -219,10 +245,20 @@ services:
 
   front-end:
     <<: *app
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-front-end:${IMAGE_TAG:-latest}
 
   nginx:
     <<: *app
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-nginx:${IMAGE_TAG:-latest}
     depends_on:
       - api-gateway
@@ -238,6 +274,7 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.20.3
     restart: unless-stopped
+    logging: *logging
     profiles: ["ai"]
     mem_limit: 512m
     volumes:
