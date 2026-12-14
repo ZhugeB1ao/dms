@@ -82,7 +82,7 @@ public class AttachmentService {
         putToStorage(key, file, validated);
         try {
             Attachment saved = tx.execute(status -> {
-                documentService.requireEditableDraft(caller, docId);
+                documentService.lockEditableDraft(caller, docId);
                 return attachments.saveAndFlush(Attachment.builder()
                         .documentId(docId)
                         .fileGroupId(groupId)
@@ -119,7 +119,7 @@ public class AttachmentService {
         try {
             List<Long> supersededIds = new ArrayList<>();
             Attachment saved = tx.execute(status -> {
-                documentService.requireEditableDraft(caller, docId);
+                documentService.lockEditableDraft(caller, docId);
                 List<Attachment> currentVersions = attachments.findByDocumentIdAndFileGroupIdOrderByVersionNoDesc(docId, groupId);
                 if (currentVersions.isEmpty()) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found");
@@ -163,7 +163,7 @@ public class AttachmentService {
 
     public void delete(Caller caller, long docId, long attachmentId) {
         List<Attachment> deletedRows = tx.execute(status -> {
-            documentService.requireEditableDraft(caller, docId);
+            documentService.lockEditableDraft(caller, docId);
             Attachment target = attachments.findByIdAndDocumentId(attachmentId, docId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
             List<Attachment> groupRows = attachments.findByDocumentIdAndFileGroupIdOrderByVersionNoDesc(

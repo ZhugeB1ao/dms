@@ -79,6 +79,7 @@ public class DocumentController {
     }
 
     @Operation(summary = "Lịch sử thay đổi của văn bản (cũ nhất trước): hành động, trạng thái trước/sau, người thực hiện, thời điểm")
+    @ApiResponse(responseCode = "200", description = "Các dòng lịch sử", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", description = "Không có văn bản hoặc không được xem", content = @Content)
     @GetMapping("/{id}/history")
     public List<HistoryResponse> history(Caller caller, @PathVariable long id) {

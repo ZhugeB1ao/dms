@@ -52,6 +52,7 @@ public class Document {
     @Builder.Default
     private DocumentStatus status = DocumentStatus.DRAFT;
 
+    /** Khi PENDING_PUBLICATION: có giá trị là đang chờ người này duyệt, null là đã duyệt và chờ công bố. */
     @Column(name = "current_approver_id")
     private Long currentApproverId;
 

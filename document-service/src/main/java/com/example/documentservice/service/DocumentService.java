@@ -81,12 +81,18 @@ public class DocumentService {
     public DocumentResponse update(Caller caller, long id, DocumentRequest req) {
         validate(req);
         DocumentResponse updated = tx.execute(s -> {
-            Document existing = findEditableDraft(caller, id);
+            Document existing = lockEditableDraft(caller, id);
             validateDossierChange(caller, existing.getDossierId(), req.dossierId());
             Document d = save(apply(existing, req));
             record(d, HistoryAction.UPDATE, DocumentStatus.DRAFT, caller);
             return DocumentResponse.from(d);
         });
+        republishEmbeddings(id);
+        return updated;
+    }
+
+    /** ai-service giữ bản sao quyền xem (trạng thái, đơn vị, người duyệt): văn bản đổi thì phải gửi lại, nếu không nó trả lời theo quyền cũ. */
+    void republishEmbeddings(long id) {
         for (Attachment att : attachments.findByDocumentIdAndIsCurrentTrueOrderByIdDesc(id)) {
             if (att.getOcrStatus() == OcrStatus.DONE) {
                 try {
@@ -97,13 +103,12 @@ public class DocumentService {
                 }
             }
         }
-        return updated;
     }
 
     /** Xóa mềm: chỉ đặt deleted_at, dòng và history vẫn còn trong DB. */
     public void delete(Caller caller, long id) {
         tx.executeWithoutResult(s -> {
-            Document d = findEditableDraft(caller, id);
+            Document d = lockEditableDraft(caller, id);
             d.setDeletedAt(Instant.now());
             record(save(d), HistoryAction.DELETE, DocumentStatus.DRAFT, caller);
         });
@@ -171,6 +176,21 @@ public class DocumentService {
     }
 
     public Document requireEditableDraft(Caller caller, long id) {
+        return findEditableDraft(caller, id);
+    }
+
+    /**
+     * Mọi thao tác ghi trên văn bản có sẵn phải đi qua đây (gọi trong transaction): khóa dòng trước rồi mới đọc trạng thái.
+     * Không khóa thì một lần sửa chạy song song với trình duyệt/công bố sẽ ghi đè trạng thái và số hiệu.
+     */
+    Document lockVisible(Caller caller, long id) {
+        documents.lockById(id);
+        return findVisible(caller, id);
+    }
+
+    /** Như requireEditableDraft nhưng khóa dòng; chỉ gọi trong transaction. */
+    Document lockEditableDraft(Caller caller, long id) {
+        documents.lockById(id);
         return findEditableDraft(caller, id);
     }
 
@@ -252,8 +272,14 @@ public class DocumentService {
 
     /** Ghi một dòng history; to_status là trạng thái sau thao tác (bản thảo vẫn là DRAFT, xóa mềm không đổi trạng thái). */
     private void record(Document d, HistoryAction action, DocumentStatus from, Caller actor) {
+        record(d, action, from, actor, null, null, d.getDocNumber());
+    }
+
+    void record(Document d, HistoryAction action, DocumentStatus from, Caller actor,
+                Integer stepOrder, String comment, String docNumberSnapshot) {
         histories.save(DocumentHistory.builder().documentId(d.getId()).action(action)
-                .fromStatus(from).toStatus(d.getStatus()).actorId(actor.id()).build());
+                .fromStatus(from).toStatus(d.getStatus()).actorId(actor.id())
+                .stepOrder(stepOrder).comment(comment).docNumberSnapshot(docNumberSnapshot).build());
     }
 
     private static ResponseStatusException badRequest(String message) {
