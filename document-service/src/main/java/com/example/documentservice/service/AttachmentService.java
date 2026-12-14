@@ -5,6 +5,7 @@ import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.AttachmentResponse;
 import com.example.documentservice.dto.PresignedUrlResponse;
 import com.example.documentservice.entity.Attachment;
+import com.example.documentservice.entity.DocumentTemplate;
 import com.example.documentservice.messaging.EmbedJobPublisher;
 import com.example.documentservice.repository.AttachmentRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -104,17 +105,35 @@ public class AttachmentService {
     }
 
     /** Đưa tệp lên kho trước, trả dòng attachment chưa gắn văn bản: bên gọi lưu trong transaction của mình, lỗi thì discard. */
-    Attachment stage(Caller caller, MultipartFile file) {
+    Attachment stage(Caller caller, String folder, MultipartFile file) {
         FileValidator.ValidatedFile validated = fileValidator.validate(file);
         String groupId = UUID.randomUUID().toString();
-        String key = "documents/incoming/" + groupId + "/v1/" + UUID.randomUUID() + validated.extension();
+        String key = folder + groupId + "/v1/" + UUID.randomUUID() + validated.extension();
         putToStorage(key, file, validated);
         return Attachment.builder().fileGroupId(groupId).fileName(validated.fileName()).bucket(bucket).storageKey(key)
                 .mimeType(validated.mimeType()).fileSize(validated.size()).uploadedBy(caller.id()).build();
     }
 
+    /** Như stage nhưng nguồn là tệp mẫu trong kho: bản thảo có bản sao riêng, sửa hay xóa không đụng tới mẫu. */
+    Attachment stageCopy(Caller caller, DocumentTemplate template) {
+        String groupId = UUID.randomUUID().toString();
+        String source = template.getStorageKey();
+        String key = "documents/from-template/" + groupId + "/v1/" + UUID.randomUUID() + source.substring(source.lastIndexOf('.'));
+        try (InputStream in = storage.get(template.getBucket(), source)) {
+            storage.put(bucket, key, in, template.getFileSize(), template.getMimeType());
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Object storage unavailable", e);
+        }
+        return Attachment.builder().fileGroupId(groupId).fileName(template.getFileName()).bucket(bucket).storageKey(key)
+                .mimeType(template.getMimeType()).fileSize(template.getFileSize()).uploadedBy(caller.id()).build();
+    }
+
     void discard(Attachment staged) {
         safeDelete(staged.getBucket(), staged.getStorageKey());
+    }
+
+    void discard(String targetBucket, String key) {
+        safeDelete(targetBucket, key);
     }
 
     public AttachmentResponse replace(Caller caller, long docId, long attachmentId, MultipartFile file) {

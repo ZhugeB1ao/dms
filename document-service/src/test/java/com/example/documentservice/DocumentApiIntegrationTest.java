@@ -153,19 +153,14 @@ class DocumentApiIntegrationTest {
     }
 
     @Test
-    void create_incomingColumns_onlyForIncoming() throws Exception {
-        mvc.perform(as(OWNER, post("/api/documents")).content("""
-                {"direction":"INCOMING","docTypeId":1,"summary":"CV đến","urgencyId":2,"confidentialityId":3,
-                 "incomingNumber":"123","receivedDate":"2026-11-10","sender":"Sở GD&ĐT"}"""))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.incomingNumber").value("123"))
-                .andExpect(jsonPath("$.receivedDate").value("2026-11-10"))
-                .andExpect(jsonPath("$.sender").value("Sở GD&ĐT"));
+    void create_incoming_onlyThroughRegistration() throws Exception {
+        mvc.perform(as(OWNER, post("/api/documents")).content(body("INCOMING", "CV đến")))
+                .andExpect(status().isBadRequest());
 
         mvc.perform(as(OWNER, post("/api/documents")).content("""
                 {"direction":"OUTGOING","docTypeId":1,"summary":"x","urgencyId":2,"confidentialityId":3,"sender":"Sở GD&ĐT"}"""))
                 .andExpect(status().isBadRequest());
-        assertThat(documents.count()).isEqualTo(1);
+        assertThat(documents.count()).isZero();
     }
 
     @Test
@@ -201,7 +196,9 @@ class DocumentApiIntegrationTest {
     @Test
     void update_byOwner_replacesFields_andWritesHistory() throws Exception {
         long id = create(OWNER, """
-                {"direction":"INCOMING","docTypeId":1,"summary":"cũ","urgencyId":2,"confidentialityId":3,"sender":"Sở"}""");
+                {"direction":"OUTGOING","docTypeId":1,"summary":"cũ","urgencyId":2,"confidentialityId":3}""");
+        mvc.perform(as(OWNER, put("/api/documents/" + id)).content(body("INCOMING", "mới")))
+                .andExpect(status().isBadRequest());
 
         mvc.perform(as(OWNER, put("/api/documents/" + id)).content("""
                 {"direction":"INTERNAL","docTypeId":4,"summary":"mới","urgencyId":5,"confidentialityId":6}"""))
@@ -211,7 +208,6 @@ class DocumentApiIntegrationTest {
                 .andExpect(jsonPath("$.summary").value("mới"))
                 .andExpect(jsonPath("$.urgencyId").value(5))
                 .andExpect(jsonPath("$.confidentialityId").value(6))
-                .andExpect(jsonPath("$.sender").doesNotExist())
                 .andExpect(jsonPath("$.status").value("DRAFT"));
 
         List<DocumentHistory> h = histories.findByDocumentIdOrderByIdAsc(id);

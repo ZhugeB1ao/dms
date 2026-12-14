@@ -329,7 +329,7 @@ class InternalAttachmentControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "direction": "INCOMING",
+                                  "direction": "OUTGOING",
                                   "docTypeId": 1,
                                   "summary": "Trích yếu đã cập nhật",
                                   "urgencyId": 2,

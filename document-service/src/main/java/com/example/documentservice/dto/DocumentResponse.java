@@ -20,6 +20,8 @@ public record DocumentResponse(
         Long dossierId,
         DocumentStatus status,
         Long currentApproverId,
+        Long currentApproverDepartmentId,
+        Integer approvalStep,
         LocalDate issueDate,
         boolean revoked,
         String incomingNumber,
@@ -44,7 +46,8 @@ public record DocumentResponse(
     public static DocumentResponse from(Document d) {
         return new DocumentResponse(d.getId(), d.getDirection(), d.getDocNumber(), d.getDocTypeId(), d.getSummary(),
                 d.getUrgencyId(), d.getConfidentialityId(), d.getDepartmentId(), d.getOwnerId(), d.getDossierId(),
-                d.getStatus(), d.getCurrentApproverId(), d.getIssueDate(), d.isRevoked(),
+                d.getStatus(), d.getCurrentApproverId(), d.getCurrentApproverDepartmentId(), d.getApprovalStep(),
+                d.getIssueDate(), d.isRevoked(),
                 d.getIncomingNumber(), d.getReceivedDate(), d.getSender(), d.getCreatedAt(), Incoming.from(d));
     }
 }

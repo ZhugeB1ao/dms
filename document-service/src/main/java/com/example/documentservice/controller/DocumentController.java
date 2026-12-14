@@ -48,7 +48,7 @@ public class DocumentController {
     }
 
     @Operation(summary = "Tạo bản thảo (status DRAFT). Owner và đơn vị lấy từ người gọi; loại văn bản, độ khẩn, độ mật phải là danh mục đang hoạt động")
-    @ApiResponse(responseCode = "400", description = "Danh mục không tồn tại hoặc ngưng hoạt động, hồ sơ không tồn tại, hoặc cột công văn đến dùng cho văn bản không phải INCOMING", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Danh mục không tồn tại hoặc ngưng hoạt động, hồ sơ không tồn tại, direction là INCOMING (công văn đến chỉ tạo qua tiếp nhận), hoặc gửi cột công văn đến", content = @Content)
     @ApiResponse(responseCode = "503", description = "Không gọi được category-service", content = @Content)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

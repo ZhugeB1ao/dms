@@ -44,7 +44,7 @@ it('retains input and focuses API field errors, with one request while pending',
       )
     }),
   )
-  await renderDocumentRoute()
+  await renderDocumentRoute('/documents/outgoing')
   const { form, dialog } = await fillDraft()
   const submit = form.getByRole('button', { name: 'Create' })
   fireEvent.click(submit)
@@ -65,7 +65,7 @@ it('aborts a pending create when the route unmounts', async () => {
   )
   const spy = vi.spyOn(documentsApi, 'create')
   try {
-    const view = await renderDocumentRoute()
+    const view = await renderDocumentRoute('/documents/outgoing')
     const { user, form } = await fillDraft()
     await user.click(form.getByRole('button', { name: 'Create' }))
     const signal = spy.mock.calls[0][1]

@@ -20,7 +20,6 @@ import com.example.documentservice.repository.AssignmentRepository;
 import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.NumberCounterRepository;
-import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -30,8 +29,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -58,20 +55,19 @@ public class IncomingService {
     private final AccountClient accounts;
     private final CatalogClient catalog;
     private final OrganizationClient organizations;
-    private final ObjectMapper json;
-    private final Validator validator;
+    private final JsonPart parts;
 
     /** Đẩy tệp lên kho trước rồi mới mở transaction, để không giữ khóa bộ đếm trong lúc tải tệp. */
     public DocumentResponse register(Caller caller, String registration, MultipartFile file) {
         if (!"MANAGER".equals(caller.role())) throw error(HttpStatus.FORBIDDEN, "Only a Manager can register incoming documents");
-        RegisterIncomingRequest req = parse(registration);
+        RegisterIncomingRequest req = parts.read("registration", registration, RegisterIncomingRequest.class);
         requireActive(CatalogClient.Type.DOC_TYPE, req.documentTypeId());
         requireActive(CatalogClient.Type.URGENCY, req.urgencyId());
         requireActive(CatalogClient.Type.CONFIDENTIALITY, req.confidentialityId());
         requireNotBefore(req.dueAt(), req.receivedDate());
         String sender = organizations.activeName(req.sendingOrganizationId())
                 .orElseThrow(() -> error(HttpStatus.BAD_REQUEST, "sendingOrganizationId does not exist or is inactive"));
-        Attachment scan = file == null ? null : files.stage(caller, file);
+        Attachment scan = file == null ? null : files.stage(caller, "documents/incoming/", file);
         try {
             return documents.inTransaction(() -> {
                 Document d = Document.builder().direction(DocumentDirection.INCOMING).status(DocumentStatus.NEW)
@@ -173,20 +169,6 @@ public class IncomingService {
         d.setProcessingResult(result.trim());
         d.setStatus(DocumentStatus.COMPLETED);
         return d.getProcessingResult();
-    }
-
-    private RegisterIncomingRequest parse(String registration) {
-        try {
-            RegisterIncomingRequest req = json.readValue(registration, RegisterIncomingRequest.class);
-            var violations = validator.validate(req);
-            if (!violations.isEmpty()) {
-                var first = violations.iterator().next();
-                throw error(HttpStatus.BAD_REQUEST, first.getPropertyPath() + " " + first.getMessage());
-            }
-            return req;
-        } catch (JacksonException e) {
-            throw error(HttpStatus.BAD_REQUEST, "registration is not valid JSON");
-        }
     }
 
     private void requireActive(CatalogClient.Type type, long id) {

@@ -11,7 +11,7 @@ import {
 } from '@/test/documentFeature.tsx'
 
 it('validates whitespace, creates and edits a draft through the shared form', async () => {
-  await renderDocumentRoute()
+  await renderDocumentRoute('/documents/outgoing')
   const { user, dialog } = await openCreateDraft()
   const form = within(dialog)
   await user.type(form.getByLabelText('Summary'), '   ')
@@ -58,7 +58,7 @@ it('keeps input after conflict and offers explicit reload', async () => {
   ).toBeVisible()
 })
 it('does not lock a create form after a 409', async () => {
-  await renderDocumentRoute()
+  await renderDocumentRoute('/documents/outgoing')
   const { user, dialog } = await openCreateDraft()
   const form = within(dialog)
   await user.type(form.getByLabelText('Summary'), 'Duplicate draft')
@@ -84,7 +84,7 @@ it('locks saving while lookup fails and recovers on retry', async () => {
   documentServer.use(
     http.get('/api/organizations/active', () => HttpResponse.error()),
   )
-  await renderDocumentRoute()
+  await renderDocumentRoute('/documents/outgoing')
   const user = (await import('@testing-library/user-event')).default.setup()
   await user.click(
     await screen.findByRole('button', { name: '+ Create draft' }),
@@ -101,7 +101,7 @@ it('locks saving while lookup fails and recovers on retry', async () => {
   )
 })
 it('selects and clears a record on draft create/edit and preserves a closed record', async () => {
-  await renderDocumentRoute('/documents/incoming', 'employee')
+  await renderDocumentRoute('/documents/outgoing', 'employee')
   const { user, dialog } = await openCreateDraft()
   const form = within(dialog)
   await user.type(form.getByLabelText('Summary'), 'Draft linked to record')
@@ -153,7 +153,7 @@ it('keeps a closed record disabled and preserved on draft update, and surfaces s
   )
   view.unmount()
 
-  await renderDocumentRoute('/documents/incoming', 'employee')
+  await renderDocumentRoute('/documents/outgoing', 'employee')
   const create = await openCreateDraft()
   const createForm = within(create.dialog)
   await create.user.type(
@@ -262,4 +262,9 @@ it('refreshes dossier closed state on 409 reload and locks Record select', async
   await user.click(edit.getByRole('button', { name: 'Save' }))
   await screen.findByRole('heading', { name: 'Saved after reload' })
   expect(documentStore.documents[0].dossierId).toBe(1)
+})
+it('offers no draft button on the incoming tab', async () => {
+  await renderDocumentRoute('/documents/incoming', 'employee')
+  await screen.findByRole('heading', { name: 'Incoming documents' })
+  expect(screen.queryByRole('button', { name: '+ Create draft' })).toBeNull()
 })

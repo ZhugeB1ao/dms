@@ -93,7 +93,7 @@ The mock registers file and metadata together. The file is optional and uses the
 
 ## FS-5 outgoing recipients & reply links
 
-Backend endpoints are implemented in `document-service` (`OutgoingDocumentController` / `OutgoingDocumentService` with Flyway migration `V12__create_outgoing_recipients_and_links.sql`) matching this contract, with `PENDING_PUBLICATION` also treated as an active pre-publication status on both backend and frontend.
+Backend endpoints are implemented in `document-service` (`OutgoingDocumentController` / `OutgoingDocumentService` with Flyway migration `V14__create_outgoing_recipients_and_links.sql`) matching this contract, with `PENDING_PUBLICATION` also treated as an active pre-publication status on both backend and frontend.
 
 With `VITE_ENABLE_MOCKS=true`, seeded outgoing document `id=33` (`PUBLISHED`) includes 2 recipients (1 internal `SENT` department and 1 external `PENDING` organization) and 2 `REPLY` links to incoming documents `id=5` and `id=9`.
 

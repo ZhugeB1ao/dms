@@ -56,6 +56,14 @@ public class Document {
     @Column(name = "current_approver_id")
     private Long currentApproverId;
 
+    /** Cấp duyệt đang chờ khi đi theo cấu hình nhiều cấp; null nếu không. */
+    @Column(name = "approval_step")
+    private Integer approvalStep;
+
+    /** Cấp hiện tại là "Manager của đơn vị" thì có giá trị, còn currentApproverId null. */
+    @Column(name = "current_approver_department_id")
+    private Long currentApproverDepartmentId;
+
     @Column(name = "issue_date")
     private LocalDate issueDate;
 

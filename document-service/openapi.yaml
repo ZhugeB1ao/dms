@@ -34,6 +34,14 @@ tags:
     Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
     Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
     người được giao, người đăng ký và ADMIN.
+- name: Templates
+  description: "Mẫu văn bản: Admin thêm, sửa, ngưng dùng; người dùng tạo Bản thảo\
+    \ từ mẫu (mẫu gốc không đổi)"
+- name: Approval flows
+  description: |-
+    Duyệt nhiều cấp theo loại văn bản. Loại đã cấu hình: trình duyệt không cần approverId, mỗi lần approve chuyển lượt
+    sang cấp kế tiếp, cấp cuối approve là cấp số và công bố luôn, reject ở bất kỳ cấp nào thì về DRAFT.
+    Loại chưa cấu hình: quy trình một cấp như cũ.
 - name: Outgoing
   description: Nơi nhận công văn đi (phòng ban nội bộ hoặc cơ quan ngoài) và liên kết trả lời công văn đến.
 paths:
@@ -239,7 +247,8 @@ paths:
       responses:
         "400":
           description: "Danh mục không tồn tại hoặc ngưng hoạt động, hồ sơ không tồ\
-            n tại, hoặc cột công văn đến dùng cho văn bản không phải INCOMING"
+            n tại, direction là INCOMING (công văn đến chỉ tạo qua tiếp nhận), hoặ\
+            c gửi cột công văn đến"
         "503":
           description: Không gọi được category-service
         "201":
@@ -891,7 +900,7 @@ paths:
       responses:
         "400":
           description: "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hà\
-            nh đang hoạt động, hoặc body sai"
+            nh đang hoạt động, là chính người trình, hoặc body sai"
         "403":
           description: Không phải chủ sở hữu
         "409":
@@ -1026,7 +1035,8 @@ paths:
       tags:
       - Workflow
       summary: "Phê duyệt (người đang giữ lượt duyệt, hoặc ADMIN). Ý kiến không bắ\
-        t buộc; sau đó gọi publish để cấp số"
+        t buộc. Một cấp: sau đó gọi publish để cấp số; nhiều cấp: cấp cuối duyệt là\
+        \ công bố luôn"
       operationId: approve
       parameters:
       - name: id
@@ -1042,8 +1052,8 @@ paths:
               $ref: "#/components/schemas/ApproveRequest"
       responses:
         "403":
-          description: "Không có quyền đơn vị, hoặc không phải người đang giữ lượ\
-            t duyệt"
+          description: "Không có quyền đơn vị, không phải người đang giữ lượt duyệ\
+            t, hoặc là người soạn văn bản"
         "409":
           description: Văn bản không ở trạng thái chờ duyệt
         "503":
@@ -1200,6 +1210,214 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/PageResponseDocumentResponse"
+  /api/documents/templates/{id}:
+    put:
+      tags:
+      - Templates
+      summary: "Sửa mẫu (Admin): thay toàn bộ thuộc tính; không gửi file thì giữ file\
+        \ cũ"
+      operationId: update_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: template
+        in: query
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Mẫu sau khi sửa
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TemplateResponse"
+        "404":
+          description: Không có mẫu
+  /api/documents/templates:
+    get:
+      tags:
+      - Templates
+      summary: Danh sách mẫu nhóm theo loại văn bản; includeInactive=true (Admin)
+        để thấy cả mẫu đã ngưng
+      operationId: list_2
+      parameters:
+      - name: includeInactive
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TemplateGroup"
+    post:
+      tags:
+      - Templates
+      summary: "Thêm mẫu (Admin). multipart: trường template (JSON) và file mẫu tù\
+        y chọn"
+      operationId: create_1
+      parameters:
+      - name: template
+        in: query
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Mẫu mới
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TemplateResponse"
+        "400":
+          description: Thiếu trường hoặc danh mục không hoạt động
+        "403":
+          description: Không phải Admin
+  /api/documents/templates/{id}/drafts:
+    post:
+      tags:
+      - Templates
+      summary: "Tạo Bản thảo từ mẫu: chép thuộc tính mặc định và tệp mẫu"
+      operationId: createDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "201":
+          description: Bản thảo mới của người gọi
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DocumentResponse"
+        "404":
+          description: Không có mẫu
+        "409":
+          description: Mẫu đã ngưng dùng
+  /api/documents/templates/{id}/status:
+    patch:
+      tags:
+      - Templates
+      summary: Ngưng dùng hoặc dùng lại mẫu (Admin)
+      operationId: setStatus
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateStatusRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TemplateResponse"
+  /api/documents/approval-flows/{docTypeId}:
+    get:
+      tags:
+      - Approval flows
+      summary: "Các cấp duyệt của loại văn bản (rỗng: quy trình một cấp)"
+      operationId: get_1
+      parameters:
+      - name: docTypeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApprovalFlowResponse"
+    put:
+      tags:
+      - Approval flows
+      summary: "Đặt các cấp duyệt (Admin), ghi đè cấu hình cũ. Văn bản đang duyệt\
+        \ dở không bị ảnh hưởng"
+      operationId: replace
+      parameters:
+      - name: docTypeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalFlowRequest"
+        required: true
+      responses:
+        "200":
+          description: Cấu hình mới
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApprovalFlowResponse"
+        "400":
+          description: "Cấp không hợp lệ, người duyệt không phải Manager/Admin đang\
+            \ hoạt động, đơn vị không có Manager"
+        "403":
+          description: Không phải Admin
+    delete:
+      tags:
+      - Approval flows
+      summary: "Bỏ cấu hình (Admin): loại này quay về quy trình một cấp"
+      operationId: remove
+      parameters:
+      - name: docTypeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: No Content
   /api/documents/{id}/recipients:
     get:
       tags:
@@ -1712,6 +1930,12 @@ components:
         currentApproverId:
           type: integer
           format: int64
+        currentApproverDepartmentId:
+          type: integer
+          format: int64
+        approvalStep:
+          type: integer
+          format: int32
         issueDate:
           type: string
           format: date
@@ -1829,8 +2053,6 @@ components:
           type: string
           maxLength: 1000
           minLength: 0
-      required:
-      - approverId
     ReasonRequest:
       type: object
       properties:
@@ -1966,6 +2188,88 @@ components:
           format: int64
         name:
           type: string
+    TemplateResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        docTypeId:
+          type: integer
+          format: int64
+        direction:
+          type: string
+          enum:
+          - INCOMING
+          - OUTGOING
+          - INTERNAL
+        summary:
+          type: string
+        urgencyId:
+          type: integer
+          format: int64
+        confidentialityId:
+          type: integer
+          format: int64
+        fileName:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        active:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+    TemplateStatusRequest:
+      type: object
+      properties:
+        active:
+          type: boolean
+      required:
+      - active
+    TemplateGroup:
+      type: object
+      properties:
+        docTypeId:
+          type: integer
+          format: int64
+        templates:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateResponse"
+    ApprovalFlowRequest:
+      type: object
+      properties:
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalLevel"
+          maxItems: 10
+          minItems: 0
+      required:
+      - levels
+    ApprovalLevel:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        departmentId:
+          type: integer
+          format: int64
+    ApprovalFlowResponse:
+      type: object
+      properties:
+        docTypeId:
+          type: integer
+          format: int64
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalLevel"
     RecipientRequest:
       type: object
       properties:
