@@ -5,6 +5,10 @@ import { createIncomingDocumentHandlers } from '@/mocks/incomingDocumentHandlers
 import { createDocumentWorkflowHandlers } from '@/mocks/documentWorkflowHandlers.ts'
 import { resetDocuments } from '@/mocks/documents.ts'
 import {
+  createTemplateHandlers,
+  resetTemplates,
+} from '@/mocks/templateHandlers.ts'
+import {
   createDossierHandlers,
   resetDossiers,
 } from '@/mocks/dossierHandlers.ts'
@@ -271,6 +275,7 @@ function save() {
 export function resetMock() {
   resetDocuments()
   resetDossiers()
+  resetTemplates()
   state = null
   accounts = initialAccounts.map((a) => ({ ...a }))
   passwords = {}
@@ -1006,6 +1011,11 @@ const createAiHandlers = (prefix: string) => [
 export const handlers = [
   ...coreHandlers,
   ...createMasterDataHandlers(base),
+  // Before the document handlers: `/documents/:id` would match `templates`.
+  ...createTemplateHandlers(base, userFor, () => ({
+    categories,
+    departments,
+  })),
   ...createDocumentWorkflowHandlers(base, userFor, () => accounts),
   ...createIncomingDocumentHandlers(base, userFor, () => accounts),
   ...createOutgoingDocumentHandlers(base, userFor, () => ({

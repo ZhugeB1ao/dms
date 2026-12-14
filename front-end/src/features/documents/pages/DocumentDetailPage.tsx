@@ -84,7 +84,10 @@ function DocumentDetailView({ id }: { id: number }) {
   // Bumped after a save so the tabs reload attachments and history.
   const [tabRevision, setTabRevision] = useState(0)
   const [tab, setTab] = useState<DetailTabId>('info')
-  const [modal, setModal] = useState<'edit' | 'delete' | null>(null)
+  // A draft just made from a template opens straight into its form.
+  const [modal, setModal] = useState<'edit' | 'delete' | null>(
+    location.state?.editDraft === true ? 'edit' : null,
+  )
   const [ocrSummaryPrefill, setOcrSummaryPrefill] = useState<
     string | undefined
   >(undefined)

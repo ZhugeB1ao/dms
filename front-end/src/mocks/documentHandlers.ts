@@ -890,7 +890,7 @@ export function createDocumentHandlers(
   ]
 }
 
-async function parseMultipartFile(
+export async function parseMultipartFile(
   request: Request,
   fieldName = 'file',
 ): Promise<UploadedFileLike | null> {

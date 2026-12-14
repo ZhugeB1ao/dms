@@ -89,18 +89,20 @@ export function CrudToolbar({
 
         {extraFilters}
 
-        <Select
-          value={statusFilter}
-          onChange={(e) => onStatusFilterChange(e.target.value)}
-          aria-label="Filter by status"
-          className={crudFilterClassName}
-        >
-          {statusOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+        {statusOptions.length > 0 && (
+          <Select
+            value={statusFilter}
+            onChange={(e) => onStatusFilterChange(e.target.value)}
+            aria-label="Filter by status"
+            className={crudFilterClassName}
+          >
+            {statusOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        )}
 
         {actions}
 

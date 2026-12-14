@@ -25,6 +25,7 @@ export const routes: RouteConfig[] = [
     showInSidebar: false,
   },
   { path: '/search', label: 'Search', roles: docRoles },
+  { path: '/templates', label: 'Templates', roles: docRoles },
   { path: '/records', label: 'Records', roles: staff },
   { path: '/ocr', label: 'OCR & Documents', roles: ['ADMIN', ...staff] },
   { path: '/tasks', label: 'My tasks', roles: staff },
