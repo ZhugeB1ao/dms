@@ -53,6 +53,7 @@ UPSERT_BATCH_SIZE = 64
 # Mandatory Qdrant payload fields & ACL schema
 FIELD_DOCUMENT_ID = "document_id"
 FIELD_ATTACHMENT_ID = "attachment_id"
+FIELD_FILE_ID = "file_id"  # file-service ids, kept apart from document_id so they never collide
 FIELD_FILE_NAME = "file_name"
 FIELD_SUMMARY = "summary"
 FIELD_DEPARTMENT_ID = "department_id"
@@ -173,4 +174,6 @@ MAX_AUDIO_BYTES = _env("MAX_AUDIO_BYTES", 5 * 1024 * 1024, int)
 GATEWAY_SHARED_SECRET = _env("GATEWAY_SHARED_SECRET", "")
 INTERNAL_TOKEN = _env("INTERNAL_TOKEN", "")
 DOCUMENT_SERVICE_URL = _env("DOCUMENT_SERVICE_URL", "http://localhost:8085").rstrip("/")
+# Blank = do not index file-service documents.
+FILE_SERVICE_URL = _env("FILE_SERVICE_URL", "").rstrip("/")
 RABBITMQ_URL = _env("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")

@@ -2,6 +2,7 @@
 import logging
 import signal
 import sys
+import threading
 
 from app import config as cfg
 from app import consumer
@@ -19,6 +20,12 @@ def main() -> None:
         cfg.DOCUMENT_SERVICE_URL,
     )
     signal.signal(signal.SIGTERM, lambda *_args: sys.exit(0))
+    if cfg.FILE_SERVICE_URL:
+        threading.Thread(
+            target=consumer.run_forever,
+            args=(consumer.FILE_OCR_QUEUE, "documentId", consumer.process_file),
+            daemon=True,
+        ).start()
     try:
         consumer.run_forever()
     except (KeyboardInterrupt, SystemExit):

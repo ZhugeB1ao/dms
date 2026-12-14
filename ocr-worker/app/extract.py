@@ -1,4 +1,5 @@
 """Hybrid PDF and image text extraction with PyMuPDF, OpenCV preprocessing, and Tesseract/PaddleVL."""
+import codecs
 import io
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,10 @@ import cv2
 import numpy as np
 import pymupdf
 import pytesseract
+from docx import Document
+from docx.oxml.ns import qn
+from docx.table import Table, _Cell
+from docx.text.paragraph import Paragraph
 from PIL import Image, ImageOps, ImageSequence
 
 from app import config as cfg
@@ -261,6 +266,49 @@ def _extract_pdf(data: bytes) -> Result:
         return Result(text="\n\n".join(page_texts), pages=page_count, ocr_pages=ocr_pages)
     finally:
         doc.close()
+
+
+def _extract_txt(data: bytes) -> str:
+    utf16 = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    try:
+        return data.decode("utf-16" if utf16 else "utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError as exc:
+        raise UnreadableFile("TXT must be UTF-8 or UTF-16") from exc
+
+
+def _docx_rows(table: Table) -> list[list[str]]:
+    rows = []
+    for tr in table._tbl.tr_lst:
+        row = []
+        for tc in tr.tc_lst:
+            cell = _Cell(tc, table)
+            nested = [c for t in cell.tables for r in _docx_rows(t) for c in r]
+            # A horizontally merged cell is padded with blanks so columns stay aligned.
+            row += [" ".join([p.text for p in cell.paragraphs] + nested)] + [""] * (tc.grid_span - 1)
+        rows.append(row)
+    return rows
+
+
+def _extract_docx(data: bytes) -> str:
+    try:
+        doc = Document(io.BytesIO(data))
+    except Exception as exc:
+        raise UnreadableFile(f"Cannot read DOCX: {exc}") from exc
+    parts = []
+    for child in doc.element.body.iterchildren():
+        if child.tag == qn("w:p"):
+            parts.append(Paragraph(child, doc).text)
+        elif child.tag == qn("w:tbl"):
+            parts.append(markdown.md_table(_docx_rows(Table(child, doc))))
+    return "\n".join(parts)
+
+
+def extract_file(data: bytes, filename: str = "", content_type: str = "") -> Result:
+    """file-service uploads also include TXT and DOCX; everything else goes through extract()."""
+    reader = {".txt": _extract_txt, ".docx": _extract_docx}.get(Path(filename or "").suffix.lower())
+    if reader is None:
+        return extract(data, filename, content_type=content_type)
+    return Result(text=reader(data).replace("\x00", "").strip(), pages=1, ocr_pages=0)
 
 
 def extract(data: bytes, filename: str = "", content_type: str = "") -> Result:

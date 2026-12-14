@@ -155,3 +155,68 @@ def test_work_handles_closed_connection_callback_without_crashing(monkeypatch):
 
     monkeypatch.setattr(consumer, "process", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("transient")))
     consumer._work(ClosedConn(), object(), 11, json.dumps({"attachmentId": 42}).encode())
+
+
+class _FileService:
+    """Fake file-service: records status updates, serves one download."""
+
+    def __init__(self, monkeypatch, content=b"noi dung", filename="Quy%20%C4%91%E1%BB%8Bnh.txt", put_code=204, get_code=200):
+        self.updates, self.urls = [], []
+
+        def put(url, headers, json, timeout):
+            assert headers == {"X-Internal-Token": "t"}
+            self.urls.append(url)
+            self.updates.append(json)
+            return consumer.httpx.Response(put_code)
+
+        def get(url, headers, timeout):
+            assert headers == {"X-Internal-Token": "t"}
+            self.urls.append(url)
+            disposition = f"attachment; filename*=UTF-8''{filename}"
+            return consumer.httpx.Response(get_code, content=content, headers={"Content-Disposition": disposition})
+
+        monkeypatch.setattr(consumer.cfg, "FILE_SERVICE_URL", "http://files")
+        monkeypatch.setattr(consumer.cfg, "INTERNAL_TOKEN", "t")
+        monkeypatch.setattr(consumer.httpx, "put", put)
+        monkeypatch.setattr(consumer.httpx, "get", get)
+
+
+def test_process_file_reports_processing_then_completed(monkeypatch):
+    service = _FileService(monkeypatch)
+    consumer.process_file(5)
+    assert service.updates == [{"status": "PROCESSING"}, {"status": "COMPLETED", "text": "noi dung"}]
+    assert service.urls[:2] == ["http://files/internal/documents/5/ocr", "http://files/api/files/download/5"]
+
+
+def test_process_file_unsupported_format_reports_failed(monkeypatch):
+    service = _FileService(monkeypatch, filename="bang.xlsx")
+    consumer.process_file(5)
+    assert [u["status"] for u in service.updates] == ["PROCESSING", "FAILED"]
+    assert ".xlsx" in service.updates[1]["error"]
+
+
+def test_process_file_skips_finished_or_deleted_document(monkeypatch):
+    service = _FileService(monkeypatch, put_code=409)
+    consumer.process_file(5)
+    assert len(service.urls) == 1
+
+
+def test_process_file_failed_download_is_retried(monkeypatch):
+    _FileService(monkeypatch, get_code=404)
+    with pytest.raises(RuntimeError):
+        consumer.process_file(5)
+
+
+def test_work_passes_document_id_to_file_handler():
+    seen, acked = [], []
+
+    class Conn:
+        def add_callback_threadsafe(self, callback):
+            callback()
+
+    class Channel:
+        def basic_ack(self, tag):
+            acked.append(tag)
+
+    consumer._work(Conn(), Channel(), 3, b'{"documentId": 9}', "documentId", lambda job_id, queued_at=None: seen.append(job_id))
+    assert seen == [9] and acked == [3]
