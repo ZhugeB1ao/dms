@@ -131,6 +131,24 @@ class WorkflowApiIntegrationTest {
         return doc(User.OWNER, DocumentStatus.PENDING_PUBLICATION, null, docTypeId).getId();
     }
 
+    private Document incoming(DocumentStatus status, Long approverId) {
+        Document d = doc(User.OWNER, status, approverId, 1);
+        d.setDirection(DocumentDirection.INCOMING);
+        return documents.save(d);
+    }
+
+    /** Bản INCOMING tạo trước khi API chặn direction này: không được đi tiếp tới số hiệu đi, chỉ kéo về. */
+    @Test
+    void legacyIncomingDocument_cannotMoveForwardInApproval() throws Exception {
+        submit(User.OWNER, incoming(DocumentStatus.DRAFT, null).getId(), User.MANAGER).andExpect(status().isConflict());
+        long awaiting = incoming(DocumentStatus.PENDING_PUBLICATION, User.MANAGER.id).getId();
+        act(User.MANAGER, awaiting, "approve", null).andExpect(status().isConflict());
+        act(User.MANAGER, incoming(DocumentStatus.PENDING_PUBLICATION, null).getId(), "publish", null).andExpect(status().isConflict());
+        assertThat(lastNumber(1)).isZero();
+
+        act(User.MANAGER, awaiting, "reject", REASON).andExpect(status().isOk());
+    }
+
     private Document reload(long id) {
         return documents.findById(id).orElseThrow();
     }
@@ -356,7 +374,7 @@ class WorkflowApiIntegrationTest {
     }
 
     @Test
-    void publish_adminOrDepartmentManager_revoke_departmentManagerOnly() throws Exception {
+    void publishAndRevoke_adminOrDepartmentManager() throws Exception {
         long approved = approved(1);
         long published = doc(User.OWNER, DocumentStatus.PUBLISHED, null, 1).getId();
 
@@ -368,12 +386,11 @@ class WorkflowApiIntegrationTest {
         act(User.OTHER_MANAGER, published, "revoke", REASON).andExpect(status().isNotFound());
         assertThat(lastNumber(1)).isZero();
 
-        act(User.ADMIN, published, "revoke", REASON).andExpect(status().isForbidden());
-        assertThat(reload(published).getStatus()).isEqualTo(DocumentStatus.PUBLISHED);
         assertThat(histories.count()).isZero();
 
         act(User.ADMIN, approved, "publish", null).andExpect(status().isOk());
         act(User.MANAGER2, published, "revoke", REASON).andExpect(status().isOk());
+        act(User.ADMIN, approved, "revoke", REASON).andExpect(status().isOk()); // US23: Admin cũng thu hồi được
     }
 
     /** ai-service giữ bản sao quyền xem, nên thu hồi phải gửi lại ngay, không thì nội dung vẫn hỏi đáp được cho cả đơn vị. */

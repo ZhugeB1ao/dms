@@ -32,18 +32,17 @@ import java.util.List;
 @Tag(name = "Incoming", description = """
         Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
         Chưa COMPLETED thì assign lại được: quay về ASSIGNED, bản giao cũ giữ làm lịch sử (is_current = false).
-        Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
-        người được giao, người đăng ký và ADMIN.""")
+        Ai cũng đăng ký được, văn bản thuộc đơn vị người đăng ký. Manager của đơn vị hoặc ADMIN giao; chỉ người được giao
+        nhận và hoàn thành. Người xem được: Manager của đơn vị, người được giao, người đăng ký và ADMIN.""")
 @RestController
 @RequestMapping("/api/documents")
 @RequiredArgsConstructor
 public class IncomingController {
     private final IncomingService incoming;
 
-    @Operation(summary = "Đăng ký công văn đến và cấp số đến (Manager). multipart: trường registration (JSON) và file scan tùy chọn")
+    @Operation(summary = "Đăng ký công văn đến và cấp số đến. multipart: trường registration (JSON) và file scan tùy chọn")
     @ApiResponse(responseCode = "201", description = "Công văn ở trạng thái NEW", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Thiếu trường, danh mục/cơ quan gửi không hoạt động, hạn trước ngày nhận", content = @Content)
-    @ApiResponse(responseCode = "403", description = "Không phải Manager", content = @Content)
     @PostMapping(value = "/incoming/register", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public DocumentResponse register(Caller caller, @RequestParam("registration") String registration,
@@ -61,7 +60,7 @@ public class IncomingController {
         return incoming.myTasks(caller, status, overdueOnly, page, size);
     }
 
-    @Operation(summary = "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công văn chưa hoàn thành (Manager của đơn vị)")
+    @Operation(summary = "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công văn chưa hoàn thành (Manager của đơn vị hoặc Admin)")
     @GetMapping("/{id}/incoming/assignees")
     public List<AssigneeResponse> assignees(Caller caller, @PathVariable long id) {
         return incoming.assignees(caller, id);
@@ -70,7 +69,7 @@ public class IncomingController {
     @Operation(summary = "Giao (assign), nhận (accept) hoặc hoàn thành (complete) công văn đến")
     @ApiResponse(responseCode = "200", description = "Công văn sau thao tác", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Thiếu người nhận, hướng dẫn, kết quả hoặc hạn trước ngày nhận", content = @Content)
-    @ApiResponse(responseCode = "403", description = "Không phải Manager của đơn vị (giao) hoặc người được giao", content = @Content)
+    @ApiResponse(responseCode = "403", description = "Không phải Manager của đơn vị hoặc Admin (giao), hoặc không phải người được giao", content = @Content)
     @ApiResponse(responseCode = "409", description = "Sai thứ tự trạng thái", content = @Content)
     @PostMapping("/{id}/incoming/transition")
     public DocumentResponse transition(Caller caller, @PathVariable long id, @Valid @RequestBody IncomingCommandRequest command) {

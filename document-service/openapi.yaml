@@ -28,12 +28,11 @@ tags:
     đã duyệt --publish--> PUBLISHED;
     PUBLISHED --revoke--> DRAFT (revoked = true).
     Mọi bước ghi một dòng ở GET /api/documents/{id}/history. "Quyền đơn vị" = ADMIN, hoặc MANAGER của đơn vị ban hành.
-    Riêng thu hồi chỉ dành cho MANAGER của đơn vị ban hành.
 - name: Incoming
   description: |-
     Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
-    Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
-    người được giao, người đăng ký và ADMIN.
+    Ai cũng đăng ký được, văn bản thuộc đơn vị người đăng ký. Manager của đơn vị hoặc ADMIN giao; chỉ người được giao
+    nhận và hoàn thành. Người xem được: Manager của đơn vị, người được giao, người đăng ký và ADMIN.
 - name: Templates
   description: "Mẫu văn bản: Admin thêm, sửa, ngưng dùng; người dùng tạo Bản thảo\
     \ từ mẫu (mẫu gốc không đổi)"
@@ -900,11 +899,12 @@ paths:
       responses:
         "400":
           description: "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hà\
-            nh đang hoạt động, là chính người trình, hoặc body sai"
+            nh đang hoạt động, là chính người trình, quy trình có cấp mà ngoài ngư\
+            ời trình không còn ai duyệt được, hoặc body sai"
         "403":
           description: Không phải chủ sở hữu
         "409":
-          description: Văn bản không còn là bản thảo
+          description: "Văn bản không còn là bản thảo, hoặc là công văn đến"
         "503":
           description: "Không gọi được account-service, hoặc văn bản đang bận, thử\
             \ lại"
@@ -922,8 +922,8 @@ paths:
     post:
       tags:
       - Workflow
-      summary: "Thu hồi văn bản đã công bố, lý do bắt buộc (chỉ MANAGER của đơn vị\
-        \ ban hành). Về DRAFT, revoked = true, gỡ số hiệu (số cũ lưu ở history)"
+      summary: "Thu hồi văn bản đã công bố, lý do bắt buộc (quyền đơn vị). Về DRAFT,\
+        \ revoked = true, gỡ số hiệu (số cũ lưu ở history)"
       operationId: revoke
       parameters:
       - name: id
@@ -942,7 +942,7 @@ paths:
         "400":
           description: Thiếu lý do
         "403":
-          description: Không phải MANAGER của đơn vị ban hành (ADMIN cũng không được)
+          description: Không có quyền đơn vị
         "409":
           description: Văn bản chưa công bố
         "503":
@@ -1015,8 +1015,8 @@ paths:
         "403":
           description: Không có quyền đơn vị
         "409":
-          description: "Chưa được duyệt, đã công bố, hoặc loại văn bản ngưng hoạt\
-            \ động"
+          description: "Chưa được duyệt, đã công bố, là công văn đến, hoặc loại vă\
+            n bản ngưng hoạt động"
         "503":
           description: "Không gọi được category-service, hoặc bộ đếm đang bận, thử\
             \ lại"
@@ -1055,7 +1055,7 @@ paths:
           description: "Không có quyền đơn vị, không phải người đang giữ lượt duyệ\
             t, hoặc là người soạn văn bản"
         "409":
-          description: Văn bản không ở trạng thái chờ duyệt
+          description: "Văn bản không ở trạng thái chờ duyệt, hoặc là công văn đến"
         "503":
           description: "Văn bản đang bận, thử lại"
         "200":
@@ -1099,14 +1099,15 @@ paths:
           description: "Thiếu người nhận, hướng dẫn, kết quả hoặc hạn trước ngày nhậ\
             n"
         "403":
-          description: Không phải Manager của đơn vị (giao) hoặc người được giao
+          description: "Không phải Manager của đơn vị hoặc Admin (giao), hoặc khô\
+            ng phải người được giao"
         "409":
           description: Sai thứ tự trạng thái
   /api/documents/incoming/register:
     post:
       tags:
       - Incoming
-      summary: "Đăng ký công văn đến và cấp số đến (Manager). multipart: trường registration\
+      summary: "Đăng ký công văn đến và cấp số đến. multipart: trường registration\
         \ (JSON) và file scan tùy chọn"
       operationId: register
       parameters:
@@ -1134,14 +1135,12 @@ paths:
         "400":
           description: "Thiếu trường, danh mục/cơ quan gửi không hoạt động, hạn trư\
             ớc ngày nhận"
-        "403":
-          description: Không phải Manager
   /api/documents/{id}/incoming/assignees:
     get:
       tags:
       - Incoming
       summary: "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công vă\
-        n chưa hoàn thành (Manager của đơn vị)"
+        n chưa hoàn thành (Manager của đơn vị hoặc Admin)"
       operationId: assignees
       parameters:
       - name: id

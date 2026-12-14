@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -118,7 +119,9 @@ public class AttachmentService {
     Attachment stageCopy(Caller caller, DocumentTemplate template) {
         String groupId = UUID.randomUUID().toString();
         String source = template.getStorageKey();
-        String key = "documents/from-template/" + groupId + "/v1/" + UUID.randomUUID() + source.substring(source.lastIndexOf('.'));
+        String extension = StringUtils.getFilenameExtension(source); // null khi khóa trong kho không có đuôi
+        String key = "documents/from-template/" + groupId + "/v1/" + UUID.randomUUID()
+                + (extension == null ? "" : "." + extension);
         try (InputStream in = storage.get(template.getBucket(), source)) {
             storage.put(bucket, key, in, template.getFileSize(), template.getMimeType());
         } catch (IOException e) {
