@@ -323,7 +323,6 @@ jobs:
       - name: Build
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_ENABLE_MOCKS: "false"
         run: |
           test -n "$VITE_API_BASE_URL" || { echo "Thiếu biến VITE_API_BASE_URL"; exit 1; }
           npm run build

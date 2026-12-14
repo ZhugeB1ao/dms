@@ -9,6 +9,7 @@ export interface RawUser {
   role?: Role
   roles?: Role[]
   departmentId?: string | number | null
+  mustChangePassword?: boolean
 }
 
 export interface LoginResult {
@@ -35,6 +36,7 @@ export function normalizeUser(raw: RawUser): User {
       raw.departmentId !== undefined && raw.departmentId !== null
         ? String(raw.departmentId)
         : null,
+    ...(raw.mustChangePassword ? { mustChangePassword: true } : {}),
   }
 }
 

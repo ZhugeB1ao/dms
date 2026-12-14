@@ -879,6 +879,9 @@ export function createDocumentHandlers(
         return HttpResponse.json(payload, { status: 202 })
       },
     ),
+    http.get(`${base}/documents/:id/attachments/:attachmentId/images`, () =>
+      HttpResponse.json([]),
+    ),
     http.get(
       `${base}/documents/:id/attachments/:attachmentId/ocr`,
       ({ request, params }) => {

@@ -54,6 +54,9 @@ function Guard({ roles }: { roles: Role[] }) {
         }}
       />
     )
+  // The gateway refuses every other call while the password is temporary.
+  if (auth.user.mustChangePassword && location.pathname !== '/change-password')
+    return <Navigate replace to="/change-password" />
   if (!canAccess(auth.user, roles)) return <Navigate replace to="/403" />
   return <Outlet />
 }

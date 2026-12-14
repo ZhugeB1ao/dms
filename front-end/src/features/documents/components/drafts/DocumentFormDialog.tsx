@@ -74,7 +74,7 @@ export default function DocumentFormDialog({
     (initialDocument?.direction ?? direction) === 'INCOMING' ? 1000 : 2000
   const [document, setDocument] = useState(initialDocument)
   const admin = Boolean(user?.roles.includes('ADMIN'))
-  const canChooseDepartment = env.mockEnabled && admin
+  const canChooseDepartment = admin
   const ownerDepartment = user?.departmentId ? Number(user.departmentId) : ''
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<number | ''>(
     initialDocument?.departmentId ??
@@ -374,7 +374,7 @@ export default function DocumentFormDialog({
           </FormField>
           {selectFields.map(([field, key, label]) => {
             if (!env.mockEnabled && key === 'issuingOrganization') return null
-            if (!env.mockEnabled && key === 'department') {
+            if (!env.mockEnabled && key === 'department' && !admin) {
               const name = options.department.find(
                 (item) => item.id === selectedDepartmentId,
               )?.name

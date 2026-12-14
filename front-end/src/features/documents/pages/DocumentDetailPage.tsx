@@ -7,7 +7,9 @@ import { dossiersApi } from '@/features/dossiers/api/dossiersApi.ts'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import {
+  canAddIncomingScan,
   canEditDraft,
+  isReceivedOnly,
   canManageOutgoingRecipients,
   canManageReplyLinks,
   canMarkRecipientSent,
@@ -507,6 +509,10 @@ function DocumentDetailView({ id }: { id: number }) {
                   key={`${id}-${tabRevision}`}
                   documentId={id}
                   canManage={canEditDraft(user, doc)}
+                  canAdd={
+                    canEditDraft(user, doc) || canAddIncomingScan(user, doc)
+                  }
+                  receivedOnly={isReceivedOnly(user, doc)}
                   onUseOcrSummary={
                     canEditDraft(user, doc) && !workflowLocked
                       ? (text) => {

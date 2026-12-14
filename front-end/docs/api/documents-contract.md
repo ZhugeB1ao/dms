@@ -45,11 +45,9 @@ Status and ID filters combine with AND. Empty results have totalPages=0. List or
 
 Errors have `{message, fieldErrors?: Record<string,string>}`. A backend `code` may be added; UI uses HTTP status and sanitized string field errors. 400/422 invalid input, 401 no session, 403 denied scope, 404 absent document, 409 stale version or non-DRAFT status. UI preserves form input on failure and requires explicit discard/reload after conflict; it never automatically resubmits stale data.
 
-## Mock mode
+## Fake backend (tests only)
 
-Set `VITE_ENABLE_MOCKS=true` in development and restart Vite. Existing `.env` settings are not modified. Both auth and document endpoints use MSW. Seed contains 90 documents, three directions/statuses, two departments, owner/assignee scope, histories and sample attachment metadata. In-memory document changes reset on full browser reload; mock sessions follow the existing auth mock behavior. HMR of handler modules may require a full reload to restart the worker.
-
-For real integration set `VITE_ENABLE_MOCKS=false`. Production builds never enable MSW. No document/file content is persisted to localStorage.
+The app always calls the real API. The MSW handlers in `src/mocks/` serve the tests: 90 documents, three directions/statuses, two departments, owner/assignee scope, histories and sample attachment metadata, all held in memory. No document/file content is persisted to localStorage.
 
 ## FE-4 workflow mock
 
@@ -78,7 +76,7 @@ Kho mock giữ thay đổi trong bộ nhớ của trang. Đổi role qua đăng 
 
 ## FE-05 mock
 
-With `VITE_ENABLE_MOCKS=true`, use the demo `manager` and `employee` accounts in the same app tab. The mock store is in memory. Log out and sign in as the other role to follow the same document. A full browser reload resets the mock data.
+Tests use the `manager` and `employee` fixture accounts against the in-memory store.
 
 | Mock operation | Request |
 | --- | --- |
@@ -95,7 +93,7 @@ The mock registers file and metadata together. The file is optional and uses the
 
 Backend endpoints are implemented in `document-service` (`OutgoingDocumentController` / `OutgoingDocumentService` with Flyway migration `V14__create_outgoing_recipients_and_links.sql`) matching this contract, with `PENDING_PUBLICATION` also treated as an active pre-publication status on both backend and frontend.
 
-With `VITE_ENABLE_MOCKS=true`, seeded outgoing document `id=33` (`PUBLISHED`) includes 2 recipients (1 internal `SENT` department and 1 external `PENDING` organization) and 2 `REPLY` links to incoming documents `id=5` and `id=9`.
+In the fake backend, seeded outgoing document `id=33` (`PUBLISHED`) includes 2 recipients (1 internal `SENT` department and 1 external `PENDING` organization) and 2 `REPLY` links to incoming documents `id=5` and `id=9`.
 
 | Operation | Mock endpoint | Request / validation |
 | --- | --- | --- |

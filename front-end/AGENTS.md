@@ -68,7 +68,7 @@ Toàn bộ mã nguồn do AI gợi ý phải nhất quán 100% với phong cách
 - **ESLint 10**:
   - Tiêu chuẩn **0 warning** (`--max-warnings 0`). Mọi biến không sử dụng (trừ biến bắt đầu bằng chữ hoa cho JSX) đều bị cấm.
   - Tuân thủ tuyệt đối quy tắc hook: `react-hooks/rules-of-hooks: 'error'` và `react-hooks/exhaustive-deps: 'error'`.
-  - Loại trừ thư mục `.gitnexus/`, `dist/`, `node_modules/`, `public/mockServiceWorker.js`.
+  - Loại trừ thư mục `.gitnexus/`, `dist/`, `node_modules/`.
 
 ### 2.2. Cấu trúc thư mục chuẩn (`src/`)
 
@@ -83,7 +83,7 @@ Toàn bộ mã nguồn do AI gợi ý phải nhất quán 100% với phong cách
   - `api/http.ts`: Quản lý Axios instances (`api`, `authHttp`), singleton `session`, interceptor và hàng đợi `refreshSession()`.
   - `components/`: Primitives tái sử dụng (`Button.tsx`, `Icons.tsx`).
   - `styles/styles.css`: CSS toàn cục, tiện ích semantic.
-- `src/mocks/`: Mock API với MSW v3 (`handlers.ts`, `browser.ts`) phục vụ phát triển mock-first độc lập với Backend.
+- `src/mocks/`: Backend giả bằng MSW v3 (`handlers.ts`), chỉ dùng cho test. App luôn gọi API thật.
 - `src/app/router/`: Quản lý route (`AppRouter.tsx`) và phân quyền truy cập theo role (`access.ts`).
 
 ### 2.3. Quy ước viết mã React 19 & TypeScript
