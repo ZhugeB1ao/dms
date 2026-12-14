@@ -31,13 +31,9 @@ const rejected = (status: number) => ({ response: { status } })
 
 it('runs submit, approve, publish and revoke on the document-service routes', async () => {
   await login('employee')
-  expect(await documentWorkflowApi.reviewers(31)).toMatchObject({
-    required: true,
-    reviewers: [
-      { id: 1, name: 'admin' },
-      { id: 2, name: 'manager' },
-    ],
-  })
+  expect(await documentWorkflowApi.reviewers(31)).toEqual([
+    { id: 2, name: 'manager' },
+  ])
   await documentWorkflowApi.transition(31, {
     action: 'submit',
     reviewerId: 2,
@@ -47,10 +43,17 @@ it('runs submit, approve, publish and revoke on the document-service routes', as
     currentApproverId: 2,
   })
   await expect(documentsApi.remove(31, 2)).rejects.toMatchObject(rejected(409))
-  expect(await inbox()).toEqual([])
+  await expect(inbox()).rejects.toMatchObject(rejected(403))
 
   await login('manager')
-  expect(await inbox()).toMatchObject([{ id: 31 }])
+  expect(
+    await documentWorkflowApi.pending({
+      page: 0,
+      size: 10,
+      direction: 'INCOMING',
+    }),
+  ).toMatchObject({ content: [], totalElements: 0, pendingCount: 1 })
+  expect(await inbox()).toMatchObject([{ id: 31, submittedByName: 'employee' }])
   await expect(step('publish')).rejects.toMatchObject(rejected(409))
   await step('approve', {})
   expect(await inbox()).toEqual([])

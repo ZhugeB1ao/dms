@@ -44,7 +44,7 @@ it('opens a pending document from its row and returns to the filtered inbox', as
   )
   const user = userEvent.setup()
   const row = await screen.findByRole('row', { name: /Outgoing document 31/ })
-  await user.click(within(row).getByRole('cell', { name: 'User #3' }))
+  await user.click(within(row).getByRole('cell', { name: 'employee' }))
 
   expect(
     await screen.findByRole('heading', { name: 'Outgoing document 31' }),

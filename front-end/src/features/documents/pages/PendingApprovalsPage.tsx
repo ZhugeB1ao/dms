@@ -80,7 +80,7 @@ function PendingApprovalsList() {
         <h1 className="text-3xl">Pending approvals</h1>
         {data && (
           <span className="rounded-full bg-sky-950 px-2.5 py-1 text-xs text-sky-200">
-            {data.totalElements} pending
+            {data.pendingCount} pending
           </span>
         )}
       </div>
@@ -153,9 +153,9 @@ function PendingApprovalsList() {
                 <thead>
                   <tr>
                     <th scope="col">Summary</th>
-                    <th scope="col">Created by</th>
+                    <th scope="col">Submitted by</th>
                     <th scope="col">Department</th>
-                    <th scope="col">Created</th>
+                    <th scope="col">Submitted</th>
                     <th scope="col">Action</th>
                   </tr>
                 </thead>
@@ -173,11 +173,11 @@ function PendingApprovalsList() {
                         }}
                       >
                         <td>{doc.summary}</td>
-                        <td>User #{doc.createdBy}</td>
+                        <td>{doc.submittedByName}</td>
                         <td>{doc.departmentName}</td>
                         <td>
-                          <time dateTime={doc.createdAt}>
-                            {new Date(doc.createdAt).toLocaleString('en-GB')}
+                          <time dateTime={doc.submittedAt}>
+                            {new Date(doc.submittedAt).toLocaleString('en-GB')}
                           </time>
                         </td>
                         <td>

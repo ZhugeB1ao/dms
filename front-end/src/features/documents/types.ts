@@ -104,6 +104,8 @@ export interface DocumentDetail extends DocumentSummary {
     Lookup
   >
 }
+export type DocumentExportFormat = 'xlsx' | 'pdf'
+export type DocumentExportQuery = Omit<DocumentQuery, 'page' | 'size'>
 export interface DocumentQuery {
   direction: DocumentDirection
   status?: string
@@ -206,19 +208,13 @@ export interface OcrAttachmentQuery {
 }
 
 export type WorkflowCommand =
-  | { action: 'submit'; reviewerId?: number }
+  | { action: 'submit'; reviewerId: number }
   | { action: 'approve' | 'publish' }
   | { action: 'reject' | 'revoke'; reason: string }
 
 export interface Reviewer {
   id: number
   name: string
-}
-
-/** required = false: the document type has its own approval flow, submit without choosing. */
-export interface Reviewers {
-  required: boolean
-  reviewers: Reviewer[]
 }
 
 export type PendingQuery = Pick<
@@ -228,6 +224,13 @@ export type PendingQuery = Pick<
   direction?: DocumentDirection
 }
 
+export interface PendingApprovals extends Omit<DocumentPage, 'content'> {
+  content: (DocumentSummary & {
+    submittedByName: string
+    submittedAt: string
+  })[]
+  pendingCount: number
+}
 export interface AttachmentSignedUrl {
   url: string
   expiresAt: string

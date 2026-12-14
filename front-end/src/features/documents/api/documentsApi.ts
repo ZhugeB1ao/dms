@@ -5,6 +5,8 @@ import type {
   DocumentAttachment,
   DocumentDetail,
   DocumentDirection,
+  DocumentExportFormat,
+  DocumentExportQuery,
   DocumentPage,
   DocumentQuery,
   DocumentSummary,
@@ -258,16 +260,70 @@ function mapHistoryEntry(raw: BackendHistoryRaw): StatusHistoryEntry {
   }
 }
 
+function toQueryParams(params: DocumentExportQuery | DocumentQuery) {
+  return params.documentTypeId !== undefined
+    ? { ...params, docTypeId: params.documentTypeId }
+    : params
+}
+
+function parseContentDispositionFileName(
+  headers: unknown,
+  fallback: string,
+): string {
+  const headerObj = headers as
+    | { get?: (name: string) => string | null; 'content-disposition'?: unknown }
+    | undefined
+  const raw =
+    typeof headerObj?.get === 'function'
+      ? headerObj.get('content-disposition')
+      : headerObj?.['content-disposition']
+  if (typeof raw !== 'string') return fallback
+  const utf8Match = /filename\*\s*=\s*UTF-8''([^;\s]+)/i.exec(raw)
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(utf8Match[1]).replace(/[/\\]/g, '')
+      if (decoded) return decoded
+    } catch {
+      /* Ignore malformed percent encoding */
+    }
+  }
+  const plainMatch = /filename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(raw)
+  const name = (plainMatch?.[1] ?? plainMatch?.[2] ?? '').replace(/[/\\]/g, '')
+  return name || fallback
+}
+
+async function decodeBlobError(error: unknown): Promise<unknown> {
+  if (
+    !error ||
+    typeof error !== 'object' ||
+    !('response' in error) ||
+    !error.response ||
+    typeof error.response !== 'object'
+  ) {
+    return error
+  }
+  const response = error.response as { data?: unknown }
+  const blob = response.data
+  if (!blob || typeof (blob as Blob).text !== 'function') return error
+  try {
+    const parsed: unknown = JSON.parse(await (blob as Blob).text())
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return {
+        ...(error as Record<string, unknown>),
+        response: { ...response, data: parsed },
+      }
+    }
+  } catch {
+    /* Non-JSON error body; keep original error */
+  }
+  return error
+}
+
 export const documentsApi = {
-  list: (params: DocumentQuery, signal?: AbortSignal) => {
-    const query =
-      params.documentTypeId !== undefined
-        ? { ...params, docTypeId: params.documentTypeId }
-        : params
-    return api
-      .get('/documents', { params: query, signal })
-      .then((r) => toPage(r.data, signal))
-  },
+  list: (params: DocumentQuery, signal?: AbortSignal) =>
+    api
+      .get('/documents', { params: toQueryParams(params), signal })
+      .then((r) => toPage(r.data, signal)),
   get: (id: number, signal?: AbortSignal) =>
     api
       .get<BackendDocumentRaw>(`/documents/${id}`, { signal })
@@ -301,4 +357,27 @@ export const documentsApi = {
     api
       .get<DocumentAttachment[]>(`/documents/${id}/attachments`, { signal })
       .then((r) => r.data),
+  exportFile: async (
+    format: DocumentExportFormat,
+    params: DocumentExportQuery,
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; fileName: string }> => {
+    try {
+      const response = await api.get<Blob>('/documents/export', {
+        params: { ...toQueryParams(params), format },
+        responseType: 'blob',
+        timeout: 60_000,
+        signal,
+      })
+      return {
+        blob: response.data,
+        fileName: parseContentDispositionFileName(
+          response.headers,
+          `danh-sach-van-ban.${format}`,
+        ),
+      }
+    } catch (error) {
+      throw await decodeBlobError(error)
+    }
+  },
 }

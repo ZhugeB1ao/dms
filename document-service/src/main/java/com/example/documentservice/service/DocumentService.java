@@ -71,6 +71,12 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentResponse> list(Caller caller, DocumentFilter f, int page, int size) {
+        return PageResponse.of(documents.findAll(searchSpec(caller, f), PageRequest.of(page, size, sorting(f)))
+                .map(DocumentResponse::from));
+    }
+
+    /** Dùng chung cho danh sách và xuất file, nên cả hai cùng chỉ thấy văn bản người gọi được đọc. */
+    public static Specification<Document> searchSpec(Caller caller, DocumentFilter f) {
         Specification<Document> spec = readableTo(caller)
                 .and(equal("direction", f.direction())).and(equal("status", f.status()))
                 .and(equal("docTypeId", f.docTypeId())).and(equal("departmentId", f.departmentId()))
@@ -79,13 +85,11 @@ public class DocumentService {
                 .and(datedBetween(f.fromDate(), f.toDate()))
                 .and(matchesKeyword(f.keyword()));
         if (Boolean.TRUE.equals(f.overdueOnly())) spec = spec.and(overdue());
-        if (Boolean.TRUE.equals(f.awaitingMyApproval())) spec = spec.and(awaitingApprovalBy(caller));
-        return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, sorting(f)))
-                .map(DocumentResponse::from));
+        return spec;
     }
 
     /** Cột sắp xếp đã được DocumentFilter giới hạn; id xếp cuối để phân trang không lặp hay sót dòng trùng giá trị. */
-    private static Sort sorting(DocumentFilter f) {
+    public static Sort sorting(DocumentFilter f) {
         Sort.Direction direction = "asc".equals(f.order()) ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort byId = Sort.by(direction, "id");
         return f.sort() == null ? byId : Sort.by(new Sort.Order(direction, f.sort()).nullsLast()).and(byId);
@@ -222,20 +226,6 @@ public class DocumentService {
                     cb.equal(root.get("status"), DocumentStatus.PUBLISHED), cb.exists(sent));
         };
         return visibleTo(c).or(sentToMyDepartment);
-    }
-
-    /** Đúng luật của WorkflowService.approve: đang chờ duyệt, không phải mình soạn, và đang là lượt của mình (Admin: mọi lượt). */
-    private static Specification<Document> awaitingApprovalBy(Caller c) {
-        return (root, query, cb) -> {
-            var user = root.get("currentApproverId");
-            var department = root.get("currentApproverDepartmentId");
-            Predicate myTurn = c.isAdmin() ? cb.or(cb.isNotNull(user), cb.isNotNull(department))
-                    : !"MANAGER".equals(c.role()) ? cb.disjunction()
-                    : cb.or(cb.equal(department, c.departmentId()), cb.and(cb.equal(user, c.id()),
-                            cb.or(cb.isNotNull(root.get("approvalStep")), cb.equal(root.get("departmentId"), c.departmentId()))));
-            return cb.and(cb.equal(root.get("status"), DocumentStatus.PENDING_PUBLICATION),
-                    cb.notEqual(root.get("ownerId"), c.id()), myTurn);
-        };
     }
 
     private static Specification<Document> equal(String field, Object value) {

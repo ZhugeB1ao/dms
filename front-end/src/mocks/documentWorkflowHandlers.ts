@@ -4,6 +4,7 @@ import {
   canViewDocument,
   isAwaitingApproval,
 } from '@/features/documents/permissions.ts'
+import { documentDirections } from '@/features/documents/types.ts'
 import type {
   DocumentDetail,
   WorkflowCommand,
@@ -68,22 +69,81 @@ export function createDocumentWorkflowHandlers(
     )
 
   return [
-    http.get(`${base}/documents/:id/reviewers`, ({ request, params }) => {
-      const result = resolve(request, String(params.id))
-      if (result instanceof Response) return result
-      const { actor, doc } = result
-      if (doc.createdBy !== actor.id)
-        return failure(403, 'Only the owner can submit this document.')
-      if (!inState(doc, 'submit'))
-        return failure(409, 'The document is not a draft.')
+    http.get(`${base}/documents/pending-approvals`, ({ request }) => {
+      const actor = getActor(request)
+      if (!actor) return failure(401, 'Please log in again.')
+      if (actor.role !== 'MANAGER' && actor.role !== 'ADMIN')
+        return failure(403, 'Forbidden.')
+      const params = new URL(request.url).searchParams
+      const page = Number(params.get('page') ?? 0)
+      const size = Number(params.get('size') ?? 10)
+      const direction = params.get('direction')
+      const type = params.get('docTypeId')
+      if (
+        !Number.isSafeInteger(page) ||
+        page < 0 ||
+        ![10, 20, 50].includes(size) ||
+        (direction !== null && !Object.hasOwn(documentDirections, direction)) ||
+        (type !== null &&
+          (!Number.isSafeInteger(Number(type)) || Number(type) < 1))
+      )
+        return failure(400, 'Invalid approval query.')
+      const user = asUser(actor)
+      const submittedAt = (doc: DocumentDetail) =>
+        documentStore.histories
+          .get(doc.id)
+          ?.filter((entry) => entry.action === 'SUBMIT')
+          .at(-1)?.createdAt ?? doc.createdAt
+      const pending = documentStore.documents.filter((doc) =>
+        canRunWorkflowAction(user, doc, 'approve'),
+      )
+      const filtered = pending
+        .filter(
+          (doc) =>
+            (!direction || doc.direction === direction) &&
+            (!type || doc.documentTypeId === Number(type)),
+        )
+        .sort(
+          (a, b) => submittedAt(b).localeCompare(submittedAt(a)) || b.id - a.id,
+        )
       return HttpResponse.json({
-        required: true,
-        reviewers: reviewersFor(doc).map(({ id, username }) => ({
-          id,
-          name: username,
+        content: filtered.slice(page * size, (page + 1) * size).map((doc) => ({
+          ...doc,
+          submittedAt: submittedAt(doc),
+          submittedByName:
+            getAccounts().find((account) => account.id === doc.createdBy)
+              ?.username ?? `User #${doc.createdBy}`,
         })),
+        totalElements: filtered.length,
+        totalPages: Math.ceil(filtered.length / size),
+        pendingCount: pending.length,
+        page,
+        size,
       })
     }),
+    http.get(
+      `${base}/documents/:id/workflow/reviewers`,
+      ({ request, params }) => {
+        const result = resolve(request, String(params.id))
+        if (result instanceof Response) return result
+        const { actor, doc } = result
+        if (doc.createdBy !== actor.id)
+          return failure(403, 'Only the owner can submit this document.')
+        if (!inState(doc, 'submit'))
+          return failure(409, 'The document is not a draft.')
+        // Department Admins are offered only when there is no other Manager.
+        const eligible = reviewersFor(doc)
+        const managers = eligible.filter(
+          (account) => account.role === 'MANAGER',
+        )
+        return HttpResponse.json(
+          (managers.length ? managers : eligible).map(({ id, username }) => ({
+            id,
+            name: username,
+          })),
+        )
+      },
+    ),
     ...actions.map((action) =>
       http.post(
         `${base}/documents/:id/${action}`,

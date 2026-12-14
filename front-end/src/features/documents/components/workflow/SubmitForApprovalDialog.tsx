@@ -25,11 +25,7 @@ export default function SubmitForApprovalDialog({
   return (
     <CrudFormDialog
       {...form}
-      submitDisabled={
-        form.submitDisabled ||
-        !data ||
-        (data.required && !data.reviewers.length)
-      }
+      submitDisabled={form.submitDisabled || !data?.length}
     >
       {loading && <p role="status">Loading reviewers…</p>}
       {error !== undefined && (
@@ -38,13 +34,8 @@ export default function SubmitForApprovalDialog({
           <Button onClick={retry}>Retry reviewers</Button>
         </p>
       )}
-      {data && !data.required && (
-        <p>This document type has its own approval flow.</p>
-      )}
-      {data?.required && !data.reviewers.length && (
-        <p>No eligible reviewers for this document.</p>
-      )}
-      {data?.required && !!data.reviewers.length && (
+      {data?.length === 0 && <p>No eligible reviewers for this document.</p>}
+      {!!data?.length && (
         <FormField
           name="reviewerId"
           label="Reviewer"
@@ -60,7 +51,7 @@ export default function SubmitForApprovalDialog({
             aria-describedby={reviewerError ? 'reviewerId-error' : undefined}
           >
             <option value="">Choose a reviewer</option>
-            {data.reviewers.map((reviewer) => (
+            {data.map((reviewer) => (
               <option key={reviewer.id} value={reviewer.id}>
                 {reviewer.name}
               </option>

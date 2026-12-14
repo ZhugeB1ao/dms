@@ -159,16 +159,13 @@ export default function DocumentWorkflowActions({
     const form = event.currentTarget
     const input = new FormData(form)
     if (dialog === 'submit') {
-      // No reviewer field: the document type has its own approval flow.
-      const field = form.elements.namedItem(
-        'reviewerId',
-      ) as HTMLSelectElement | null
-      const reviewerId = Number(field?.value)
-      if (!field) void perform({ action: dialog })
-      else if (reviewerId > 0) void perform({ action: dialog, reviewerId })
+      const reviewerId = Number(input.get('reviewerId'))
+      if (reviewerId > 0) void perform({ action: dialog, reviewerId })
       else {
         setFields({ reviewerId: 'Choose a reviewer.' })
-        field.focus()
+        ;(
+          form.elements.namedItem('reviewerId') as HTMLSelectElement | null
+        )?.focus()
       }
     } else if (dialog === 'reject' || dialog === 'revoke') {
       const reason = String(input.get('reason') ?? '').trim()

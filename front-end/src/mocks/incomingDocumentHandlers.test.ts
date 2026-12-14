@@ -107,8 +107,7 @@ it('validates registration, scopes assignment and records one versioned history'
     reason: { response: { status: 409 } },
   })
   expect(
-    (await api.get('/documents', { params: { awaitingMyApproval: true } })).data
-      .totalElements,
+    (await api.get('/documents/pending-approvals')).data.pendingCount,
   ).toBe(0)
 
   await login('other')

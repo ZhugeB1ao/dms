@@ -12,7 +12,6 @@ import java.time.LocalDate;
  * Tiêu chí tìm kiếm của GET /api/documents, kết hợp bằng AND; trường bỏ trống thì không lọc.
  * fromDate/toDate so với ngày ban hành, chưa có thì ngày đến, chưa có nữa thì ngày tạo.
  * Không truyền sort thì mới tạo trước (id); order mặc định desc, giá trị trống luôn xếp cuối.
- * awaitingMyApproval=true: chỉ văn bản đang chờ chính người gọi duyệt.
  */
 public record DocumentFilter(
         DocumentDirection direction,
@@ -27,6 +26,5 @@ public record DocumentFilter(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
         Boolean overdueOnly,
         @Pattern(regexp = "createdAt|issueDate|docNumber|summary|dueAt") String sort,
-        @Pattern(regexp = "asc|desc") String order,
-        Boolean awaitingMyApproval
+        @Pattern(regexp = "asc|desc") String order
 ) {}

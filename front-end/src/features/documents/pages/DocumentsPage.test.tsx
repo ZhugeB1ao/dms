@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -100,4 +100,90 @@ it('filters documents by keyword matching OCR text', async () => {
       name: 'Incoming document 1',
     }),
   ).toBeVisible()
+})
+
+it('exports filtered results as Excel and PDF and shows row-limit errors', async () => {
+  const user = userEvent.setup()
+  const requests: URLSearchParams[] = []
+  documentServer.use(
+    http.get('/api/documents/export', ({ request }) => {
+      const q = new URL(request.url).searchParams
+      requests.push(q)
+      const format = q.get('format')
+      if (q.get('keyword') === 'too-many') {
+        return HttpResponse.json(
+          {
+            message:
+              'Export exceeds the 5,000-row limit. Please narrow your filters and try again.',
+          },
+          { status: 400 },
+        )
+      }
+      return new HttpResponse(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: {
+          'Content-Type':
+            format === 'pdf'
+              ? 'application/pdf'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="danh-sach-van-ban.${format}"`,
+        },
+      })
+    }),
+  )
+
+  const originalCreate = URL.createObjectURL
+  const originalRevoke = URL.revokeObjectURL
+  const downloads: string[] = []
+  URL.createObjectURL = vi.fn(() => 'blob:mock-export')
+  URL.revokeObjectURL = vi.fn()
+  const clickSpy = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download)
+    })
+
+  try {
+    await renderDocumentRoute('/documents/incoming')
+    await screen.findByText('30 documents')
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter by status' }),
+      'DRAFT',
+    )
+    await screen.findByText('10 documents')
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter by department' }),
+      '2',
+    )
+    await screen.findByText('5 documents')
+
+    await user.click(screen.getByRole('button', { name: 'Export Excel' }))
+    await waitFor(() => expect(downloads).toHaveLength(1))
+    expect(downloads[0]).toBe('danh-sach-van-ban.xlsx')
+    expect(requests[0].get('format')).toBe('xlsx')
+    expect(requests[0].get('direction')).toBe('INCOMING')
+    expect(requests[0].get('status')).toBe('DRAFT')
+    expect(requests[0].get('departmentId')).toBe('2')
+
+    await user.click(screen.getByRole('button', { name: 'Export PDF' }))
+    await waitFor(() => expect(downloads).toHaveLength(2))
+    expect(downloads[1]).toBe('danh-sach-van-ban.pdf')
+    expect(requests[1].get('format')).toBe('pdf')
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search documents and OCR text' }),
+      'too-many',
+    )
+    await screen.findByText('0 documents')
+    await user.click(screen.getByRole('button', { name: 'Export Excel' }))
+    await screen.findByRole('alert')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Export exceeds the 5,000-row limit. Please narrow your filters and try again.',
+    )
+  } finally {
+    clickSpy.mockRestore()
+    URL.createObjectURL = originalCreate
+    URL.revokeObjectURL = originalRevoke
+  }
 })
