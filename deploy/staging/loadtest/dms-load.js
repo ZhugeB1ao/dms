@@ -22,10 +22,14 @@ import { Trend, Rate } from 'k6/metrics';
 const BASE = (__ENV.BASE_URL || 'http://127.0.0.1:8888').replace(/\/$/, '');
 const API = `${BASE}/api`;
 
+// Mat khau KHONG ghi trong repo: bat buoc truyen qua bien moi truong.
+for (const name of ['DEMO_ADMIN_PASSWORD', 'DEMO_MANAGER_PASSWORD', 'DEMO_EMPLOYEE_PASSWORD']) {
+  if (!__ENV[name]) throw new Error(`Thieu bien moi truong ${name}`);
+}
 const ACCOUNTS = [
-  { username: 'employee1', password: __ENV.DEMO_EMPLOYEE_PASSWORD || 'Employee@123', role: 'EMPLOYEE' },
-  { username: 'manager', password: __ENV.DEMO_MANAGER_PASSWORD || 'Manager@123', role: 'MANAGER' },
-  { username: 'admin', password: __ENV.DEMO_ADMIN_PASSWORD || 'Admin@123', role: 'ADMIN' },
+  { username: __ENV.DEMO_EMPLOYEE_USER || 'demo_hsu', password: __ENV.DEMO_EMPLOYEE_PASSWORD, role: 'EMPLOYEE' },
+  { username: 'manager', password: __ENV.DEMO_MANAGER_PASSWORD, role: 'MANAGER' },
+  { username: 'admin', password: __ENV.DEMO_ADMIN_PASSWORD, role: 'ADMIN' },
 ];
 
 const loginTime = new Trend('dms_login_duration', true);
