@@ -155,7 +155,7 @@ public class DocumentService {
 
     /**
      * Quy tắc xem (SRS chưa nêu, đây là mặc định đang áp dụng, đổi ở đúng một chỗ này): bản thảo chỉ owner thấy;
-     * văn bản đã gửi duyệt/công bố thì owner, người cùng đơn vị, người đang là approver, và ADMIN đều thấy;
+     * văn bản đã gửi duyệt/công bố thì owner, người cùng đơn vị, người đang giữ lượt duyệt (hoặc Manager của đơn vị đang giữ lượt), và ADMIN đều thấy;
      * công văn đến đang xử lý thì chỉ người đăng ký, Manager của đơn vị, người được giao và ADMIN. Văn bản đã xóa mềm không ai thấy.
      */
     private static Specification<Document> visibleTo(Caller c) {
@@ -164,9 +164,11 @@ public class DocumentService {
             var notDraft = cb.notEqual(root.get("status"), DocumentStatus.DRAFT);
             var processing = root.get("status").in(DocumentStatus.incomingProcessing());
             var sameDepartment = cb.equal(root.get("departmentId"), c.departmentId());
+            var myTurnAsManager = "MANAGER".equals(c.role())
+                    ? cb.equal(root.get("currentApproverDepartmentId"), c.departmentId()) : cb.disjunction();
             var allowed = c.isAdmin() ? notDraft : cb.or(
                     cb.and(notDraft, cb.not(processing),
-                            cb.or(sameDepartment, cb.equal(root.get("currentApproverId"), c.id()))),
+                            cb.or(sameDepartment, cb.equal(root.get("currentApproverId"), c.id()), myTurnAsManager)),
                     cb.and(processing, cb.or(cb.equal(root.get("assigneeId"), c.id()),
                             "MANAGER".equals(c.role()) ? sameDepartment : cb.disjunction())));
             return cb.and(cb.isNull(root.get("deletedAt")), cb.or(mine, allowed));

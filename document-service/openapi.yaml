@@ -37,6 +37,11 @@ tags:
 - name: Templates
   description: "Mẫu văn bản: Admin thêm, sửa, ngưng dùng; người dùng tạo Bản thảo\
     \ từ mẫu (mẫu gốc không đổi)"
+- name: Approval flows
+  description: |-
+    Duyệt nhiều cấp theo loại văn bản. Loại đã cấu hình: trình duyệt không cần approverId, mỗi lần approve chuyển lượt
+    sang cấp kế tiếp, cấp cuối approve là cấp số và công bố luôn, reject ở bất kỳ cấp nào thì về DRAFT.
+    Loại chưa cấu hình: quy trình một cấp như cũ.
 paths:
   /api/documents/{id}:
     get:
@@ -1027,7 +1032,8 @@ paths:
       tags:
       - Workflow
       summary: "Phê duyệt (người đang giữ lượt duyệt, hoặc ADMIN). Ý kiến không bắ\
-        t buộc; sau đó gọi publish để cấp số"
+        t buộc. Một cấp: sau đó gọi publish để cấp số; nhiều cấp: cấp cuối duyệt là\
+        \ công bố luôn"
       operationId: approve
       parameters:
       - name: id
@@ -1343,6 +1349,72 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/TemplateResponse"
+  /api/documents/approval-flows/{docTypeId}:
+    get:
+      tags:
+      - Approval flows
+      summary: "Các cấp duyệt của loại văn bản (rỗng: quy trình một cấp)"
+      operationId: get_1
+      parameters:
+      - name: docTypeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApprovalFlowResponse"
+    put:
+      tags:
+      - Approval flows
+      summary: "Đặt các cấp duyệt (Admin), ghi đè cấu hình cũ. Văn bản đang duyệt\
+        \ dở không bị ảnh hưởng"
+      operationId: replace
+      parameters:
+      - name: docTypeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalFlowRequest"
+        required: true
+      responses:
+        "200":
+          description: Cấu hình mới
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApprovalFlowResponse"
+        "400":
+          description: "Cấp không hợp lệ, người duyệt không hoạt động, đơn vị khô\
+            ng có Manager"
+        "403":
+          description: Không phải Admin
+    delete:
+      tags:
+      - Approval flows
+      summary: "Bỏ cấu hình (Admin): loại này quay về quy trình một cấp"
+      operationId: remove
+      parameters:
+      - name: docTypeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: No Content
 components:
   schemas:
     AttachmentResponse:
@@ -1589,6 +1661,12 @@ components:
         currentApproverId:
           type: integer
           format: int64
+        currentApproverDepartmentId:
+          type: integer
+          format: int64
+        approvalStep:
+          type: integer
+          format: int32
         issueDate:
           type: string
           format: date
@@ -1706,8 +1784,6 @@ components:
           type: string
           maxLength: 1000
           minLength: 0
-      required:
-      - approverId
     ReasonRequest:
       type: object
       properties:
@@ -1895,6 +1971,36 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TemplateResponse"
+    ApprovalFlowRequest:
+      type: object
+      properties:
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalLevel"
+          maxItems: 10
+          minItems: 0
+      required:
+      - levels
+    ApprovalLevel:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        departmentId:
+          type: integer
+          format: int64
+    ApprovalFlowResponse:
+      type: object
+      properties:
+        docTypeId:
+          type: integer
+          format: int64
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalLevel"
   securitySchemes:
     bearerAuth:
       type: http

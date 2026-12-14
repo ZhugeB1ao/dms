@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
         chờ duyệt --reject--> DRAFT;
         đã duyệt --publish--> PUBLISHED;
         PUBLISHED --revoke--> DRAFT (revoked = true).
+        Loại văn bản đã cấu hình nhiều cấp (xem Approval flows): approve chuyển lượt sang cấp kế tiếp, cấp cuối duyệt là PUBLISHED luôn.
         Mọi bước ghi một dòng ở GET /api/documents/{id}/history. "Quyền đơn vị" = ADMIN, hoặc MANAGER của đơn vị ban hành.
         Riêng thu hồi chỉ dành cho MANAGER của đơn vị ban hành.""")
 @RestController
@@ -42,7 +43,7 @@ public class WorkflowController {
         return workflow.submit(caller, id, req.approverId(), req.comment());
     }
 
-    @Operation(summary = "Phê duyệt (người đang giữ lượt duyệt, hoặc ADMIN). Ý kiến không bắt buộc; sau đó gọi publish để cấp số")
+    @Operation(summary = "Phê duyệt (người đang giữ lượt duyệt, hoặc ADMIN). Ý kiến không bắt buộc. Một cấp: sau đó gọi publish để cấp số; nhiều cấp: cấp cuối duyệt là công bố luôn")
     @ApiResponse(responseCode = "403", description = "Không có quyền đơn vị, hoặc không phải người đang giữ lượt duyệt", content = @Content)
     @ApiResponse(responseCode = "409", description = "Văn bản không ở trạng thái chờ duyệt", content = @Content)
     @ApiResponse(responseCode = "503", description = "Văn bản đang bận, thử lại", content = @Content)
