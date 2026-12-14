@@ -91,7 +91,8 @@ management:
         include: health,info,gateway,metrics
   endpoint:
     health:
-      show-details: always
+      # /health cong khai (qua nginx) chi tra status, khong lo chi tiet thanh phan.
+      show-details: when-authorized
     gateway:
       access: unrestricted
   info:
