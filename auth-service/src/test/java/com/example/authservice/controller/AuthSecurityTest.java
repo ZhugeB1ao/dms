@@ -1,10 +1,7 @@
 package com.example.authservice.controller;
 
-import com.example.authservice.config.JwtAuthenticationFilter;
 import com.example.authservice.config.SecurityConfig;
-import com.example.authservice.repository.UserRepository;
 import com.example.authservice.service.AuthService;
-import com.example.authservice.service.JwtService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -18,12 +15,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class})
+@Import(SecurityConfig.class)
 class AuthSecurityTest {
     @Autowired MockMvc mvc;
     @MockitoBean AuthService authService;
-    @MockitoBean JwtService jwtService;
-    @MockitoBean UserRepository userRepository;
 
     @Test
     void nonPublicEndpointsRejectUnauthenticatedRequests() throws Exception {
