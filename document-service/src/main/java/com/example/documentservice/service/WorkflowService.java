@@ -4,6 +4,7 @@ import com.example.accountservice.grpc.AccountInfo;
 import com.example.documentservice.client.AccountClient;
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.AssigneeResponse;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.PendingApprovalsResponse;
 import com.example.documentservice.dto.ReviewerResponse;
@@ -27,6 +28,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,6 +65,20 @@ public class WorkflowService {
     private final ApprovalStepRepository steps;
     private final DocumentRepository documentRepository;
     private final DocumentHistoryRepository histories;
+
+    /** Tên của các tài khoản xuất hiện trên một văn bản người gọi xem được, vì các API văn bản chỉ trả id. */
+    public List<AssigneeResponse> participants(Caller caller, long id) {
+        Document d = documents.requireVisible(caller, id);
+        var ids = new LinkedHashSet<Long>();
+        ids.add(d.getOwnerId());
+        ids.add(d.getCurrentApproverId());
+        ids.add(d.getAssigneeId());
+        ids.add(d.getAssignedBy());
+        histories.findByDocumentIdOrderByIdAsc(id).forEach(h -> ids.add(h.getActorId()));
+        ids.remove(null);
+        return ids.stream().map(accounts::find).flatMap(Optional::stream)
+                .map(a -> new AssigneeResponse(a.getId(), a.getUsername())).toList();
+    }
 
     public DocumentResponse submit(Caller caller, long id, Long approverId, String comment) {
         var approver = approverId == null ? Optional.<AccountInfo>empty() : accounts.find(approverId).filter(AccountInfo::getActive);

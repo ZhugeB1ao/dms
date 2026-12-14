@@ -2,6 +2,7 @@ package com.example.documentservice.controller;
 
 import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.ApproveRequest;
+import com.example.documentservice.dto.AssigneeResponse;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.ReasonRequest;
 import com.example.documentservice.dto.ReviewerResponse;
@@ -42,6 +43,13 @@ public class WorkflowController {
     @GetMapping("/workflow/reviewers")
     public List<ReviewerResponse> reviewers(Caller caller, @PathVariable long id) {
         return workflow.reviewers(caller, id);
+    }
+
+    @Operation(summary = "Tên đăng nhập của các tài khoản xuất hiện trên văn bản (người soạn, người duyệt, người được giao, người thao tác)")
+    @ApiResponse(responseCode = "200", description = "Danh sách id và tên", useReturnTypeSchema = true)
+    @GetMapping("/participants")
+    public List<AssigneeResponse> participants(Caller caller, @PathVariable long id) {
+        return workflow.participants(caller, id);
     }
 
     @Operation(summary = "Trình duyệt: chủ sở hữu gửi bản thảo cho người duyệt; văn bản bị khóa sửa/xóa")

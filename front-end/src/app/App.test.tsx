@@ -171,7 +171,9 @@ it('denies unknown roles and external return URLs', () => {
   expect(safeDestination('//evil.test', { roles: ['ADMIN'] })).toBe(
     '/dashboard',
   )
-  expect(safeDestination('/approvals', { roles: ['ADMIN'] })).toBe('/dashboard')
+  expect(safeDestination('/approvals', { roles: ['EMPLOYEE'] })).toBe(
+    '/dashboard',
+  )
   expect(safeDestination('/records?q=test', { roles: ['EMPLOYEE'] })).toBe(
     '/records?q=test',
   )
@@ -204,12 +206,13 @@ it('denies unknown roles and external return URLs', () => {
   )
   for (const path of ['/records/0', '/records/-1', '/records/1/edit'])
     expect(safeDestination(path, { roles: ['EMPLOYEE'] })).toBe('/dashboard')
-  for (const path of ['/records', '/tasks', '/approvals'])
+  for (const path of ['/records', '/tasks'])
     expect(safeDestination(path, { roles: ['ADMIN'] })).toBe('/dashboard')
 })
 
 it.each([
-  ['admin', '/approvals', /403/],
+  ['employee', '/approvals', /403/],
+  ['admin', '/approvals', 'Pending approvals'],
   ['employee', '/admin/users', /403/],
   ['employee', '/admin/departments', /403/],
   ['manager', '/admin/organizations', /403/],
