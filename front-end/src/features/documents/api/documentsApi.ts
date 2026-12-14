@@ -5,17 +5,20 @@ import type {
   DocumentAttachment,
   DocumentDetail,
   DocumentDirection,
+  DocumentExportFormat,
+  DocumentExportQuery,
   DocumentPage,
   DocumentQuery,
   DocumentSummary,
   DraftInput,
+  IncomingProcessing,
   Lookup,
   StatusHistoryEntry,
 } from '@/features/documents/types.ts'
 
-// Adapter for BE-3 document-service responses that return docTypeId/ownerId/createdAt
-// without mock-only fields (lookups, version, createdBy, *Name).
-interface BackendDocumentRaw {
+// Adapter for document-service responses: they carry ids and backend statuses, without
+// the view fields (lookups, version, createdBy, *Name) that the mocks already provide.
+export interface BackendDocumentRaw {
   id: number
   direction: DocumentDirection
   summary: string
@@ -33,6 +36,11 @@ interface BackendDocumentRaw {
   docNumber?: string | null
   documentNumber?: string
   currentApproverId?: number | null
+  currentApproverDepartmentId?: number | null
+  approvalStep?: number | null
+  sender?: string | null
+  receivedDate?: string | null
+  incoming?: BackendIncomingRaw | null
   createdAt?: string
   updatedAt?: string
   version?: number
@@ -40,6 +48,17 @@ interface BackendDocumentRaw {
   issuingOrganizationName?: string
   departmentName?: string
   lookups?: DocumentDetail['lookups']
+}
+
+interface BackendIncomingRaw {
+  originalNumber: string
+  sendingOrganizationId?: number | null
+  dueAt: string
+  registeredBy: number
+  assigneeId: number | null
+  assignedBy: number | null
+  instructions: string | null
+  result: string | null
 }
 
 interface BackendHistoryRaw {
@@ -51,6 +70,8 @@ interface BackendHistoryRaw {
   occurredAt?: string
   createdAt?: string
   note?: string
+  comment?: string | null
+  docNumberSnapshot?: string | null
   action?: string
   incomingAction?: StatusHistoryEntry['incomingAction']
   assigneeName?: string
@@ -64,6 +85,68 @@ const workflowActions = new Set([
   'publish',
   'recall',
 ])
+const backendWorkflowActions: Record<string, StatusHistoryEntry['action']> = {
+  SUBMIT: 'submit',
+  APPROVE: 'approve',
+  REJECT: 'reject',
+  PUBLISH: 'publish',
+  REVOKE: 'recall',
+}
+const backendIncomingActions: Record<
+  string,
+  StatusHistoryEntry['incomingAction']
+> = {
+  REGISTER: 'register',
+  ASSIGN: 'assign',
+  ACCEPT: 'accept',
+  COMPLETE: 'complete',
+}
+
+// The document APIs only return account ids.
+type Names = Map<number, string>
+
+function fetchNames(id: number, signal?: AbortSignal): Promise<Names> {
+  return api
+    .get<{ id: number; name: string }[]>(`/documents/${id}/participants`, {
+      signal,
+    })
+    .then(({ data }) => new Map(data.map(({ id, name }) => [id, name])))
+    .catch(() => new Map<number, string>())
+}
+
+const nameOf = (names: Names, id: number | null | undefined) =>
+  id ? (names.get(id) ?? `User #${id}`) : '—'
+
+// SRS: cả hai bước đều là "Hoàn thành chờ công bố"; còn người giữ lượt thì đang chờ duyệt.
+function viewStatus(raw: BackendDocumentRaw) {
+  if (raw.status !== 'PENDING_PUBLICATION') return raw.status
+  return raw.currentApproverId || raw.currentApproverDepartmentId
+    ? 'PENDING_APPROVAL'
+    : 'READY_TO_PUBLISH'
+}
+
+function mapIncoming(
+  raw: BackendDocumentRaw,
+  names: Names,
+): IncomingProcessing | undefined {
+  const incoming = raw.incoming
+  if (!incoming) return undefined
+  return {
+    originalNumber: incoming.originalNumber,
+    receivedDate: raw.receivedDate ?? '',
+    dueAt: incoming.dueAt,
+    registeredBy: nameOf(names, incoming.registeredBy),
+    assignment: incoming.assigneeId
+      ? {
+          employeeId: incoming.assigneeId,
+          employeeName: nameOf(names, incoming.assigneeId),
+          assignedBy: nameOf(names, incoming.assignedBy),
+          instructions: incoming.instructions ?? '',
+        }
+      : undefined,
+    result: incoming.result ?? undefined,
+  }
+}
 
 type CatalogMaps = {
   categories: Map<number, Lookup>
@@ -107,6 +190,7 @@ function isRawBackendDocument(raw: BackendDocumentRaw): boolean {
 function mapSummary(
   raw: BackendDocumentRaw,
   maps: CatalogMaps,
+  names: Names = new Map(),
 ): DocumentSummary {
   if (!isRawBackendDocument(raw)) return raw as unknown as DocumentSummary
   const documentTypeId = raw.documentTypeId ?? raw.docTypeId ?? 0
@@ -116,21 +200,29 @@ function mapSummary(
     ...(raw as unknown as DocumentSummary),
     documentTypeId,
     issuingOrganizationId: raw.issuingOrganizationId ?? 0,
+    status: viewStatus(raw),
+    incoming: mapIncoming(raw, names),
     createdBy: raw.createdBy ?? raw.ownerId ?? 0,
-    assigneeIds: raw.assigneeIds ?? [],
+    assigneeIds:
+      raw.assigneeIds ??
+      (raw.incoming?.assigneeId ? [raw.incoming.assigneeId] : []),
     documentTypeName: raw.documentTypeName ?? docType.name,
     departmentName: raw.departmentName ?? dept.name,
-    issuingOrganizationName: raw.issuingOrganizationName ?? '—',
+    issuingOrganizationName: raw.issuingOrganizationName ?? raw.sender ?? '—',
     createdAt: raw.createdAt ?? '',
     updatedAt: raw.updatedAt ?? raw.createdAt ?? '',
   }
 }
 
-function mapDetail(raw: BackendDocumentRaw, maps: CatalogMaps): DocumentDetail {
+function mapDetail(
+  raw: BackendDocumentRaw,
+  maps: CatalogMaps,
+  names: Names = new Map(),
+): DocumentDetail {
   if (raw.lookups && raw.documentTypeId !== undefined) {
     return raw as unknown as DocumentDetail
   }
-  const summary = mapSummary(raw, maps)
+  const summary = mapSummary(raw, maps, names)
   const docType = lookupOrFallback(
     maps.categories,
     summary.documentTypeId,
@@ -150,10 +242,21 @@ function mapDetail(raw: BackendDocumentRaw, maps: CatalogMaps): DocumentDetail {
           raw.issuingOrganizationName ?? `Org #${raw.issuingOrganizationId}`,
         isActive: true,
       }
-    : { id: 0, name: '—', isActive: true }
+    : {
+        id: raw.incoming?.sendingOrganizationId ?? 0,
+        name: raw.sender ?? '—',
+        isActive: true,
+      }
   return {
     ...summary,
     version: raw.version ?? 1,
+    reviewerId: raw.currentApproverId ?? undefined,
+    reviewerDepartmentId: raw.currentApproverDepartmentId ?? undefined,
+    reviewerName: raw.currentApproverId
+      ? nameOf(names, raw.currentApproverId)
+      : undefined,
+    approvalStep: raw.approvalStep,
+    createdByName: names.get(summary.createdBy),
     documentNumber: raw.documentNumber ?? raw.docNumber ?? undefined,
     lookups: raw.lookups ?? {
       documentType: docType,
@@ -169,30 +272,124 @@ function toRequestBody<T extends DraftInput>(input: T) {
   return { ...input, docTypeId: input.documentTypeId }
 }
 
-function mapHistoryEntry(raw: BackendHistoryRaw): StatusHistoryEntry {
-  const action =
-    raw.action && workflowActions.has(raw.action)
-      ? (raw.action as StatusHistoryEntry['action'])
-      : undefined
+function mapHistoryEntry(
+  raw: BackendHistoryRaw,
+  names: Names,
+): StatusHistoryEntry {
+  const code = raw.action ?? ''
   return {
     ...raw,
-    action,
+    action: workflowActions.has(code)
+      ? (code as StatusHistoryEntry['action'])
+      : backendWorkflowActions[code],
+    incomingAction: raw.incomingAction ?? backendIncomingActions[code],
+    note:
+      raw.note ??
+      raw.comment ??
+      (code === 'PUBLISH' ? (raw.docNumberSnapshot ?? undefined) : undefined),
     actorName:
       raw.actorName ??
-      (raw.actorId !== undefined ? `User #${raw.actorId}` : 'System'),
+      (raw.actorId !== undefined ? nameOf(names, raw.actorId) : 'System'),
     occurredAt: raw.occurredAt ?? raw.createdAt ?? '',
   }
 }
 
+export async function adaptDetail(
+  raw: BackendDocumentRaw,
+  signal?: AbortSignal,
+): Promise<DocumentDetail> {
+  if (!isRawBackendDocument(raw)) return raw as unknown as DocumentDetail
+  const [maps, names] = await Promise.all([
+    fetchCatalogMaps(signal),
+    fetchNames(raw.id, signal),
+  ])
+  return mapDetail(raw, maps, names)
+}
+
+/** Lists only need names for incoming assignments; one lookup usually covers a page. */
+export async function adaptSummaries<T extends BackendDocumentRaw>(
+  rows: T[],
+  signal?: AbortSignal,
+): Promise<(T & DocumentSummary)[]> {
+  if (!rows.some(isRawBackendDocument)) return rows as (T & DocumentSummary)[]
+  const maps = await fetchCatalogMaps(signal)
+  const names: Names = new Map()
+  for (const row of rows) {
+    const assignedBy = row.incoming?.assignedBy
+    if (assignedBy && !names.has(assignedBy))
+      for (const [id, name] of await fetchNames(row.id, signal))
+        names.set(id, name)
+  }
+  return rows.map(
+    (row) =>
+      ({ ...row, ...mapSummary(row, maps, names) }) as T & DocumentSummary,
+  )
+}
+
+function toQueryParams(params: DocumentExportQuery | DocumentQuery) {
+  return params.documentTypeId !== undefined
+    ? { ...params, docTypeId: params.documentTypeId }
+    : params
+}
+
+function parseContentDispositionFileName(
+  headers: unknown,
+  fallback: string,
+): string {
+  const headerObj = headers as
+    | { get?: (name: string) => string | null; 'content-disposition'?: unknown }
+    | undefined
+  const raw =
+    typeof headerObj?.get === 'function'
+      ? headerObj.get('content-disposition')
+      : headerObj?.['content-disposition']
+  if (typeof raw !== 'string') return fallback
+  const utf8Match = /filename\*\s*=\s*UTF-8''([^;\s]+)/i.exec(raw)
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(utf8Match[1]).replace(/[/\\]/g, '')
+      if (decoded) return decoded
+    } catch {
+      /* Ignore malformed percent encoding */
+    }
+  }
+  const plainMatch = /filename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(raw)
+  const name = (plainMatch?.[1] ?? plainMatch?.[2] ?? '').replace(/[/\\]/g, '')
+  return name || fallback
+}
+
+async function decodeBlobError(error: unknown): Promise<unknown> {
+  if (
+    !error ||
+    typeof error !== 'object' ||
+    !('response' in error) ||
+    !error.response ||
+    typeof error.response !== 'object'
+  ) {
+    return error
+  }
+  const response = error.response as { data?: unknown }
+  const blob = response.data
+  if (!blob || typeof (blob as Blob).text !== 'function') return error
+  try {
+    const parsed: unknown = JSON.parse(await (blob as Blob).text())
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return {
+        ...(error as Record<string, unknown>),
+        response: { ...response, data: parsed },
+      }
+    }
+  } catch {
+    /* Non-JSON error body; keep original error */
+  }
+  return error
+}
+
 export const documentsApi = {
   list: (params: DocumentQuery, signal?: AbortSignal) => {
-    const query =
-      params.documentTypeId !== undefined
-        ? { ...params, docTypeId: params.documentTypeId }
-        : params
     return api
       .get<DocumentPage & { content: BackendDocumentRaw[] }>('/documents', {
-        params: query,
+        params: toQueryParams(params),
         signal,
       })
       .then(async (r) => {
@@ -202,23 +399,16 @@ export const documentsApi = {
           !Number.isFinite(r.data.totalPages)
         )
           throw new Error('Unexpected /documents response')
-        const needsEnrich = r.data.content.some(isRawBackendDocument)
-        if (!needsEnrich) return r.data as DocumentPage
-        const maps = await fetchCatalogMaps(signal)
         return {
           ...r.data,
-          content: r.data.content.map((item) => mapSummary(item, maps)),
-        }
+          content: await adaptSummaries(r.data.content, signal),
+        } as DocumentPage
       })
   },
   get: (id: number, signal?: AbortSignal) =>
     api
       .get<BackendDocumentRaw>(`/documents/${id}`, { signal })
-      .then(async (r) => {
-        if (!isRawBackendDocument(r.data))
-          return r.data as unknown as DocumentDetail
-        return mapDetail(r.data, await fetchCatalogMaps(signal))
-      }),
+      .then((r) => adaptDetail(r.data, signal)),
   create: (input: DraftInput, signal?: AbortSignal) =>
     api
       .post<BackendDocumentRaw>('/documents', toRequestBody(input), { signal })
@@ -251,9 +441,38 @@ export const documentsApi = {
   history: (id: number, signal?: AbortSignal) =>
     api
       .get<BackendHistoryRaw[]>(`/documents/${id}/history`, { signal })
-      .then((r) => r.data.map(mapHistoryEntry)),
+      .then(async ({ data }) => {
+        const unnamed = data.some(
+          (row) => row.actorName === undefined && row.actorId !== undefined,
+        )
+        const names: Names = unnamed ? await fetchNames(id, signal) : new Map()
+        return data.map((row) => mapHistoryEntry(row, names))
+      }),
   attachments: (id: number, signal?: AbortSignal) =>
     api
       .get<DocumentAttachment[]>(`/documents/${id}/attachments`, { signal })
       .then((r) => r.data),
+  exportFile: async (
+    format: DocumentExportFormat,
+    params: DocumentExportQuery,
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; fileName: string }> => {
+    try {
+      const response = await api.get<Blob>('/documents/export', {
+        params: { ...toQueryParams(params), format },
+        responseType: 'blob',
+        timeout: 60_000,
+        signal,
+      })
+      return {
+        blob: response.data,
+        fileName: parseContentDispositionFileName(
+          response.headers,
+          `danh-sach-van-ban.${format}`,
+        ),
+      }
+    } catch (error) {
+      throw await decodeBlobError(error)
+    }
+  },
 }

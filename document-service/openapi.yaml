@@ -28,12 +28,11 @@ tags:
     đã duyệt --publish--> PUBLISHED;
     PUBLISHED --revoke--> DRAFT (revoked = true).
     Mọi bước ghi một dòng ở GET /api/documents/{id}/history. "Quyền đơn vị" = ADMIN, hoặc MANAGER của đơn vị ban hành.
-    Riêng thu hồi chỉ dành cho MANAGER của đơn vị ban hành.
 - name: Incoming
   description: |-
     Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
-    Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
-    người được giao, người đăng ký và ADMIN.
+    Ai cũng đăng ký được, văn bản thuộc đơn vị người đăng ký. Manager của đơn vị hoặc ADMIN giao; chỉ người được giao
+    nhận và hoàn thành. Người xem được: Manager của đơn vị, người được giao, người đăng ký và ADMIN.
 - name: Templates
   description: "Mẫu văn bản: Admin thêm, sửa, ngưng dùng; người dùng tạo Bản thảo\
     \ từ mẫu (mẫu gốc không đổi)"
@@ -257,6 +256,125 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DocumentResponse"
+  /api/documents/export:
+    get:
+      tags:
+      - Documents
+      summary: "Xuất kết quả tra cứu ra Excel (.xlsx) hoặc PDF (.pdf) theo bộ lọc\
+        \ hiện tại; tối đa 5.000 dòng, chỉ gồm văn bản người gọi được xem"
+      operationId: export
+      parameters:
+      - name: format
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - xlsx
+          - pdf
+      - name: direction
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - INCOMING
+          - OUTGOING
+          - INTERNAL
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - DRAFT
+          - PENDING_PUBLICATION
+          - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
+      - name: docTypeId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: departmentId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: urgencyId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: confidentialityId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: dossierId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: keyword
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+          minLength: 0
+      - name: fromDate
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: toDate
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: overdueOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: createdAt|issueDate|docNumber|summary|dueAt
+      - name: order
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: asc|desc
+      responses:
+        "200":
+          description: Tệp Excel hoặc PDF tải xuống
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Định dạng không hỗ trợ, bộ lọc không hợp lệ, hoặc kết quả\
+            \ vượt quá 5.000 dòng"
   /api/documents/{id}/history:
     get:
       tags:
@@ -900,11 +1018,12 @@ paths:
       responses:
         "400":
           description: "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hà\
-            nh đang hoạt động, là chính người trình, hoặc body sai"
+            nh đang hoạt động, là chính người trình, quy trình có cấp mà ngoài ngư\
+            ời trình không còn ai duyệt được, hoặc body sai"
         "403":
           description: Không phải chủ sở hữu
         "409":
-          description: Văn bản không còn là bản thảo
+          description: "Văn bản không còn là bản thảo, hoặc là công văn đến"
         "503":
           description: "Không gọi được account-service, hoặc văn bản đang bận, thử\
             \ lại"
@@ -922,8 +1041,8 @@ paths:
     post:
       tags:
       - Workflow
-      summary: "Thu hồi văn bản đã công bố, lý do bắt buộc (chỉ MANAGER của đơn vị\
-        \ ban hành). Về DRAFT, revoked = true, gỡ số hiệu (số cũ lưu ở history)"
+      summary: "Thu hồi văn bản đã công bố, lý do bắt buộc (quyền đơn vị). Về DRAFT,\
+        \ revoked = true, gỡ số hiệu (số cũ lưu ở history)"
       operationId: revoke
       parameters:
       - name: id
@@ -942,7 +1061,7 @@ paths:
         "400":
           description: Thiếu lý do
         "403":
-          description: Không phải MANAGER của đơn vị ban hành (ADMIN cũng không được)
+          description: Không có quyền đơn vị
         "409":
           description: Văn bản chưa công bố
         "503":
@@ -1015,8 +1134,8 @@ paths:
         "403":
           description: Không có quyền đơn vị
         "409":
-          description: "Chưa được duyệt, đã công bố, hoặc loại văn bản ngưng hoạt\
-            \ động"
+          description: "Chưa được duyệt, đã công bố, là công văn đến, hoặc loại vă\
+            n bản ngưng hoạt động"
         "503":
           description: "Không gọi được category-service, hoặc bộ đếm đang bận, thử\
             \ lại"
@@ -1055,7 +1174,7 @@ paths:
           description: "Không có quyền đơn vị, không phải người đang giữ lượt duyệ\
             t, hoặc là người soạn văn bản"
         "409":
-          description: Văn bản không ở trạng thái chờ duyệt
+          description: "Văn bản không ở trạng thái chờ duyệt, hoặc là công văn đến"
         "503":
           description: "Văn bản đang bận, thử lại"
         "200":
@@ -1099,14 +1218,15 @@ paths:
           description: "Thiếu người nhận, hướng dẫn, kết quả hoặc hạn trước ngày nhậ\
             n"
         "403":
-          description: Không phải Manager của đơn vị (giao) hoặc người được giao
+          description: "Không phải Manager của đơn vị hoặc Admin (giao), hoặc khô\
+            ng phải người được giao"
         "409":
           description: Sai thứ tự trạng thái
   /api/documents/incoming/register:
     post:
       tags:
       - Incoming
-      summary: "Đăng ký công văn đến và cấp số đến (Manager). multipart: trường registration\
+      summary: "Đăng ký công văn đến và cấp số đến. multipart: trường registration\
         \ (JSON) và file scan tùy chọn"
       operationId: register
       parameters:
@@ -1134,14 +1254,12 @@ paths:
         "400":
           description: "Thiếu trường, danh mục/cơ quan gửi không hoạt động, hạn trư\
             ớc ngày nhận"
-        "403":
-          description: Không phải Manager
   /api/documents/{id}/incoming/assignees:
     get:
       tags:
       - Incoming
       summary: "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công vă\
-        n chưa hoàn thành (Manager của đơn vị)"
+        n chưa hoàn thành (Manager của đơn vị hoặc Admin)"
       operationId: assignees
       parameters:
       - name: id
@@ -1684,6 +1802,114 @@ paths:
           description: Không có quyền cập nhật công văn đi
         "404":
           description: Không tìm thấy văn bản hoặc liên kết
+  /api/documents/{id}/workflow/reviewers:
+    get:
+      tags:
+      - Workflow
+      summary: "Người chọn được làm người duyệt khi trình (chủ văn bản, khi còn là\
+        \ bản thảo). Đã cấu hình nhiều cấp thì là người giữ cấp 1"
+      operationId: reviewers
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Văn bản sau thao tác
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReviewerResponse"
+        "403":
+          description: Không phải chủ sở hữu
+        "409":
+          description: Văn bản không còn là bản thảo
+        "401":
+          description: Chưa đăng nhập
+        "404":
+          description: "Không có văn bản, đã xóa, hoặc người gọi không được xem"
+  /api/documents/pending-approvals:
+    get:
+      tags:
+      - Documents
+      - Workflow
+      summary: "Chờ tôi duyệt: văn bản người gọi (Admin, Manager) phê duyệt được,\
+        \ trình sau đứng trước"
+      operationId: pendingApprovals
+      parameters:
+      - name: direction
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - INCOMING
+          - OUTGOING
+          - INTERNAL
+      - name: docTypeId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+          maximum: 100
+          minimum: 1
+      responses:
+        "200":
+          description: Một trang của hộp duyệt
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PendingApprovalsResponse"
+        "403":
+          description: Không phải Admin hoặc Manager
+  /api/documents/{id}/participants:
+    get:
+      tags:
+      - Workflow
+      summary: "Tên đăng nhập của các tài khoản xuất hiện trên văn bản (người soạ\
+        n, người duyệt, người được giao, người thao tác)"
+      operationId: participants
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Danh sách id và tên
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssigneeResponse"
+        "401":
+          description: Chưa đăng nhập
+        "404":
+          description: "Không có văn bản, đã xóa, hoặc người gọi không được xem"
 components:
   schemas:
     AttachmentResponse:
@@ -2391,6 +2617,111 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DocumentReplyLinkResponse"
+    ReviewerResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+    PendingApproval:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        direction:
+          type: string
+          enum:
+          - INCOMING
+          - OUTGOING
+          - INTERNAL
+        docNumber:
+          type: string
+        docTypeId:
+          type: integer
+          format: int64
+        summary:
+          type: string
+        urgencyId:
+          type: integer
+          format: int64
+        confidentialityId:
+          type: integer
+          format: int64
+        departmentId:
+          type: integer
+          format: int64
+        ownerId:
+          type: integer
+          format: int64
+        dossierId:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - PENDING_PUBLICATION
+          - PUBLISHED
+          - NEW
+          - ASSIGNED
+          - PROCESSING
+          - COMPLETED
+        currentApproverId:
+          type: integer
+          format: int64
+        currentApproverDepartmentId:
+          type: integer
+          format: int64
+        approvalStep:
+          type: integer
+          format: int32
+        issueDate:
+          type: string
+          format: date
+        revoked:
+          type: boolean
+        incomingNumber:
+          type: string
+        receivedDate:
+          type: string
+          format: date
+        sender:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        incoming:
+          $ref: "#/components/schemas/Incoming"
+        submittedByName:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+    PendingApprovalsResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingApproval"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        pendingCount:
+          type: integer
+          format: int64
   securitySchemes:
     bearerAuth:
       type: http

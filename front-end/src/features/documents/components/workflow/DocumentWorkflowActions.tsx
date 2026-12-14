@@ -123,7 +123,10 @@ export default function DocumentWorkflowActions({
       if (controller.signal.aborted) return
       onNotice(success[command.action])
       setDialog(null)
-      if (fresh) onDocumentChanged(fresh)
+      // Drafts are private: whoever sends one back can no longer read it.
+      if (fresh?.status === 'DRAFT' && String(fresh.createdBy) !== user?.id)
+        onUnavailable('The document went back to its author.')
+      else if (fresh) onDocumentChanged(fresh)
       else {
         lock(true)
         await readLatest(controller.signal)

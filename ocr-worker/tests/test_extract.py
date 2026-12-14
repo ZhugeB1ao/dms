@@ -144,3 +144,23 @@ def test_extract_caps_oversized_pdf_page_rasterization(monkeypatch):
     assert len(seen_shapes) == 1
     assert max(seen_shapes[0]) <= 4000
     assert result.text == "Oversized OK"
+
+
+def test_extract_file_reads_txt_and_rejects_bad_encoding():
+    assert extract.extract_file("Điều 1\r\nĐiều 2".encode("utf-16"), "a.TXT").text == "Điều 1\nĐiều 2"
+    with pytest.raises(extract.UnreadableFile):
+        extract.extract_file(b"\xff\x00\xfa", "a.txt")
+
+
+def test_extract_file_reads_docx_paragraphs_and_tables():
+    doc = extract.Document()
+    doc.add_paragraph("Quy định nghỉ phép")
+    table = doc.add_table(rows=1, cols=2)
+    table.cell(0, 0).text, table.cell(0, 1).text = "Loại", "12 ngày"
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    text = extract.extract_file(buffer.getvalue(), "a.docx").text
+
+    assert text.startswith("Quy định nghỉ phép")
+    assert "12 ngày" in text and "|" in text

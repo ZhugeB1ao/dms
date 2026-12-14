@@ -190,3 +190,8 @@ Sau khi toàn bộ job kiểm thử đạt, workflow tự động build và đ�
 
 - **Đặt tên nhánh:** `feature/<tên-tính-năng>`, `fix/<tên-lỗi>`, `refactor/<phạm-vi>`.
 - **Commit message:** Tuân thủ [Conventional Commits](https://www.conventionalcommits.org/) (`feat(...)`, `fix(...)`, `docs(...)`, `test(...)`, `chore(...)`).
+
+## Thành phần tùy chọn (Docker Compose profile)
+`file-service/` (kho tệp, chỉ ADMIN, port 8086) chạy với profile `ai`; `--profile logs` bật Loki + Grafana, `--profile tools` bật pgAdmin.
+File upload vào `file-service` được `ocr-worker` OCR (PDF, ảnh, DOCX, TXT), rồi đưa vào trợ lý AI; chỉ ADMIN hỏi ra được nội dung các file này.
+

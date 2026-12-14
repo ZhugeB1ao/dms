@@ -79,7 +79,9 @@ export function canRunIncomingAction(
 }
 
 export function canUseApprovalInbox(user: User | null): boolean {
-  return user?.roles.includes('MANAGER') ?? false
+  return (
+    user?.roles.some((role) => role === 'ADMIN' || role === 'MANAGER') ?? false
+  )
 }
 
 export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
@@ -90,20 +92,27 @@ export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
   recall: 'PUBLISHED',
 }
 
+// Mirrors WorkflowService in document-service; visibility is enforced there.
 export function hasWorkflowAuthority(
   user: User | null,
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  if (!user || !canViewDocument(user, doc)) return false
-  if (action === 'submit') return String(doc.createdBy) === user.id
-  if (action === 'publish') return doc.canPublish === true
-  if (
-    !canUseApprovalInbox(user) ||
-    String(doc.departmentId) !== user.departmentId
-  )
-    return false
-  return action === 'recall' || String(doc.reviewerId) === user.id
+  if (!user) return false
+  const isOwner = String(doc.createdBy) === user.id
+  if (action === 'submit') return isOwner
+  const isAdmin = user.roles.includes('ADMIN')
+  const isManager = user.roles.includes('MANAGER')
+  const ownDepartment = String(doc.departmentId) === user.departmentId
+  if (action === 'publish' || action === 'recall')
+    return isAdmin || (isManager && ownDepartment)
+  // approve, reject: the current approver or an Admin; nobody approves their own
+  if (action === 'approve' && isOwner) return false
+  if (isAdmin) return true
+  if (!isManager || (!doc.approvalStep && !ownDepartment)) return false
+  return doc.reviewerDepartmentId
+    ? String(doc.reviewerDepartmentId) === user.departmentId
+    : String(doc.reviewerId) === user.id
 }
 
 export function canRunWorkflowAction(

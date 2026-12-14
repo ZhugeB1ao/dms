@@ -185,6 +185,16 @@ class TemplateApiIntegrationTest {
     }
 
     @Test
+    void draftFromTemplate_whoseStoredFileHasNoExtension_stillWorks() throws Exception {
+        long id = created("Quyết định", 1, file("qd.pdf"));
+        var template = templates.findById(id).orElseThrow();
+        template.setStorageKey("documents/templates/khong-duoi");
+        templates.save(template);
+
+        draftFrom(id).andExpect(status().isCreated());
+    }
+
+    @Test
     void invalidRequests_leaveNothingBehind() throws Exception {
         for (String bad : new String[]{null, "not json", "{}", body(" ", 1)}) {
             send("ADMIN", HttpMethod.POST, "/api/documents/templates", bad, null).andExpect(status().isBadRequest());

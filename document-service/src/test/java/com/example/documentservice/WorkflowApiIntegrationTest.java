@@ -34,6 +34,8 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -95,7 +97,20 @@ class WorkflowApiIntegrationTest {
 
     private void account(long id, String role, long dept, boolean active) {
         when(accounts.find(id)).thenReturn(Optional.of(
-                AccountInfo.newBuilder().setId(id).setRole(role).setDepartmentId(dept).setActive(active).build()));
+                AccountInfo.newBuilder().setId(id).setUsername("user" + id).setRole(role).setDepartmentId(dept).setActive(active).build()));
+    }
+
+    @Test
+    void participantsNameOnlyTheAccountsOfAVisibleDocument() throws Exception {
+        long id = draft();
+        submit(User.OWNER, id, User.MANAGER).andExpect(status().isOk());
+
+        mvc.perform(as(User.OWNER, get("/api/documents/{id}/participants", id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(10, 30)))
+                .andExpect(jsonPath("$[*].name", containsInAnyOrder("user10", "user30")));
+        mvc.perform(as(User.OTHER_MANAGER, get("/api/documents/{id}/participants", id)))
+                .andExpect(status().isNotFound());
     }
 
     // ── Hỗ trợ ─────────────────────────────────────────────────────────────────
@@ -131,6 +146,24 @@ class WorkflowApiIntegrationTest {
         return doc(User.OWNER, DocumentStatus.PENDING_PUBLICATION, null, docTypeId).getId();
     }
 
+    private Document incoming(DocumentStatus status, Long approverId) {
+        Document d = doc(User.OWNER, status, approverId, 1);
+        d.setDirection(DocumentDirection.INCOMING);
+        return documents.save(d);
+    }
+
+    /** Bản INCOMING tạo trước khi API chặn direction này: không được đi tiếp tới số hiệu đi, chỉ kéo về. */
+    @Test
+    void legacyIncomingDocument_cannotMoveForwardInApproval() throws Exception {
+        submit(User.OWNER, incoming(DocumentStatus.DRAFT, null).getId(), User.MANAGER).andExpect(status().isConflict());
+        long awaiting = incoming(DocumentStatus.PENDING_PUBLICATION, User.MANAGER.id).getId();
+        act(User.MANAGER, awaiting, "approve", null).andExpect(status().isConflict());
+        act(User.MANAGER, incoming(DocumentStatus.PENDING_PUBLICATION, null).getId(), "publish", null).andExpect(status().isConflict());
+        assertThat(lastNumber(1)).isZero();
+
+        act(User.MANAGER, awaiting, "reject", REASON).andExpect(status().isOk());
+    }
+
     private Document reload(long id) {
         return documents.findById(id).orElseThrow();
     }
@@ -138,6 +171,82 @@ class WorkflowApiIntegrationTest {
     private int lastNumber(long docTypeId) {
         return jdbc.queryForObject("select coalesce(max(last_number), 0) from number_counters where doc_type_id = ? and seq_year = ?",
                 Integer.class, docTypeId, YEAR);
+    }
+
+    // ── Chờ tôi duyệt (US20, US21) ──────────────────────────────────────────────
+
+    private ResultActions inbox(User u, String query) throws Exception {
+        return mvc.perform(as(u, get("/api/documents/pending-approvals" + query)));
+    }
+
+    /** Đang chờ một đơn vị giữ lượt trong quy trình nhiều cấp; dựng thẳng nên không có lịch sử trình. */
+    private long awaitingDepartment(User owner, long departmentId) {
+        Document d = doc(owner, DocumentStatus.PENDING_PUBLICATION, null, 2);
+        d.setCurrentApproverDepartmentId(departmentId);
+        d.setApprovalStep(1);
+        return documents.save(d).getId();
+    }
+
+    @Test
+    void pendingApprovals_listsOnlyWhatTheCallerCanApprove() throws Exception {
+        int named = (int) draft();
+        submit(User.OWNER, named, User.MANAGER).andExpect(status().isOk());
+        int otherDept = (int) awaitingDepartment(User.OWNER, 2);
+        int ownByManager = (int) awaitingDepartment(User.MANAGER, 1); // không nằm trong hộp của chính người soạn
+        approved(1);
+        draft();
+
+        inbox(User.MANAGER, "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id").value(contains(named)))
+                .andExpect(jsonPath("$.content[0].status").value("PENDING_PUBLICATION"))
+                .andExpect(jsonPath("$.content[0].submittedByName").value("user10"))
+                .andExpect(jsonPath("$.content[0].submittedAt").exists())
+                .andExpect(jsonPath("$.pendingCount").value(1));
+        inbox(User.MANAGER2, "").andExpect(jsonPath("$.content[*].id").value(contains(ownByManager)));
+        inbox(User.OTHER_MANAGER, "").andExpect(jsonPath("$.content[*].id").value(contains(otherDept)));
+        inbox(User.ADMIN, "").andExpect(jsonPath("$.content[*].id").value(containsInAnyOrder(named, otherDept, ownByManager)));
+        inbox(User.OWNER, "").andExpect(status().isForbidden());
+    }
+
+    @Test
+    void pendingApprovals_latestSubmissionFirst_filtersAndPages() throws Exception {
+        int createdFirst = (int) draft();
+        int createdSecond = (int) draft();
+        submit(User.OWNER, createdSecond, User.MANAGER).andExpect(status().isOk());
+        submit(User.OWNER, createdFirst, User.MANAGER).andExpect(status().isOk());
+        int otherType = (int) awaitingDepartment(User.OWNER, 1); // không có lịch sử: xếp theo ngày tạo
+
+        inbox(User.MANAGER, "?size=2")
+                .andExpect(jsonPath("$.content[*].id").value(contains(otherType, createdFirst)))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        inbox(User.MANAGER, "?size=2&page=1").andExpect(jsonPath("$.content[*].id").value(contains(createdSecond)));
+        inbox(User.MANAGER, "?docTypeId=2")
+                .andExpect(jsonPath("$.content[*].id").value(contains(otherType)))
+                .andExpect(jsonPath("$.pendingCount").value(3));
+        inbox(User.MANAGER, "?direction=INTERNAL")
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0))
+                .andExpect(jsonPath("$.pendingCount").value(3));
+        inbox(User.MANAGER, "?size=0").andExpect(status().isBadRequest());
+        inbox(User.MANAGER, "?page=-1").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void reviewers_areActiveManagersOfTheDepartment_exceptTheAuthor() throws Exception {
+        when(accounts.listActive(1, "MANAGER")).thenReturn(List.of(
+                AccountInfo.newBuilder().setId(30).setUsername("user30").build(),
+                AccountInfo.newBuilder().setId(31).setUsername("user31").build()));
+        String path = "/api/documents/{id}/workflow/reviewers";
+
+        mvc.perform(as(User.OWNER, get(path, draft()))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(contains(30, 31)))
+                .andExpect(jsonPath("$[0].name").value("user30"));
+        mvc.perform(as(User.MANAGER, get(path, doc(User.MANAGER, DocumentStatus.DRAFT, null, 1).getId())))
+                .andExpect(jsonPath("$[*].id").value(contains(31)));
+        mvc.perform(as(User.COLLEAGUE, get(path, draft()))).andExpect(status().isNotFound());
+        mvc.perform(as(User.COLLEAGUE, get(path, approved(1)))).andExpect(status().isForbidden());
+        mvc.perform(as(User.OWNER, get(path, approved(1)))).andExpect(status().isConflict());
     }
 
     // ── OpenAPI ────────────────────────────────────────────────────────────────
@@ -356,7 +465,7 @@ class WorkflowApiIntegrationTest {
     }
 
     @Test
-    void publish_adminOrDepartmentManager_revoke_departmentManagerOnly() throws Exception {
+    void publishAndRevoke_adminOrDepartmentManager() throws Exception {
         long approved = approved(1);
         long published = doc(User.OWNER, DocumentStatus.PUBLISHED, null, 1).getId();
 
@@ -368,12 +477,11 @@ class WorkflowApiIntegrationTest {
         act(User.OTHER_MANAGER, published, "revoke", REASON).andExpect(status().isNotFound());
         assertThat(lastNumber(1)).isZero();
 
-        act(User.ADMIN, published, "revoke", REASON).andExpect(status().isForbidden());
-        assertThat(reload(published).getStatus()).isEqualTo(DocumentStatus.PUBLISHED);
         assertThat(histories.count()).isZero();
 
         act(User.ADMIN, approved, "publish", null).andExpect(status().isOk());
         act(User.MANAGER2, published, "revoke", REASON).andExpect(status().isOk());
+        act(User.ADMIN, approved, "revoke", REASON).andExpect(status().isOk()); // US23: Admin cũng thu hồi được
     }
 
     /** ai-service giữ bản sao quyền xem, nên thu hồi phải gửi lại ngay, không thì nội dung vẫn hỏi đáp được cho cả đơn vị. */

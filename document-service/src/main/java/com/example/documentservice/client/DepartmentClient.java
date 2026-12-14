@@ -12,8 +12,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.Optional;
 
 /** Hỏi department-service phòng ban nội bộ đang hoạt động, qua GET /api/departments/active. */
@@ -40,10 +41,21 @@ public class DepartmentClient {
 
     /** Tên phòng ban, empty nếu không tồn tại hoặc đã ngưng. 503 nếu department-service không trả lời. */
     public Optional<String> activeName(long id) {
+        return Optional.ofNullable(activeNames().get(id));
+    }
+
+    /** Bản đồ id -> tên phòng ban đang hoạt động (1 request cho mỗi lần xuất). 503 nếu department-service không trả lời. */
+    public Map<Long, String> activeNames() {
         try {
             List<Item> active = http.get().uri("/api/departments/active").retrieve().body(new ParameterizedTypeReference<>() {});
-            return active == null ? Optional.empty()
-                    : active.stream().filter(i -> Objects.equals(i.id(), id)).map(Item::name).findFirst();
+            if (active == null || active.isEmpty()) return Map.of();
+            Map<Long, String> result = new LinkedHashMap<>();
+            for (Item i : active) {
+                if (i.id() != null && i.name() != null && !i.name().isBlank()) {
+                    result.putIfAbsent(i.id(), i.name());
+                }
+            }
+            return result;
         } catch (RestClientException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Department service unavailable");
         }

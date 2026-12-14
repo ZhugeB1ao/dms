@@ -96,4 +96,17 @@ class CatalogClientTest {
         assertThat(lastQuery).isEqualTo("type=SEND_METHOD");
         assertThat(client.activeName(CatalogClient.Type.SEND_METHOD, 99)).isEmpty();
     }
+
+    @Test
+    void activeNames_returnsMapOfIdsToDisplayNames_and503OnError() {
+        assertThat(client.activeNames(CatalogClient.Type.DOC_TYPE))
+                .containsEntry(1L, "Khẩn")
+                .containsEntry(4L, "Biên bản");
+        assertThat(lastQuery).isEqualTo("type=DOC_TYPE");
+
+        status = 500;
+        assertThatThrownBy(() -> client.activeNames(CatalogClient.Type.DOC_TYPE))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
 }

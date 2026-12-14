@@ -14,6 +14,12 @@ export const documentStatuses: Record<string, string> = {
   REJECTED: 'Rejected',
   RECALLED: 'Recalled',
 }
+/** Statuses the documents API can filter by. */
+export const filterStatuses = {
+  DRAFT: documentStatuses.DRAFT,
+  PENDING_PUBLICATION: documentStatuses.PENDING_PUBLICATION,
+  PUBLISHED: documentStatuses.PUBLISHED,
+}
 export interface Lookup {
   id: number
   name: string
@@ -89,11 +95,13 @@ export interface DocumentSummary extends DraftInput {
 export interface DocumentDetail extends DocumentSummary {
   version: number
   reviewerId?: number
+  reviewerDepartmentId?: number
   reviewerName?: string
+  approvalStep?: number | null
+  createdByName?: string
   submittedAt?: string
   submittedByName?: string
   documentNumber?: string
-  canPublish?: boolean
   dossier?: {
     id: number
     code: string
@@ -110,6 +118,8 @@ export interface DocumentDetail extends DocumentSummary {
     Lookup
   >
 }
+export type DocumentExportFormat = 'xlsx' | 'pdf'
+export type DocumentExportQuery = Omit<DocumentQuery, 'page' | 'size'>
 export interface DocumentQuery {
   direction: DocumentDirection
   status?: string

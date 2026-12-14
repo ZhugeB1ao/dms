@@ -21,10 +21,11 @@ import {
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import {
   documentDirections,
-  documentStatuses,
+  filterStatuses,
   incomingStatuses,
   type DocumentDetail,
   type DocumentDirection,
+  type DocumentExportFormat,
 } from '@/features/documents/types.ts'
 import DocumentsTable from '@/features/documents/components/DocumentsTable.tsx'
 import DocumentFormDialog from '@/features/documents/components/drafts/DocumentFormDialog.tsx'
@@ -70,8 +71,8 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
     : 10
   const statuses =
     direction === 'INCOMING'
-      ? { ...documentStatuses, ...incomingStatuses }
-      : documentStatuses
+      ? { ...filterStatuses, ...incomingStatuses }
+      : filterStatuses
   const status = Object.hasOwn(statuses, params.get('status') ?? '')
     ? params.get('status')!
     : undefined
@@ -146,8 +147,14 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
   >(null)
   const [actionError, setActionError] = useState('')
   const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [exportState, setExportState] = useState<{
+    key: string
+    format: DocumentExportFormat
+  } | null>(null)
   const busy = busyKey === queryString
+  const exporting = exportState?.key === queryString ? exportState.format : null
   const action = useRef<AbortController | null>(null)
+  const exportAction = useRef<AbortController | null>(null)
   // Past the last page (e.g. after a delete) the URL is moved back to it.
   const lastPage = list.data ? Math.max(0, list.data.totalPages - 1) : page
   const targetQuery =
@@ -168,7 +175,13 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
     if (originalQuery !== targetQuery)
       void navigate({ search: targetQuery, hash }, { replace: true })
   }, [originalQuery, targetQuery, hash, navigate])
-  useEffect(() => () => action.current?.abort(), [queryString])
+  useEffect(
+    () => () => {
+      action.current?.abort()
+      exportAction.current?.abort()
+    },
+    [queryString],
+  )
   const trimmedSearch = searchInput.trim()
   useEffect(() => {
     if (trimmedSearch === (keyword ?? '')) return
@@ -216,6 +229,44 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         setActionError(documentError(error).message)
     } finally {
       if (action.current === controller) setBusyKey(null)
+    }
+  }
+  async function exportDocuments(format: DocumentExportFormat) {
+    exportAction.current?.abort()
+    const controller = new AbortController()
+    exportAction.current = controller
+    setExportState({ key: queryString, format })
+    setActionError('')
+    try {
+      const { blob, fileName } = await documentsApi.exportFile(
+        format,
+        {
+          direction,
+          status,
+          documentTypeId,
+          departmentId,
+          overdueOnly,
+          keyword,
+        },
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      const url = URL.createObjectURL(blob)
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = fileName
+        document.body.append(link)
+        link.click()
+        link.remove()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setActionError(documentError(error).message)
+    } finally {
+      if (exportAction.current === controller) setExportState(null)
     }
   }
   return (
@@ -287,15 +338,33 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
         resultCount={data?.totalElements ?? 0}
         resultNoun={['document', 'documents']}
         actions={
-          direction === 'INCOMING' && (
+          <>
+            {direction === 'INCOMING' && (
+              <Button
+                aria-pressed={!!overdueOnly}
+                className="!rounded-full"
+                onClick={() => change('overdueOnly', overdueOnly ? '' : 'true')}
+              >
+                Overdue only{overdueOnly ? ' ×' : ''}
+              </Button>
+            )}
             <Button
-              aria-pressed={!!overdueOnly}
+              variant="secondary"
               className="!rounded-full"
-              onClick={() => change('overdueOnly', overdueOnly ? '' : 'true')}
+              disabled={exporting !== null}
+              onClick={() => void exportDocuments('xlsx')}
             >
-              Overdue only{overdueOnly ? ' ×' : ''}
+              {exporting === 'xlsx' ? 'Exporting Excel…' : 'Export Excel'}
             </Button>
-          )
+            <Button
+              variant="secondary"
+              className="!rounded-full"
+              disabled={exporting !== null}
+              onClick={() => void exportDocuments('pdf')}
+            >
+              {exporting === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}
+            </Button>
+          </>
         }
         extraFilters={
           <>

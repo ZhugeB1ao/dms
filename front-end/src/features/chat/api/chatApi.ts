@@ -4,7 +4,7 @@ import { api, refreshSession, session } from '@/shared/api/http.ts'
 import type { SourceCitation } from '@/features/chat/types.ts'
 
 interface RawApiSource {
-  document_id?: number
+  document_id?: number | null
   attachment_id?: number
   file_name?: string
   source?: string
@@ -52,16 +52,15 @@ function mapSource(raw: RawApiSource, index: number): SourceCitation {
   const title =
     raw.file_name ||
     raw.source ||
-    (raw.document_id !== undefined
-      ? `Document #${raw.document_id}`
-      : 'Document')
+    (raw.document_id != null ? `Document #${raw.document_id}` : 'Document')
   const extension = title.includes('.') ? title.split('.').pop()?.trim() : ''
 
   return {
     id: `src-${raw.document_id ?? 'doc'}-${raw.attachment_id ?? index}-${index}`,
     type: 'document',
     title,
-    documentId: raw.document_id,
+    // The API sends null for file-service sources, which have no DMS document to open.
+    documentId: raw.document_id ?? undefined,
     attachmentId: raw.attachment_id,
     description:
       raw.score !== undefined

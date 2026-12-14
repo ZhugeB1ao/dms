@@ -13,7 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -60,15 +62,38 @@ public class CatalogClient {
 
     /** Tên hiển thị của danh mục đang hoạt động (vd. phương thức gửi), fallback sang mã nếu tên trống. */
     public Optional<String> activeName(Type type, long id) {
-        return findActive(type, id).map(i -> i.name() == null || i.name().isBlank() ? i.code() : i.name());
+        return findActive(type, id).map(CatalogClient::displayName);
+    }
+
+    /** Bản đồ id -> tên hiển thị (fallback sang code) cho toàn bộ danh mục đang hoạt động theo loại (1 request cho mỗi lần xuất). */
+    public Map<Long, String> activeNames(Type type) {
+        List<Item> active = fetchActive(type);
+        if (active.isEmpty()) return Map.of();
+        Map<Long, String> result = new LinkedHashMap<>();
+        for (Item i : active) {
+            if (i.id() == null) continue;
+            String display = displayName(i);
+            if (display != null && !display.isBlank()) {
+                result.putIfAbsent(i.id(), display);
+            }
+        }
+        return result;
+    }
+
+    private static String displayName(Item i) {
+        return i.name() == null || i.name().isBlank() ? i.code() : i.name();
     }
 
     /** @throws ResponseStatusException 503 nếu category-service không trả lời, để không nhầm với "danh mục không hợp lệ" */
     private Optional<Item> findActive(Type type, long id) {
+        return fetchActive(type).stream().filter(i -> i.id() != null && i.id() == id).findFirst();
+    }
+
+    private List<Item> fetchActive(Type type) {
         try {
             List<Item> active = http.get().uri("/api/categories/active?type={type}", type)
                     .retrieve().body(new ParameterizedTypeReference<>() {});
-            return active == null ? Optional.empty() : active.stream().filter(i -> i.id() != null && i.id() == id).findFirst();
+            return active == null ? List.of() : active;
         } catch (RestClientException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Category service unavailable");
         }

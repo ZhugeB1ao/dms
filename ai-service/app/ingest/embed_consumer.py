@@ -1,4 +1,4 @@
-"""RabbitMQ quorum-queue embed job consumer for document-service."""
+"""RabbitMQ quorum-queue embed job consumers for document-service and file-service."""
 import json
 import logging
 import threading
@@ -17,6 +17,9 @@ EMBED_EXCHANGE = "document-service.embed"
 EMBED_QUEUE = "document-service.embed.jobs"
 EMBED_ROUTING_KEY = "embed.jobs"
 EMBED_DEAD_QUEUE = "document-service.embed.jobs.dead"
+
+FILE_EMBED_EXCHANGE = "file-service.embed"
+FILE_EMBED_QUEUE = "ai-service.embed.jobs"
 
 MAX_RETRIES = 3
 RETRY_DELAY = 5
@@ -77,7 +80,37 @@ def _process_job(body: dict) -> None:
     )
 
 
-def _work(connection, channel, delivery_tag, body_bytes: bytes) -> None:
+def _process_file_job(body: dict) -> None:
+    """One file-service job: {"documentId": 3, "source": "title", "action": "UPSERT"|"DELETE"|"PRUNE", "keepIds": [..]}."""
+    action = (body.get("action") or "UPSERT").upper()
+
+    if action == "PRUNE":
+        if body.get("keepIds") is not None:  # a malformed job must not wipe every file
+            embed_service.prune_file_vectors(body["keepIds"])
+        return
+
+    file_id = body.get("documentId")
+    if file_id is None:
+        log.warning("%s file job missing documentId, skipping.", action)
+        return
+    if action == "DELETE":
+        embed_service.delete_file_vectors(int(file_id))
+        return
+
+    url = f"{cfg.FILE_SERVICE_URL}/api/files/{int(file_id)}/text"
+    resp = httpx.get(url, timeout=30, headers={"X-Internal-Token": cfg.INTERNAL_TOKEN})
+    if resp.status_code == 404:
+        log.info("File %s not found (404), skipping embed job.", file_id)
+        return
+    resp.raise_for_status()
+    text = (resp.json().get("text") or "").strip()
+    if not text:
+        log.warning("No text for file %s, skipping.", file_id)
+        return
+    embed_service.embed_file(int(file_id), body.get("source") or f"file_{file_id}", text)
+
+
+def _work(connection, channel, delivery_tag, body_bytes: bytes, process=None) -> None:
     try:
         body = json.loads(body_bytes)
     except (ValueError, TypeError):
@@ -85,7 +118,7 @@ def _work(connection, channel, delivery_tag, body_bytes: bytes) -> None:
         verdict = partial(channel.basic_ack, delivery_tag=delivery_tag)
     else:
         try:
-            _process_job(body)
+            (process or _process_job)(body)
             verdict = partial(channel.basic_ack, delivery_tag=delivery_tag)
         except Exception as e:
             log.error("Embed job failed: %s. Requeueing after %ds...", e, RETRY_DELAY, exc_info=True)
@@ -97,7 +130,7 @@ def _work(connection, channel, delivery_tag, body_bytes: bytes) -> None:
         log.error("Embed: failed to send ack/nack (%s)", type(e).__name__)
 
 
-def _run_consumer() -> None:
+def _run_consumer(exchange: str = EMBED_EXCHANGE, queue: str = EMBED_QUEUE, process=None) -> None:
     try:
         import pika
     except ImportError:
@@ -112,32 +145,32 @@ def _run_consumer() -> None:
             connection = pika.BlockingConnection(params)
             channel = connection.channel()
 
-            channel.exchange_declare(exchange=EMBED_EXCHANGE, exchange_type="direct", durable=True)
-            channel.exchange_declare(exchange=f"{EMBED_EXCHANGE}.dead", exchange_type="direct", durable=True)
-            channel.queue_declare(queue=EMBED_DEAD_QUEUE, durable=True)
-            channel.queue_bind(exchange=f"{EMBED_EXCHANGE}.dead", queue=EMBED_DEAD_QUEUE, routing_key=EMBED_ROUTING_KEY)
+            channel.exchange_declare(exchange=exchange, exchange_type="direct", durable=True)
+            channel.exchange_declare(exchange=f"{exchange}.dead", exchange_type="direct", durable=True)
+            channel.queue_declare(queue=f"{queue}.dead", durable=True)
+            channel.queue_bind(exchange=f"{exchange}.dead", queue=f"{queue}.dead", routing_key=EMBED_ROUTING_KEY)
             channel.queue_declare(
-                queue=EMBED_QUEUE,
+                queue=queue,
                 durable=True,
                 arguments={
-                    "x-dead-letter-exchange": f"{EMBED_EXCHANGE}.dead",
+                    "x-dead-letter-exchange": f"{exchange}.dead",
                     "x-dead-letter-routing-key": EMBED_ROUTING_KEY,
                     "x-delivery-limit": MAX_RETRIES,
                     "x-queue-type": "quorum",
                 },
             )
-            channel.queue_bind(exchange=EMBED_EXCHANGE, queue=EMBED_QUEUE, routing_key=EMBED_ROUTING_KEY)
+            channel.queue_bind(exchange=exchange, queue=queue, routing_key=EMBED_ROUTING_KEY)
             channel.basic_qos(prefetch_count=1)
 
             def on_message(ch, method, properties, body_bytes):
                 threading.Thread(
                     target=_work,
-                    args=(connection, ch, method.delivery_tag, body_bytes),
+                    args=(connection, ch, method.delivery_tag, body_bytes, process),
                     name="embed-job",
                     daemon=True,
                 ).start()
 
-            channel.basic_consume(queue=EMBED_QUEUE, on_message_callback=on_message)
+            channel.basic_consume(queue=queue, on_message_callback=on_message)
             channel.start_consuming()
         except Exception as e:
             log.error("RabbitMQ embed consumer error: %s. Retrying in %ds...", e, RETRY_DELAY)
@@ -151,5 +184,11 @@ def _run_consumer() -> None:
 
 
 def start_consumer() -> None:
-    t = threading.Thread(target=_run_consumer, name="embed-consumer", daemon=True)
-    t.start()
+    threading.Thread(target=_run_consumer, name="embed-consumer", daemon=True).start()
+    if cfg.FILE_SERVICE_URL:
+        threading.Thread(
+            target=_run_consumer,
+            args=(FILE_EMBED_EXCHANGE, FILE_EMBED_QUEUE, _process_file_job),
+            name="file-embed-consumer",
+            daemon=True,
+        ).start()
