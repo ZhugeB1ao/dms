@@ -33,9 +33,11 @@ class DepartmentClientTest {
             assertThat(client.activeName(2)).contains("Phòng Hành chính");
             assertThat(seen).hasToString("EMPLOYEE/secret");
             assertThat(client.activeName(99)).isEmpty();
+            assertThat(client.activeNames()).containsEntry(2L, "Phòng Hành chính");
         } finally {
             server.stop(0);
         }
         assertThatThrownBy(() -> client.activeName(2)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(client::activeNames).isInstanceOf(ResponseStatusException.class);
     }
 }

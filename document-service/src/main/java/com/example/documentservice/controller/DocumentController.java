@@ -8,8 +8,10 @@ import com.example.documentservice.dto.HistoryResponse;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.dto.PendingApprovalsResponse;
 import com.example.documentservice.entity.DocumentDirection;
+import com.example.documentservice.service.DocumentExportService;
 import com.example.documentservice.service.DocumentService;
 import com.example.documentservice.service.WorkflowService;
+import com.example.documentservice.service.export.ExportFormat;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -19,9 +21,15 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Tag(name = "Documents", description = "Văn bản đến, đi, nội bộ. Mọi API cần đăng nhập (401). Văn bản không thuộc quyền xem của người gọi trả 404.")
@@ -31,6 +39,7 @@ import java.util.List;
 public class DocumentController {
     private final DocumentService documents;
     private final WorkflowService workflow;
+    private final DocumentExportService exporter;
 
     @Operation(summary = "Danh sách và tìm kiếm văn bản (phân trang; mặc định mới nhất trước, đổi bằng sort và order); chỉ gồm văn bản người gọi được xem. "
             + "keyword tìm trong trích yếu, số hiệu, số đến, số ký hiệu gốc, cơ quan gửi và chữ OCR của tệp, "
@@ -55,6 +64,24 @@ public class DocumentController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
         return workflow.pendingApprovals(caller, direction, docTypeId, page, size);
+    }
+
+    @Operation(summary = "Xuất kết quả tra cứu ra Excel (.xlsx) hoặc PDF (.pdf) theo bộ lọc hiện tại; tối đa 5.000 dòng, chỉ gồm văn bản người gọi được xem")
+    @ApiResponse(responseCode = "200", description = "Tệp Excel hoặc PDF tải xuống")
+    @ApiResponse(responseCode = "400", description = "Định dạng không hỗ trợ, bộ lọc không hợp lệ, hoặc kết quả vượt quá 5.000 dòng", content = @Content)
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(
+            Caller caller,
+            @RequestParam(required = false) String format,
+            @ParameterObject @Valid DocumentFilter filter) {
+        DocumentExportService.ExportedFile file = exporter.export(caller, ExportFormat.fromParam(format), filter);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(file.contentType()));
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(file.fileName(), StandardCharsets.UTF_8)
+                .build());
+        headers.setCacheControl(CacheControl.noStore());
+        return new ResponseEntity<>(file.bytes(), headers, HttpStatus.OK);
     }
 
     @Operation(summary = "Chi tiết văn bản")

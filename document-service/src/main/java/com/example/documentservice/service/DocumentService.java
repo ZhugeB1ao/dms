@@ -65,6 +65,11 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentResponse> list(Caller caller, DocumentFilter f, int page, int size) {
+        return PageResponse.of(documents.findAll(searchSpec(caller, f), PageRequest.of(page, size, sorting(f)))
+                .map(DocumentResponse::from));
+    }
+
+    public static Specification<Document> searchSpec(Caller caller, DocumentFilter f) {
         Specification<Document> spec = visibleTo(caller)
                 .and(equal("direction", f.direction())).and(equal("status", f.status()))
                 .and(equal("docTypeId", f.docTypeId())).and(equal("departmentId", f.departmentId()))
@@ -73,12 +78,11 @@ public class DocumentService {
                 .and(datedBetween(f.fromDate(), f.toDate()))
                 .and(matchesKeyword(f.keyword()));
         if (Boolean.TRUE.equals(f.overdueOnly())) spec = spec.and(overdue());
-        return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, sorting(f)))
-                .map(DocumentResponse::from));
+        return spec;
     }
 
     /** Cột sắp xếp đã được DocumentFilter giới hạn; id xếp cuối để phân trang không lặp hay sót dòng trùng giá trị. */
-    private static Sort sorting(DocumentFilter f) {
+    public static Sort sorting(DocumentFilter f) {
         Sort.Direction direction = "asc".equals(f.order()) ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort byId = Sort.by(direction, "id");
         return f.sort() == null ? byId : Sort.by(new Sort.Order(direction, f.sort()).nullsLast()).and(byId);
