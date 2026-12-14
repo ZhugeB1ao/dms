@@ -3,6 +3,9 @@ import {
   canViewDocument,
   canEditDraft,
   canDeleteDraft,
+  canManageOutgoingRecipients,
+  canMarkRecipientSent,
+  canManageReplyLinks,
 } from '@/features/documents/permissions.ts'
 import type { User } from '@/shared/types/domain.ts'
 
@@ -62,4 +65,57 @@ it('does not combine Manager authority with Employee assignee scope', () => {
   expect(canViewDocument(user, doc)).toBe(true)
   expect(canEditDraft(user, doc)).toBe(false)
   expect(canDeleteDraft(user, doc)).toBe(false)
+})
+
+const outgoingDoc = {
+  direction: 'OUTGOING' as const,
+  departmentId: 2,
+  createdBy: 3,
+  status: 'DRAFT',
+}
+
+it.each([
+  ['ADMIN', '9', '9', true],
+  ['MANAGER', '2', '2', true],
+  ['MANAGER', '2', '9', false],
+  ['EMPLOYEE', '3', '2', true],
+  ['EMPLOYEE', '4', '2', false],
+  ['EMPLOYEE', '8', '2', false],
+] as const)(
+  'checks outgoing recipient and reply link permissions for %s %s',
+  (role, id, departmentId, allowed) => {
+    const user: User = { id, departmentId, roles: [role] }
+    for (const status of [
+      'DRAFT',
+      'PENDING_APPROVAL',
+      'READY_TO_PUBLISH',
+      'PUBLISHED',
+    ]) {
+      const target = { ...outgoingDoc, status }
+      expect(canManageOutgoingRecipients(user, target)).toBe(allowed)
+      expect(canManageReplyLinks(user, target)).toBe(allowed)
+      expect(canMarkRecipientSent(user, target)).toBe(
+        allowed && status === 'PUBLISHED',
+      )
+    }
+    for (const status of ['RECALLED', 'REJECTED', 'FUTURE_STATUS']) {
+      const closed = { ...outgoingDoc, status }
+      expect(canManageOutgoingRecipients(user, closed)).toBe(false)
+      expect(canManageReplyLinks(user, closed)).toBe(false)
+      expect(canMarkRecipientSent(user, closed)).toBe(false)
+    }
+    for (const direction of ['INCOMING', 'INTERNAL'] as const) {
+      const wrongDir = { ...outgoingDoc, direction, status: 'PUBLISHED' }
+      expect(canManageOutgoingRecipients(user, wrongDir)).toBe(false)
+      expect(canManageReplyLinks(user, wrongDir)).toBe(false)
+      expect(canMarkRecipientSent(user, wrongDir)).toBe(false)
+    }
+  },
+)
+
+it('denies outgoing mutations for null or roleless users', () => {
+  const published = { ...outgoingDoc, status: 'PUBLISHED' }
+  expect(canManageOutgoingRecipients(null, published)).toBe(false)
+  expect(canMarkRecipientSent(null, published)).toBe(false)
+  expect(canManageReplyLinks({ id: '3', roles: [] }, published)).toBe(false)
 })

@@ -8,6 +8,9 @@ import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
 import {
   canEditDraft,
+  canManageOutgoingRecipients,
+  canManageReplyLinks,
+  canMarkRecipientSent,
   canUseApprovalInbox,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
@@ -23,6 +26,11 @@ import DocumentAttachmentsTab from '@/features/documents/components/attachments/
 import DocumentWorkflowActions from '@/features/documents/components/workflow/DocumentWorkflowActions.tsx'
 import IncomingTaskActions from '@/features/documents/components/incoming/IncomingTaskActions.tsx'
 import IncomingAssignmentHistory from '@/features/documents/components/incoming/IncomingAssignmentHistory.tsx'
+import OutgoingRecipientsTab from '@/features/documents/components/outgoing/OutgoingRecipientsTab.tsx'
+import OutgoingReplyLinksTab from '@/features/documents/components/outgoing/OutgoingReplyLinksTab.tsx'
+import IncomingRepliedBySection from '@/features/documents/components/outgoing/IncomingRepliedBySection.tsx'
+
+type DetailTabId = 'info' | 'recipients' | 'replies' | 'attachments' | 'history'
 
 export default function DocumentDetailPage() {
   const { id } = useParams()
@@ -75,7 +83,7 @@ function DocumentDetailView({ id }: { id: number }) {
   )
   // Bumped after a save so the tabs reload attachments and history.
   const [tabRevision, setTabRevision] = useState(0)
-  const [tab, setTab] = useState(0)
+  const [tab, setTab] = useState<DetailTabId>('info')
   const [modal, setModal] = useState<'edit' | 'delete' | null>(null)
   const [ocrSummaryPrefill, setOcrSummaryPrefill] = useState<
     string | undefined
@@ -103,6 +111,23 @@ function DocumentDetailView({ id }: { id: number }) {
     canUseApprovalInbox(user) &&
     typeof pendingSearch === 'string' &&
     (pendingSearch === '' || pendingSearch.startsWith('?'))
+  const tabItems: { id: DetailTabId; label: string }[] =
+    doc?.direction === 'OUTGOING'
+      ? [
+          { id: 'info', label: 'Information' },
+          { id: 'recipients', label: 'Recipients' },
+          { id: 'replies', label: 'Reply documents' },
+          { id: 'attachments', label: 'Attachments' },
+          { id: 'history', label: 'Status history' },
+        ]
+      : [
+          { id: 'info', label: 'Information' },
+          { id: 'attachments', label: 'Attachments' },
+          {
+            id: 'history',
+            label: doc?.incoming ? 'Assignment history' : 'Status history',
+          },
+        ]
   return (
     <section className="p-6 sm:p-10 min-w-0">
       <Link
@@ -194,7 +219,7 @@ function DocumentDetailView({ id }: { id: number }) {
                       setData(fresh)
                       setWorkflowNotice(notice)
                       setTabRevision((n) => n + 1)
-                      if (action === 'complete') setTab(2)
+                      if (action === 'complete') setTab('history')
                     }}
                     onUnavailable={setWorkflowReadError}
                     focusHeading={focusHeading}
@@ -217,45 +242,42 @@ function DocumentDetailView({ id }: { id: number }) {
             <div
               role="tablist"
               aria-label="Document details"
-              className="flex flex-wrap gap-5 mb-6 border-b border-neutral-800"
+              className="flex flex-nowrap overflow-x-auto gap-5 mb-6 border-b border-neutral-800"
             >
-              {[
-                'Information',
-                'Attachments',
-                doc?.incoming ? 'Assignment history' : 'Status history',
-              ].map((label, index) => (
+              {tabItems.map((item, index) => (
                 <button
                   type="button"
-                  key={label}
+                  key={item.id}
                   ref={(element) => {
                     tabs.current[index] = element
                   }}
                   role="tab"
-                  id={`document-tab-${index}`}
+                  id={`document-tab-${item.id}`}
                   aria-controls="document-panel"
-                  aria-selected={tab === index}
-                  tabIndex={tab === index ? 0 : -1}
-                  className={`py-3 border-b-2 ${tab === index ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400'}`}
-                  onClick={() => setTab(index)}
+                  aria-selected={tab === item.id}
+                  tabIndex={tab === item.id ? 0 : -1}
+                  className={`shrink-0 whitespace-nowrap py-3 border-b-2 ${tab === item.id ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400'}`}
+                  onClick={() => setTab(item.id)}
                   onKeyDown={(event) => {
+                    const count = tabItems.length
                     const next =
                       event.key === 'ArrowRight'
-                        ? (index + 1) % 3
+                        ? (index + 1) % count
                         : event.key === 'ArrowLeft'
-                          ? (index + 2) % 3
+                          ? (index - 1 + count) % count
                           : event.key === 'Home'
                             ? 0
                             : event.key === 'End'
-                              ? 2
+                              ? count - 1
                               : undefined
                     if (next !== undefined) {
                       event.preventDefault()
-                      setTab(next)
+                      setTab(tabItems[next].id)
                       tabs.current[next]?.focus()
                     }
                   }}
                 >
-                  {label}
+                  {item.label}
                 </button>
               ))}
             </div>
@@ -265,114 +287,140 @@ function DocumentDetailView({ id }: { id: number }) {
               aria-labelledby={`document-tab-${tab}`}
               tabIndex={0}
             >
-              {tab === 0 && (
-                <dl className="grid sm:grid-cols-2 gap-6 rounded-xl border border-neutral-800 p-6">
-                  {(
-                    [
-                      ['Document type', doc.lookups.documentType.name],
-                      ['Urgency', doc.lookups.urgency.name],
-                      ['Confidentiality', doc.lookups.confidentiality.name],
+              {tab === 'info' && (
+                <>
+                  <dl className="grid sm:grid-cols-2 gap-6 rounded-xl border border-neutral-800 p-6">
+                    {(
                       [
-                        doc.incoming
-                          ? 'Sending organization'
-                          : 'Issuing organization',
-                        doc.lookups.issuingOrganization.name,
-                      ],
-                      ['Responsible department', doc.lookups.department.name],
-                      ...(doc.incoming
-                        ? ([
-                            [
-                              'Original document number',
-                              doc.incoming.originalNumber,
-                            ],
-                            ['Received date', doc.incoming.receivedDate],
-                            [
-                              'Processing deadline',
-                              formatIncomingDeadline(doc.incoming.dueAt),
-                            ],
-                            ['Registered by', doc.incoming.registeredBy],
-                            ...(doc.incoming.assignment
-                              ? ([
-                                  [
-                                    'Assigned by',
-                                    doc.incoming.assignment.assignedBy,
-                                  ],
-                                  [
-                                    'Assignee',
-                                    doc.incoming.assignment.employeeName,
-                                  ],
-                                  [
-                                    'Instructions',
-                                    doc.incoming.assignment.instructions,
-                                  ],
-                                ] satisfies [string, ReactNode][])
-                              : []),
-                            ...(doc.incoming.result
-                              ? ([
-                                  ['Processing result', doc.incoming.result],
-                                ] satisfies [string, ReactNode][])
-                              : []),
-                          ] satisfies [string, ReactNode][])
-                        : []),
-                      ...(doc.documentNumber
-                        ? [
-                            ['Document number', doc.documentNumber] satisfies [
-                              string,
-                              ReactNode,
-                            ],
-                          ]
-                        : []),
-                      ...(doc.reviewerName
-                        ? [
-                            ['Reviewer', doc.reviewerName] satisfies [
-                              string,
-                              ReactNode,
-                            ],
-                          ]
-                        : []),
-                      [
-                        'Record',
-                        !doc.dossierId ? (
-                          'None'
-                        ) : doc.dossier ? (
-                          isStaff ? (
-                            <Link
-                              className="text-link"
-                              to={`/records/${doc.dossierId}`}
-                            >
-                              {doc.dossier.code} — {doc.dossier.name}
-                              {doc.dossier.closed ? ' (closed)' : ''}
-                            </Link>
+                        ['Document type', doc.lookups.documentType.name],
+                        ['Urgency', doc.lookups.urgency.name],
+                        ['Confidentiality', doc.lookups.confidentiality.name],
+                        [
+                          doc.incoming
+                            ? 'Sending organization'
+                            : 'Issuing organization',
+                          doc.lookups.issuingOrganization.name,
+                        ],
+                        ['Responsible department', doc.lookups.department.name],
+                        ...(doc.incoming
+                          ? ([
+                              [
+                                'Original document number',
+                                doc.incoming.originalNumber,
+                              ],
+                              ['Received date', doc.incoming.receivedDate],
+                              [
+                                'Processing deadline',
+                                formatIncomingDeadline(doc.incoming.dueAt),
+                              ],
+                              ['Registered by', doc.incoming.registeredBy],
+                              ...(doc.incoming.assignment
+                                ? ([
+                                    [
+                                      'Assigned by',
+                                      doc.incoming.assignment.assignedBy,
+                                    ],
+                                    [
+                                      'Assignee',
+                                      doc.incoming.assignment.employeeName,
+                                    ],
+                                    [
+                                      'Instructions',
+                                      doc.incoming.assignment.instructions,
+                                    ],
+                                  ] satisfies [string, ReactNode][])
+                                : []),
+                              ...(doc.incoming.result
+                                ? ([
+                                    ['Processing result', doc.incoming.result],
+                                  ] satisfies [string, ReactNode][])
+                                : []),
+                            ] satisfies [string, ReactNode][])
+                          : []),
+                        ...(doc.documentNumber
+                          ? [
+                              [
+                                'Document number',
+                                doc.documentNumber,
+                              ] satisfies [string, ReactNode],
+                            ]
+                          : []),
+                        ...(doc.reviewerName
+                          ? [
+                              ['Reviewer', doc.reviewerName] satisfies [
+                                string,
+                                ReactNode,
+                              ],
+                            ]
+                          : []),
+                        [
+                          'Record',
+                          !doc.dossierId ? (
+                            'None'
+                          ) : doc.dossier ? (
+                            isStaff ? (
+                              <Link
+                                className="text-link"
+                                to={`/records/${doc.dossierId}`}
+                              >
+                                {doc.dossier.code} — {doc.dossier.name}
+                                {doc.dossier.closed ? ' (closed)' : ''}
+                              </Link>
+                            ) : (
+                              `${doc.dossier.code} — ${doc.dossier.name}${doc.dossier.closed ? ' (closed)' : ''}`
+                            )
+                          ) : isStaff ? (
+                            <FetchedRecordLink dossierId={doc.dossierId} />
                           ) : (
-                            `${doc.dossier.code} — ${doc.dossier.name}${doc.dossier.closed ? ' (closed)' : ''}`
-                          )
-                        ) : isStaff ? (
-                          <FetchedRecordLink dossierId={doc.dossierId} />
-                        ) : (
-                          `Record #${doc.dossierId}`
-                        ),
-                      ],
-                      ['Created by', `User ${doc.createdBy}`],
-                      [
-                        'Created',
-                        new Date(doc.createdAt).toLocaleString('en-GB'),
-                      ],
-                      [
-                        'Updated',
-                        new Date(doc.updatedAt).toLocaleString('en-GB'),
-                      ],
-                    ] satisfies [string, ReactNode][]
-                  ).map(([label, value]) => (
-                    <div key={label}>
-                      <dt className="text-sm text-neutral-400 mb-1">{label}</dt>
-                      <dd className="whitespace-pre-wrap break-words">
-                        {value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                            `Record #${doc.dossierId}`
+                          ),
+                        ],
+                        ['Created by', `User ${doc.createdBy}`],
+                        [
+                          'Created',
+                          new Date(doc.createdAt).toLocaleString('en-GB'),
+                        ],
+                        [
+                          'Updated',
+                          new Date(doc.updatedAt).toLocaleString('en-GB'),
+                        ],
+                      ] satisfies [string, ReactNode][]
+                    ).map(([label, value]) => (
+                      <div key={label}>
+                        <dt className="text-sm text-neutral-400 mb-1">
+                          {label}
+                        </dt>
+                        <dd className="whitespace-pre-wrap break-words">
+                          {value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {doc.direction === 'INCOMING' && (
+                    <IncomingRepliedBySection
+                      key={`${id}-${tabRevision}`}
+                      documentId={id}
+                    />
+                  )}
+                </>
               )}
-              {tab === 1 && (
+              {tab === 'recipients' && doc.direction === 'OUTGOING' && (
+                <OutgoingRecipientsTab
+                  key={`${id}-${tabRevision}`}
+                  documentId={id}
+                  canManage={canManageOutgoingRecipients(user, doc)}
+                  canMarkSent={canMarkRecipientSent(user, doc)}
+                  documentStatus={doc.status}
+                />
+              )}
+              {tab === 'replies' && doc.direction === 'OUTGOING' && (
+                <OutgoingReplyLinksTab
+                  key={`${id}-${tabRevision}`}
+                  documentId={id}
+                  canManage={canManageReplyLinks(user, doc)}
+                />
+              )}
+              {tab === 'attachments' && (
                 <DocumentAttachmentsTab
                   key={`${id}-${tabRevision}`}
                   documentId={id}
@@ -387,7 +435,7 @@ function DocumentDetailView({ id }: { id: number }) {
                   }
                 />
               )}
-              {tab === 2 &&
+              {tab === 'history' &&
                 (doc.incoming ? (
                   <IncomingAssignmentHistory
                     key={`${id}-${tabRevision}`}

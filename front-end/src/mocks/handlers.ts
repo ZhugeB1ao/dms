@@ -1,5 +1,6 @@
 import { http, HttpResponse, delay } from 'msw'
 import { createDocumentHandlers } from '@/mocks/documentHandlers.ts'
+import { createOutgoingDocumentHandlers } from '@/mocks/outgoingDocumentHandlers.ts'
 import { createIncomingDocumentHandlers } from '@/mocks/incomingDocumentHandlers.ts'
 import { createDocumentWorkflowHandlers } from '@/mocks/documentWorkflowHandlers.ts'
 import { resetDocuments } from '@/mocks/documents.ts'
@@ -1007,6 +1008,11 @@ export const handlers = [
   ...createMasterDataHandlers(base),
   ...createDocumentWorkflowHandlers(base, userFor, () => accounts),
   ...createIncomingDocumentHandlers(base, userFor, () => accounts),
+  ...createOutgoingDocumentHandlers(base, userFor, () => ({
+    categories,
+    departments,
+    organizations,
+  })),
   ...createDocumentHandlers(base, userFor, () => ({
     categories,
     departments,

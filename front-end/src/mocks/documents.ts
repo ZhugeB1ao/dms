@@ -1,8 +1,17 @@
 import type {
   DocumentAttachment,
   DocumentDetail,
+  DocumentRecipient,
   StatusHistoryEntry,
 } from '@/features/documents/types.ts'
+
+export interface MockDocumentLink {
+  id: number
+  sourceDocumentId: number
+  targetDocumentId: number
+  linkType: 'REPLY'
+  createdAt: string
+}
 
 const lookup = (id: number, name: string) => ({ id, name, isActive: true })
 function seed(): DocumentDetail[] {
@@ -52,9 +61,13 @@ export const documentStore = {
   attachmentDataUrls: new Map<number, string>(),
   ocrTexts: new Map<number, string>(),
   ocrTimers: new Set<ReturnType<typeof setTimeout>>(),
+  recipients: new Map<number, DocumentRecipient[]>(),
+  links: [] as MockDocumentLink[],
   nextId: 91,
   nextDocumentNumber: 1,
   nextAttachmentId: 91,
+  nextRecipientId: 100,
+  nextLinkId: 100,
 }
 export function resetDocuments() {
   for (const timer of documentStore.ocrTimers) {
@@ -65,6 +78,57 @@ export function resetDocuments() {
   documentStore.nextId = 91
   documentStore.nextDocumentNumber = 1
   documentStore.nextAttachmentId = 91
+  documentStore.nextRecipientId = 100
+  documentStore.nextLinkId = 100
+  documentStore.recipients = new Map([
+    [
+      33,
+      [
+        {
+          id: 1,
+          documentId: 33,
+          departmentId: 2,
+          departmentName: 'General Administration Office',
+          organizationId: null,
+          organizationName: null,
+          sendMethodId: 12,
+          sendMethodName: 'In person',
+          dispatchStatus: 'SENT',
+          sentDate: '2026-11-15',
+          createdAt: '2026-11-14T03:00:00Z',
+        },
+        {
+          id: 2,
+          documentId: 33,
+          departmentId: null,
+          departmentName: null,
+          organizationId: 1,
+          organizationName: 'Ministry of Education and Training',
+          sendMethodId: 11,
+          sendMethodName: 'Postal service',
+          dispatchStatus: 'PENDING',
+          sentDate: null,
+          createdAt: '2026-11-14T04:00:00Z',
+        },
+      ],
+    ],
+  ])
+  documentStore.links = [
+    {
+      id: 1,
+      sourceDocumentId: 33,
+      targetDocumentId: 5,
+      linkType: 'REPLY',
+      createdAt: '2026-11-14T05:00:00Z',
+    },
+    {
+      id: 2,
+      sourceDocumentId: 33,
+      targetDocumentId: 9,
+      linkType: 'REPLY',
+      createdAt: '2026-11-14T05:10:00Z',
+    },
+  ]
   documentStore.attachmentDataUrls = new Map()
   documentStore.ocrTexts = new Map([
     [

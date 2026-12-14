@@ -116,3 +116,41 @@ export function canRunWorkflowAction(
     hasWorkflowAuthority(user, doc, action)
   )
 }
+
+const activeOutgoingStatuses = new Set([
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'READY_TO_PUBLISH',
+  'PUBLISHED',
+])
+
+type OutgoingScope = Pick<
+  DocumentSummary,
+  'direction' | 'departmentId' | 'createdBy' | 'status'
+>
+
+export function canManageOutgoingRecipients(
+  user: User | null,
+  doc: OutgoingScope,
+): boolean {
+  return (
+    doc.direction === 'OUTGOING' &&
+    activeOutgoingStatuses.has(doc.status) &&
+    Boolean(
+      user &&
+      (user.roles.includes('ADMIN') ||
+        (user.roles.includes('MANAGER') &&
+          String(doc.departmentId) === user.departmentId) ||
+        (user.roles.includes('EMPLOYEE') && String(doc.createdBy) === user.id)),
+    )
+  )
+}
+
+export function canMarkRecipientSent(
+  user: User | null,
+  doc: OutgoingScope,
+): boolean {
+  return doc.status === 'PUBLISHED' && canManageOutgoingRecipients(user, doc)
+}
+
+export const canManageReplyLinks = canManageOutgoingRecipients

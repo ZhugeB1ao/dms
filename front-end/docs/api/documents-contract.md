@@ -90,3 +90,18 @@ With `VITE_ENABLE_MOCKS=true`, use the demo `manager` and `employee` accounts in
 Read the record, attachments and history using the existing document ID and read routes. The shared Incoming list accepts `overdueOnly=true`. An open record becomes overdue strictly after its deadline. Date and time inputs are interpreted in Vietnam time.
 
 The mock registers file and metadata together. The file is optional and uses the existing attachment limits. The original number is the sender's reference. The BE-5 OpenAPI will determine wire names, unique-number rules, upload semantics and real permissions. These mock endpoints are unverified against staging.
+
+## FS-5 outgoing recipients & reply links mock
+
+With `VITE_ENABLE_MOCKS=true`, seeded outgoing document `id=33` (`PUBLISHED`) includes 2 recipients (1 internal `SENT` department and 1 external `PENDING` organization) and 2 `REPLY` links to incoming documents `id=5` and `id=9`.
+
+| Operation | Mock endpoint | Request / validation |
+| --- | --- | --- |
+| List recipients | `GET /api/documents/:id/recipients` | Requires view permission and `direction === 'OUTGOING'` (`400` otherwise) |
+| Add recipient | `POST /api/documents/:id/recipients` | `{ departmentId, organizationId, sendMethodId }`; enforces XOR (`departmentId` or `organizationId`, not both/neither), active `SEND_METHOD`, no duplicate (`409`) |
+| Update recipient | `PUT /api/documents/:id/recipients/:recipientId` | Same XOR/active rules; rejects `SENT` recipients (`409`) |
+| Remove recipient | `DELETE /api/documents/:id/recipients/:recipientId` | `204`; rejects `SENT` recipients (`409`) |
+| Mark as sent | `PATCH /api/documents/:id/recipients/:recipientId/sent` | `{ sentDate?: 'YYYY-MM-DD' }`; requires `status === 'PUBLISHED'` (`409`), sets `dispatchStatus: 'SENT'` |
+| List links | `GET /api/documents/:id/links` | Returns `{ repliedTo, repliedBy }`, filtered by caller view permission on related documents |
+| Link reply | `POST /api/documents/:id/links` | `{ targetDocumentId, linkType: 'REPLY' }`; only `OUTGOING -> INCOMING`, rejects wrong direction (`400`) and duplicates (`409`) |
+| Remove reply link | `DELETE /api/documents/:id/links/:linkId` | `204`; outgoing document write scope required |

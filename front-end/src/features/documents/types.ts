@@ -233,3 +233,47 @@ export interface AttachmentSignedUrl {
   expiresInSeconds: number
   disposition: 'inline' | 'attachment'
 }
+
+export type DispatchStatus = 'PENDING' | 'SENT'
+export type RecipientKind = 'DEPARTMENT' | 'ORGANIZATION'
+
+export interface DocumentRecipient {
+  id: number
+  documentId: number
+  departmentId: number | null
+  departmentName: string | null
+  organizationId: number | null
+  organizationName: string | null
+  sendMethodId: number
+  sendMethodName: string
+  dispatchStatus: DispatchStatus
+  sentDate: string | null
+  createdAt: string
+}
+
+export interface RecipientInput {
+  departmentId: number | null
+  organizationId: number | null
+  sendMethodId: number
+}
+
+export interface DocumentReplyLink {
+  id: number
+  sourceDocumentId: number
+  targetDocumentId: number
+  linkType: 'REPLY'
+  createdAt: string
+  relatedDocument: {
+    id: number
+    direction: DocumentDirection
+    summary: string
+    documentNumber?: string
+    originalNumber?: string
+    status: string
+  }
+}
+
+export interface DocumentLinksResponse {
+  repliedTo: DocumentReplyLink[]
+  repliedBy: DocumentReplyLink[]
+}
