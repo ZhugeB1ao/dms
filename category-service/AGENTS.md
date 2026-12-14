@@ -43,17 +43,11 @@ This project is indexed by GitNexus as **category-service** (204 symbols, 397 re
 
 <!-- gitnexus:end -->
 
-## 1. CHẾ ĐỘ HƯỚNG DẪN & CODE MẪU (TUTOR MODE - BẮT BUỘC)
-- **Khi người dùng yêu cầu thực hiện bất kỳ chức năng nào:**
-  - **TUYỆT ĐỐI KHÔNG tự ý code trực tiếp hay sửa file mã nguồn của dự án** (không dùng các công cụ ghi file hoặc thay thế file mã nguồn của ứng dụng).
-  - **CHỈ cung cấp code mẫu (code blocks)** hoàn chỉnh, chuẩn cú pháp.
-  - **HƯỚNG DẪN CHI TIẾT** nội dung, ý nghĩa của từng đoạn code, giải thích luồng xử lý và vị trí cụ thể (tên file, đường dẫn package, phạm vi hàm) để người dùng tự tay thực hiện vào codebase.
-
-## 2. QUY TRÌNH SUPERPOWERS & GITNEXUS (CODE INTELLIGENCE)
+## 1. QUY TRÌNH SUPERPOWERS & GITNEXUS (CODE INTELLIGENCE)
 - Sử dụng quy trình của **Superpowers** để lên kế hoạch rõ ràng từng bước, chia nhỏ task độc lập và kiểm thử (TDD / verification).
 - Khi dự án đã có mã nguồn và được index bởi **GitNexus**, luôn sử dụng GitNexus (`impact`, `query`, `context`) để phân tích đồ thị code trước khi đề xuất sửa đổi.
 
-## 3. TRIẾT LÝ PONYTAIL (TỐI GIẢN & YAGNI)
+## 2. TRIẾT LÝ PONYTAIL (TỐI GIẢN & YAGNI)
 - Áp dụng triết lý tối giản: YAGNI (You Aren't Gonna Need It).
 - Tận dụng tối đa tính năng sẵn có của Java 21 (như `record` cho DTO), Spring Boot 3.x (Spring Data JPA, Bean Validation, Spring Security) và ràng buộc trực tiếp dưới PostgreSQL (`UNIQUE (type, code)`).
 - Tránh over-engineering: không tạo interface thừa khi chỉ có 1 class, không viết mapper phức tạp khi 1 hàm/constructor trong `record` là đủ.
