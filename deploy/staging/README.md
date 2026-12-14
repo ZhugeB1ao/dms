@@ -65,6 +65,9 @@ POSTGRES_USER=dms
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 JWT_SECRET_KEY=$(openssl rand -hex 32)
 GATEWAY_SHARED_SECRET=$(openssl rand -hex 32)
+IDENTITY_SIGNING_KEY=$(openssl rand -hex 32)
+INTERNAL_TOKEN=$(openssl rand -hex 32)
+RABBITMQ_PASSWORD=$(openssl rand -hex 24)
 MINIO_ROOT_USER=dms-minio
 MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)
 MINIO_BUCKET=attachments
@@ -72,6 +75,13 @@ STAGING_ORIGIN=https://<địa-chỉ-staging>
 FRONTEND_PORT=8888
 EOF
 chmod 600 .env.staging
+
+# 1b. Mật khẩu tài khoản mẫu (admin, manager, employee1/2, demo_hsu). Xem mục "Mật khẩu tài khoản mẫu".
+for name in ADMIN MANAGER EMPLOYEE DEMO; do
+  read -rsp "Mật khẩu $name: " pw; echo
+  hash=$(docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 x "$pw" | cut -d: -f2)
+  echo "APP_SEED_${name}_PASSWORD_HASH='$hash'" >> .env.staging
+done
 
 # 2. Nếu image trên GHCR để private: đăng nhập bằng token chỉ có quyền read:packages
 echo "<token>" | docker login ghcr.io -u <github-username> --password-stdin
@@ -102,6 +112,17 @@ Trên Linux dùng cron: `*/2 * * * * /duong/dan/toi/deploy/staging/staging-updat
 ```bash
 cd deploy/staging
 DC="docker compose -f docker-compose.yml --env-file .env.staging"
+```
+
+### Cập nhật staging đã chạy từ trước (file-service, mật khẩu mẫu)
+
+Làm **trước** khi chạy bản compose mới, nếu không `up -d` dừng ở biến còn thiếu:
+
+```bash
+echo "IDENTITY_SIGNING_KEY=$(openssl rand -hex 32)" >> .env.staging
+# chạy vòng lặp ở bước 1b để thêm 4 biến APP_SEED_*_PASSWORD_HASH
+$DC exec postgres sh -c 'createdb -U "$POSTGRES_USER" file_service_db'
+$DC up -d
 ```
 
 ### Thêm document-service vào staging đã chạy từ trước
@@ -139,7 +160,11 @@ Tự tạo khi khởi động lần đầu, không cần nhập tay:
 | 12 danh mục | Flyway `category-service` V1 |
 | 3 cơ quan ban hành | Flyway `organization-service` V1 |
 
-Mật khẩu tài khoản mẫu đã công khai trong repo, chỉ dùng cho staging.
+### Mật khẩu tài khoản mẫu
+
+Staging không dùng mật khẩu công khai trong repo: `.env.staging` phải có 4 biến `APP_SEED_*_PASSWORD_HASH` (bước 1b).
+Biến chỉ có tác dụng khi tài khoản **được tạo lần đầu**. Staging đã chạy từ trước vẫn giữ mật khẩu cũ: đăng nhập
+từng tài khoản mẫu và đổi mật khẩu, hoặc để admin đặt lại.
 
 ## Quản lý secret
 

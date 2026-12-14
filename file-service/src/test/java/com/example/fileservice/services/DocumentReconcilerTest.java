@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -76,6 +78,22 @@ class DocumentReconcilerTest {
 
         verify(documentService, never()).deleteDocument(anyLong());
         verify(embedJobs, never()).publishPrune(any());
+    }
+
+    @Test
+    void keepsOldDocumentsWhenStorageWasResetAndNewOnesWereUploadedSince() throws Exception {
+        // 3 cũ mất + 1 mới: quá nửa
+        when(documents.findAllBy()).thenReturn(List.of(doc(1, "a.pdf"), doc(2, "b.pdf"), doc(3, "c.pdf"), doc(4, "new.pdf")));
+        when(storage.listObjectNames()).thenReturn(Set.of("new.pdf"));
+        reconciler.reconcile();
+
+        // 11 cũ mất + 20 mới: chưa tới nửa nhưng quá ngưỡng
+        List<StoredFile> many = IntStream.range(0, 31).mapToObj(i -> doc(i, "f" + i)).toList();
+        when(documents.findAllBy()).thenReturn(many);
+        when(storage.listObjectNames()).thenReturn(IntStream.range(11, 31).mapToObj(i -> "f" + i).collect(Collectors.toSet()));
+        reconciler.reconcile();
+
+        verify(documentService, never()).deleteDocument(anyLong());
     }
 
     @Test
