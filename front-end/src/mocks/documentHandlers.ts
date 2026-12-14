@@ -255,6 +255,11 @@ export function createDocumentHandlers(
             isIncomingOverdue(d)) &&
           (deptId === null || d.departmentId === deptId) &&
           (docTypeId === null || d.documentTypeId === docTypeId) &&
+          (['urgencyId', 'confidentialityId'] as const).every(
+            (key) => !q.get(key) || d[key] === Number(q.get(key)),
+          ) &&
+          (!q.get('fromDate') || d.createdAt >= q.get('fromDate')!) &&
+          (!q.get('toDate') || d.createdAt.slice(0, 10) <= q.get('toDate')!) &&
           (!keyword ||
             d.summary.toLowerCase().includes(keyword) ||
             (d.documentNumber ?? '').toLowerCase().includes(keyword) ||
@@ -270,7 +275,11 @@ export function createDocumentHandlers(
                   .includes(keyword),
             )),
       )
-      .sort((a, b) => b.id - a.id)
+      .sort((a, b) => {
+        const by = q.get('sort') === 'summary' ? 'summary' : 'createdAt'
+        const order = a[by].localeCompare(b[by]) || a.id - b.id
+        return q.get('order') === 'asc' ? order : -order
+      })
     return { rows }
   }
   return [
@@ -278,8 +287,8 @@ export function createDocumentHandlers(
       const user = getUser(request)
       if (!user) return failure(401, 'Please log in again.')
       const q = new URL(request.url).searchParams
-      // No `direction` = the OCR page's flat `GET /documents`, not this feature.
-      if (!q.has('direction')) return passthrough()
+      // Neither `direction` nor `sort` = the OCR page's flat `GET /documents`.
+      if (!q.has('direction') && !q.has('sort')) return passthrough()
       const page = Number(q.get('page') ?? 0),
         size = Number(q.get('size') ?? 10)
       if (

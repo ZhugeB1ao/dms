@@ -1,4 +1,5 @@
-import type { Ref } from 'react'
+import type { FormEvent, Ref } from 'react'
+import { useNavigate } from 'react-router'
 import Button from '@/shared/components/Button.tsx'
 import { PanelIcon } from '@/shared/components/Icons.tsx'
 import type { User } from '@/shared/types/domain.ts'
@@ -21,6 +22,18 @@ export default function Header({
   user,
   onLogout,
 }: HeaderProps) {
+  const navigate = useNavigate()
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const keyword = String(new FormData(form).get('keyword') ?? '').trim()
+    void navigate(
+      keyword ? `/search?keyword=${encodeURIComponent(keyword)}` : '/search',
+    )
+    form.reset()
+  }
+
   function handleSignUp() {
     onAuth('signup')
   }
@@ -53,6 +66,18 @@ export default function Header({
             <PanelIcon />
           </Button>
         </>
+      )}
+      {user && (
+        <form className="min-w-0 max-w-md flex-1" onSubmit={search}>
+          <input
+            type="search"
+            name="keyword"
+            aria-label="Quick search"
+            placeholder="Search documents…"
+            maxLength={200}
+            className="!min-h-[38px] w-full !rounded-full !bg-[#121212] !px-4 !py-1.5 !text-sm"
+          />
+        </form>
       )}
       <div className="ml-auto flex items-center gap-2">
         {user ? (

@@ -208,6 +208,7 @@ function mapSummary(
       (raw.incoming?.assigneeId ? [raw.incoming.assigneeId] : []),
     documentTypeName: raw.documentTypeName ?? docType.name,
     departmentName: raw.departmentName ?? dept.name,
+    documentNumber: raw.documentNumber ?? raw.docNumber ?? undefined,
     issuingOrganizationName: raw.issuingOrganizationName ?? raw.sender ?? '—',
     createdAt: raw.createdAt ?? '',
     updatedAt: raw.updatedAt ?? raw.createdAt ?? '',
@@ -257,7 +258,6 @@ function mapDetail(
       : undefined,
     approvalStep: raw.approvalStep,
     createdByName: names.get(summary.createdBy),
-    documentNumber: raw.documentNumber ?? raw.docNumber ?? undefined,
     lookups: raw.lookups ?? {
       documentType: docType,
       urgency,
@@ -385,26 +385,27 @@ async function decodeBlobError(error: unknown): Promise<unknown> {
   return error
 }
 
+async function fetchPage(
+  params: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<DocumentPage> {
+  const { data } = await api.get<
+    DocumentPage & { content: BackendDocumentRaw[] }
+  >('/documents', { params, signal })
+  // /api/documents is shared with the OCR file-service, which returns a bare array.
+  if (!Array.isArray(data?.content) || !Number.isFinite(data.totalPages))
+    throw new Error('Unexpected /documents response')
+  return { ...data, content: await adaptSummaries(data.content, signal) }
+}
+
 export const documentsApi = {
-  list: (params: DocumentQuery, signal?: AbortSignal) => {
-    return api
-      .get<DocumentPage & { content: BackendDocumentRaw[] }>('/documents', {
-        params: toQueryParams(params),
-        signal,
-      })
-      .then(async (r) => {
-        // /api/documents is shared with the OCR file-service, which returns a bare array.
-        if (
-          !Array.isArray(r.data?.content) ||
-          !Number.isFinite(r.data.totalPages)
-        )
-          throw new Error('Unexpected /documents response')
-        return {
-          ...r.data,
-          content: await adaptSummaries(r.data.content, signal),
-        } as DocumentPage
-      })
-  },
+  list: (params: DocumentQuery, signal?: AbortSignal) =>
+    fetchPage(toQueryParams(params), signal),
+  /** Search across every direction, with the API's own parameter names. */
+  search: (
+    params: Record<string, string | number>,
+    signal?: AbortSignal,
+  ): Promise<DocumentPage> => fetchPage(params, signal),
   get: (id: number, signal?: AbortSignal) =>
     api
       .get<BackendDocumentRaw>(`/documents/${id}`, { signal })

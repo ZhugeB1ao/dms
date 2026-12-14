@@ -16,6 +16,8 @@ import DossierDetailPage from '@/features/dossiers/pages/DossierDetailPage.tsx'
 import type { DocumentDirection } from '@/features/documents/types.ts'
 import AppLayout from '@/layouts/AppLayout/AppLayout.tsx'
 import Workspace from '@/pages/Workspace.tsx'
+import DashboardPage from '@/features/dashboard/DashboardPage.tsx'
+import SearchPage from '@/features/search/SearchPage.tsx'
 import ForbiddenPage from '@/pages/ForbiddenPage.tsx'
 import NotFoundPage from '@/pages/NotFoundPage.tsx'
 import type { Role } from '@/shared/types/domain.ts'
@@ -100,6 +102,10 @@ export default function AppRouter() {
                         .toUpperCase() as DocumentDirection
                     }
                   />
+                ) : route.path === '/dashboard' ? (
+                  <DashboardPage />
+                ) : route.path === '/search' ? (
+                  <SearchPage />
                 ) : route.path === '/tasks' ? (
                   <MyTasksPage />
                 ) : route.path === '/change-password' ? (

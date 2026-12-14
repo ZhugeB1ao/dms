@@ -15,7 +15,6 @@ import {
 } from '@/shared/components/CrudPageLayout.tsx'
 import Button from '@/shared/components/Button.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
-import Workspace from '@/pages/Workspace.tsx'
 
 const statuses = [
   { value: '', label: 'All statuses' },
@@ -29,7 +28,16 @@ export default function MyTasksPage() {
   return user?.roles.includes('EMPLOYEE') ? (
     <TaskList key={user.id} />
   ) : (
-    <Workspace title="My tasks" />
+    <section className="p-6 sm:p-10">
+      <h1 className="mt-3 text-3xl">My tasks</h1>
+      <p className="mt-4 text-neutral-400">
+        Incoming documents are assigned to employees. Assign them from the
+        incoming documents list.
+      </p>
+      <Link className="text-link" to="/documents/incoming">
+        Go to incoming documents
+      </Link>
+    </section>
   )
 }
 

@@ -90,6 +90,7 @@ export interface DocumentSummary extends DraftInput {
   departmentName: string
   createdAt: string
   updatedAt: string
+  documentNumber?: string
   incoming?: IncomingProcessing
 }
 export interface DocumentDetail extends DocumentSummary {
@@ -101,7 +102,6 @@ export interface DocumentDetail extends DocumentSummary {
   createdByName?: string
   submittedAt?: string
   submittedByName?: string
-  documentNumber?: string
   dossier?: {
     id: number
     code: string
