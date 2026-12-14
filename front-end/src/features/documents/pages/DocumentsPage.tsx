@@ -233,7 +233,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
               Pending approvals
               {approvals.data && (
                 <span className="rounded-full bg-sky-950 px-2 py-0.5 text-xs text-sky-200">
-                  {approvals.data.pendingCount}
+                  {approvals.data.totalElements}
                 </span>
               )}
             </Link>

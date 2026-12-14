@@ -1,7 +1,5 @@
-import type {
-  DocumentDetail,
-  StatusHistoryEntry,
-} from '@/features/documents/types.ts'
+import type { DocumentDetail } from '@/features/documents/types.ts'
+import type { BackendHistoryRaw } from '@/features/documents/api/documentsApi.ts'
 import { documentStore } from '@/mocks/documents.ts'
 
 export function seedIncomingExamples() {
@@ -31,15 +29,14 @@ export function seedIncomingExamples() {
       status === 'COMPLETED'
         ? 'The staffing declaration was recorded.'
         : undefined
-    const history: StatusHistoryEntry[] = [
+    const history: BackendHistoryRaw[] = [
       {
         id: 1,
         fromStatus: null,
         toStatus: 'NEW',
-        incomingAction: 'register',
-        actorName: 'manager',
-        occurredAt: recordedAt,
-        dueAt,
+        action: 'REGISTER',
+        actorId: 2,
+        createdAt: recordedAt,
       },
     ]
     if (assignment)
@@ -47,31 +44,31 @@ export function seedIncomingExamples() {
         id: 2,
         fromStatus: 'NEW',
         toStatus: 'ASSIGNED',
-        incomingAction: 'assign',
-        actorName: 'manager',
-        occurredAt: recordedAt,
-        assigneeName: assignment.employeeName,
+        action: 'ASSIGN',
+        actorId: 2,
+        createdAt: recordedAt,
+        assigneeId: assignment.employeeId,
         dueAt,
-        note: assignment.instructions,
+        comment: assignment.instructions,
       })
     if (status === 'PROCESSING' || status === 'COMPLETED')
       history.push({
         id: 3,
         fromStatus: 'ASSIGNED',
         toStatus: 'PROCESSING',
-        incomingAction: 'accept',
-        actorName: 'employee',
-        occurredAt: recordedAt,
+        action: 'ACCEPT',
+        actorId: 3,
+        createdAt: recordedAt,
       })
     if (result)
       history.push({
         id: 4,
         fromStatus: 'PROCESSING',
         toStatus: 'COMPLETED',
-        incomingAction: 'complete',
-        actorName: 'employee',
-        occurredAt: recordedAt,
-        note: result,
+        action: 'COMPLETE',
+        actorId: 3,
+        createdAt: recordedAt,
+        comment: result,
       })
     const document: DocumentDetail = {
       ...template,

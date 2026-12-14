@@ -565,4 +565,18 @@ class DossierApiIntegrationTest {
         assertThat(((Number) row.get("dossier_year")).intValue()).isEqualTo(2024);
         assertThat(row.get("is_closed")).isEqualTo(Boolean.FALSE);
     }
+
+    @Test
+    void availableDocuments_honoursSizeAndPage() throws Exception {
+        long dossier = createDossier(OWNER, "HS-PAGE", "Trang", 2026);
+        Document older = saveDoc(OWNER, 1L, DocumentStatus.DRAFT, null);
+        Document newer = saveDoc(OWNER, 1L, DocumentStatus.DRAFT, null);
+        String url = "/api/dossiers/" + dossier + "/available-documents";
+
+        mvc.perform(as(OWNER, get(url).param("size", "1")))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(newer.getId()));
+        mvc.perform(as(OWNER, get(url).param("size", "1").param("page", "1")))
+                .andExpect(jsonPath("$[0].id").value(older.getId()));
+        mvc.perform(as(OWNER, get(url))).andExpect(jsonPath("$.length()").value(2));
+    }
 }

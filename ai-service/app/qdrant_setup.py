@@ -39,6 +39,8 @@ def ensure_payload_indexes(client: QdrantClient, name: str) -> None:
         cfg.FIELD_DEPARTMENT_ID,
         cfg.FIELD_OWNER_ID,
         cfg.FIELD_ASSIGNEE_IDS,
+        cfg.FIELD_APPROVER_DEPARTMENT_ID,
+        cfg.FIELD_VIEWER_DEPARTMENT_IDS,
     ):
         client.create_payload_index(name, field_name=field, field_schema=models.PayloadSchemaType.INTEGER)
     for field in (cfg.FIELD_STATUS, cfg.FIELD_DIRECTION):

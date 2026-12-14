@@ -8,12 +8,16 @@ import com.example.documentservice.dto.InternalOcrUpdateRequest;
 import com.example.documentservice.dto.OcrAttachmentSummaryResponse;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.entity.Attachment;
+import com.example.documentservice.entity.DispatchStatus;
 import com.example.documentservice.entity.Document;
+import com.example.documentservice.entity.DocumentRecipient;
+import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.entity.OcrStatus;
 import com.example.documentservice.messaging.EmbedJobPublisher;
 import com.example.documentservice.messaging.OcrJobMessage;
 import com.example.documentservice.messaging.OcrJobPublisher;
 import com.example.documentservice.repository.AttachmentRepository;
+import com.example.documentservice.repository.DocumentRecipientRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -41,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -56,6 +61,7 @@ public class OcrApiService {
 
     private final AttachmentRepository attachments;
     private final DocumentRepository documents;
+    private final DocumentRecipientRepository recipients;
     private final DocumentService documentService;
     private final FileValidator fileValidator;
     private final OcrProperties props;
@@ -110,9 +116,10 @@ public class OcrApiService {
 
     @Transactional(readOnly = true)
     public AttachmentOcrResponse getOcr(Caller caller, long documentId, long attachmentId) {
-        documentService.requireVisible(caller, documentId);
+        documentService.requireReadable(caller, documentId);
         Attachment att = attachments.findByIdAndDocumentId(attachmentId, documentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        if (!att.isCurrent()) documentService.requireVisible(caller, documentId);
         return AttachmentOcrResponse.from(att);
     }
 
@@ -252,12 +259,16 @@ public class OcrApiService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
         if (doc.getDeletedAt() != null
                 || !att.isCurrent()
-                || att.getOcrStatus() != OcrStatus.DONE
                 || att.getOcrText() == null
                 || att.getOcrText().isBlank()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Embed context not available");
         }
-        List<Long> assigneeIds = doc.getCurrentApproverId() == null ? List.of() : List.of(doc.getCurrentApproverId());
+        // Người được xem ngoài chủ và đơn vị: người đang giữ lượt duyệt, người được giao công văn đến
+        List<Long> assigneeIds = Stream.of(doc.getCurrentApproverId(), doc.getAssigneeId()).filter(Objects::nonNull).toList();
+        List<Long> viewerDepartmentIds = doc.getStatus() != DocumentStatus.PUBLISHED ? List.of()
+                : recipients.findByDocumentIdOrderByIdAsc(doc.getId()).stream()
+                        .filter(r -> r.getDispatchStatus() == DispatchStatus.SENT && r.getDepartmentId() != null)
+                        .map(DocumentRecipient::getDepartmentId).toList();
         return new InternalEmbedContextResponse(
                 att.getId(),
                 doc.getId(),
@@ -268,7 +279,9 @@ public class OcrApiService {
                 doc.getOwnerId(),
                 assigneeIds,
                 doc.getStatus().name(),
-                doc.getDirection().name());
+                doc.getDirection().name(),
+                doc.getCurrentApproverDepartmentId(),
+                viewerDepartmentIds);
     }
 
     public void markDeadLetterFailed(OcrJobMessage msg) {

@@ -111,7 +111,7 @@ def test_process_transient_error_raises_for_retry(monkeypatch):
         consumer.process(11, queued_at="2026-12-13T10:00:00Z")
 
 
-def test_work_nacks_with_requeue_on_transient_failure_and_acks_invalid_json(monkeypatch):
+def test_work_rejects_with_requeue_on_transient_failure_and_acks_invalid_json(monkeypatch):
     scheduled = []
 
     class FakeConnection:
@@ -125,8 +125,8 @@ def test_work_nacks_with_requeue_on_transient_failure_and_acks_invalid_json(monk
         def basic_ack(self, tag):
             self.actions.append(("ack", tag))
 
-        def basic_nack(self, tag, requeue=True):
-            self.actions.append(("nack", tag, requeue))
+        def basic_reject(self, tag, requeue=True):
+            self.actions.append(("reject", tag, requeue))
 
     conn = FakeConnection()
     ch = FakeChannel()
@@ -141,7 +141,7 @@ def test_work_nacks_with_requeue_on_transient_failure_and_acks_invalid_json(monk
     monkeypatch.setattr(consumer, "process", lambda *_a, **_kw: (_ for _ in ()).throw(paddle_vl.OcrUnavailable("down")))
     consumer._work(conn, ch, 2, json.dumps({"attachmentId": 42, "queuedAt": "2026-12-13T10:00:00Z"}).encode())
     scheduled.pop()()
-    assert ch.actions[-1] == ("nack", 2, True)
+    assert ch.actions[-1] == ("reject", 2, True)
 
 
 def test_work_handles_closed_connection_callback_without_crashing(monkeypatch):

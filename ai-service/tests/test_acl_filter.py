@@ -1,3 +1,4 @@
+import httpx
 import numpy as np
 import pytest
 from qdrant_client import QdrantClient, models
@@ -6,6 +7,7 @@ from app import bm25
 from app import config as cfg
 from app import qdrant_setup
 from app.identity import Caller
+from app.llm import groq_client
 from app.models import encoders
 from app.rag import query_model as qm
 
@@ -283,3 +285,54 @@ def test_acl_filter_applied_to_every_hybrid_prefetch_leg(monkeypatch):
     expected_filter = qm.build_acl_filter(emp)
     for pf in prefetches:
         assert pf.filter == expected_filter
+
+
+def test_stored_acl_is_rechecked_with_document_service_and_fails_closed(qdrant_acl_client, monkeypatch):
+    monkeypatch.setattr(cfg, "RERANK_ENABLED", False)
+    monkeypatch.setattr(qm.query_rewrite, "rewrite", lambda question: None)
+    asked = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        asked.append(json)
+        return httpx.Response(200, json=[13], request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(qm.httpx, "post", fake_post)
+    emp = Caller(user_id=10, role="EMPLOYEE", department_id=1)
+
+    assert [h["attachment_id"] for h in qm.find_hits("thong bao phong 1", emp, top_k=20)] == [13]
+    assert asked[0]["userId"] == 10 and sorted(asked[0]["attachmentIds"]) == [11, 12, 13, 17]
+
+    monkeypatch.setattr(qm.httpx, "post", lambda url, **kw: httpx.Response(503, request=httpx.Request("POST", url)))
+    with pytest.raises(httpx.HTTPStatusError):
+        qm.find_hits("thong bao phong 1", emp)
+
+
+def test_recipient_approving_department_and_incoming_assignee_match_the_document_rules():
+    client = QdrantClient(":memory:")
+    qdrant_setup.create_collection(client, cfg.QDRANT_COLLECTION)
+    rows = [
+        {"document_id": 1, "status": "PUBLISHED", "department_id": 1, "viewer_department_ids": [2]},
+        {"document_id": 2, "status": "PENDING_PUBLICATION", "department_id": 1, "approver_department_id": 2},
+        {"document_id": 3, "status": "ASSIGNED", "department_id": 2, "assignee_ids": [21]},
+    ]
+    client.upsert(cfg.QDRANT_COLLECTION, points=[
+        models.PointStruct(id=r["document_id"], vector={cfg.DENSE_VECTOR_NAME: _unit_vec(1)}, payload=r) for r in rows
+    ])
+
+    assert _scroll_doc_ids(client, Caller(user_id=20, role="EMPLOYEE", department_id=2)) == {1}
+    assert _scroll_doc_ids(client, Caller(user_id=21, role="EMPLOYEE", department_id=2)) == {1, 3}
+    assert _scroll_doc_ids(client, Caller(user_id=40, role="MANAGER", department_id=2)) == {1, 2, 3}
+    assert _scroll_doc_ids(client, Caller(user_id=1, role="ADMIN", department_id=None)) == {1, 2, 3}
+
+
+def test_rate_limiter_gives_up_instead_of_queueing_for_ever():
+    now = [0.0]
+    limiter = groq_client.RateLimiter(1, 1000, clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    limiter.acquire(10)
+
+    with pytest.raises(groq_client.GroqError):
+        limiter.acquire(10, max_wait=30)
+    assert now[0] == 0.0
+
+    limiter.acquire(10, max_wait=60)
+    assert now[0] == 60.0

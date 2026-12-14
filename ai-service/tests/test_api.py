@@ -215,6 +215,7 @@ def test_rerank_disabled_never_loads_or_calls_reranker(client, monkeypatch):
 
     monkeypatch.setattr(qm, "get_qdrant", lambda: FakeQdrant())
     monkeypatch.setattr(qm.query_rewrite, "rewrite", lambda q: None)
+    monkeypatch.setattr(qm, "_still_readable", lambda hits, caller: hits)  # document-service's answer, tested in test_acl_filter
     monkeypatch.setattr(qm.groq_client, "chat", lambda msgs, **kw: "Tra loi [circular.pdf, document_id: 10].")
     monkeypatch.setattr(api.qdrant_setup, "ensure_alias", lambda c: None)
     monkeypatch.setattr(api.qdrant_setup, "validate_legs", lambda c: None)

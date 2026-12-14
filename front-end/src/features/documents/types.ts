@@ -5,14 +5,11 @@ export const documentDirections: Record<DocumentDirection, string> = {
   OUTGOING: 'Outgoing',
   INTERNAL: 'Internal',
 }
+// document-service statuses. "Pending approval" is PENDING_PUBLICATION that still has an approver.
 export const documentStatuses: Record<string, string> = {
   DRAFT: 'Draft',
-  PENDING_APPROVAL: 'Pending approval',
   PENDING_PUBLICATION: 'Pending publication',
-  READY_TO_PUBLISH: 'Ready to publish',
   PUBLISHED: 'Published',
-  REJECTED: 'Rejected',
-  RECALLED: 'Recalled',
 }
 export interface Lookup {
   id: number
@@ -85,15 +82,12 @@ export interface DocumentSummary extends DraftInput {
   createdAt: string
   updatedAt: string
   incoming?: IncomingProcessing
+  currentApproverId?: number | null
+  currentApproverDepartmentId?: number | null
 }
 export interface DocumentDetail extends DocumentSummary {
   version: number
-  reviewerId?: number
-  reviewerName?: string
-  submittedAt?: string
-  submittedByName?: string
   documentNumber?: string
-  canPublish?: boolean
   dossier?: {
     id: number
     code: string
@@ -211,15 +205,20 @@ export interface OcrAttachmentQuery {
   size: 10 | 20 | 50
 }
 
-export type WorkflowCommand = { version: number } & (
-  | { action: 'submit'; reviewerId: number }
+export type WorkflowCommand =
+  | { action: 'submit'; reviewerId?: number }
   | { action: 'approve' | 'publish' }
-  | { action: 'reject' | 'recall'; reason: string }
-)
+  | { action: 'reject' | 'revoke'; reason: string }
 
 export interface Reviewer {
   id: number
   name: string
+}
+
+/** required = false: the document type has its own approval flow, submit without choosing. */
+export interface Reviewers {
+  required: boolean
+  reviewers: Reviewer[]
 }
 
 export type PendingQuery = Pick<
@@ -229,13 +228,6 @@ export type PendingQuery = Pick<
   direction?: DocumentDirection
 }
 
-export interface PendingApprovals extends Omit<DocumentPage, 'content'> {
-  content: (DocumentSummary & {
-    submittedByName: string
-    submittedAt: string
-  })[]
-  pendingCount: number
-}
 export interface AttachmentSignedUrl {
   url: string
   expiresAt: string

@@ -9,13 +9,25 @@ import type {
   DocumentQuery,
   DocumentSummary,
   DraftInput,
+  IncomingProcessing,
   Lookup,
   StatusHistoryEntry,
 } from '@/features/documents/types.ts'
 
 // Adapter for BE-3 document-service responses that return docTypeId/ownerId/createdAt
 // without mock-only fields (lookups, version, createdBy, *Name).
-interface BackendDocumentRaw {
+/** `incoming` as document-service sends it: flat, with account ids. */
+interface BackendIncomingRaw {
+  originalNumber: string
+  dueAt: string
+  registeredBy: number
+  assigneeId?: number | null
+  assignedBy?: number | null
+  instructions?: string | null
+  result?: string | null
+}
+
+export interface BackendDocumentRaw {
   id: number
   direction: DocumentDirection
   summary: string
@@ -33,6 +45,11 @@ interface BackendDocumentRaw {
   docNumber?: string | null
   documentNumber?: string
   currentApproverId?: number | null
+  currentApproverDepartmentId?: number | null
+  revoked?: boolean
+  receivedDate?: string | null
+  sender?: string | null
+  incoming?: BackendIncomingRaw | IncomingProcessing | null
   createdAt?: string
   updatedAt?: string
   version?: number
@@ -42,19 +59,16 @@ interface BackendDocumentRaw {
   lookups?: DocumentDetail['lookups']
 }
 
-interface BackendHistoryRaw {
+export interface BackendHistoryRaw {
   id: number
   fromStatus: string | null
   toStatus: string
-  actorName?: string
-  actorId?: number
-  occurredAt?: string
-  createdAt?: string
-  note?: string
   action?: string
-  incomingAction?: StatusHistoryEntry['incomingAction']
-  assigneeName?: string
-  dueAt?: string
+  actorId?: number
+  comment?: string | null
+  createdAt?: string
+  assigneeId?: number | null
+  dueAt?: string | null
 }
 
 const workflowActions = new Set([
@@ -62,8 +76,35 @@ const workflowActions = new Set([
   'approve',
   'reject',
   'publish',
-  'recall',
+  'revoke',
 ])
+const incomingActions = new Set(['register', 'assign', 'accept', 'complete'])
+const userName = (id: number) => `User #${id}`
+
+// The screens read the assignee under `assignment`; document-service sends it flat.
+function withIncoming(raw: BackendDocumentRaw): BackendDocumentRaw {
+  const incoming = raw.incoming
+  if (!incoming || typeof incoming.registeredBy !== 'number') return raw
+  const flat = incoming as BackendIncomingRaw
+  return {
+    ...raw,
+    incoming: {
+      originalNumber: flat.originalNumber,
+      receivedDate: raw.receivedDate ?? '',
+      dueAt: flat.dueAt,
+      registeredBy: userName(flat.registeredBy),
+      assignment: flat.assigneeId
+        ? {
+            employeeId: flat.assigneeId,
+            employeeName: userName(flat.assigneeId),
+            assignedBy: userName(flat.assignedBy ?? 0),
+            instructions: flat.instructions ?? '',
+          }
+        : undefined,
+      result: flat.result ?? undefined,
+    },
+  }
+}
 
 type CatalogMaps = {
   categories: Map<number, Lookup>
@@ -105,9 +146,10 @@ function isRawBackendDocument(raw: BackendDocumentRaw): boolean {
 }
 
 function mapSummary(
-  raw: BackendDocumentRaw,
+  input: BackendDocumentRaw,
   maps: CatalogMaps,
 ): DocumentSummary {
+  const raw = withIncoming(input)
   if (!isRawBackendDocument(raw)) return raw as unknown as DocumentSummary
   const documentTypeId = raw.documentTypeId ?? raw.docTypeId ?? 0
   const docType = lookupOrFallback(maps.categories, documentTypeId, 'Type')
@@ -120,13 +162,17 @@ function mapSummary(
     assigneeIds: raw.assigneeIds ?? [],
     documentTypeName: raw.documentTypeName ?? docType.name,
     departmentName: raw.departmentName ?? dept.name,
-    issuingOrganizationName: raw.issuingOrganizationName ?? '—',
+    issuingOrganizationName: raw.issuingOrganizationName ?? raw.sender ?? '—',
     createdAt: raw.createdAt ?? '',
     updatedAt: raw.updatedAt ?? raw.createdAt ?? '',
   }
 }
 
-function mapDetail(raw: BackendDocumentRaw, maps: CatalogMaps): DocumentDetail {
+function mapDetail(
+  input: BackendDocumentRaw,
+  maps: CatalogMaps,
+): DocumentDetail {
+  const raw = withIncoming(input)
   if (raw.lookups && raw.documentTypeId !== undefined) {
     return raw as unknown as DocumentDetail
   }
@@ -150,7 +196,7 @@ function mapDetail(raw: BackendDocumentRaw, maps: CatalogMaps): DocumentDetail {
           raw.issuingOrganizationName ?? `Org #${raw.issuingOrganizationId}`,
         isActive: true,
       }
-    : { id: 0, name: '—', isActive: true }
+    : { id: 0, name: raw.sender ?? '—', isActive: true }
   return {
     ...summary,
     version: raw.version ?? 1,
@@ -165,22 +211,50 @@ function mapDetail(raw: BackendDocumentRaw, maps: CatalogMaps): DocumentDetail {
   }
 }
 
+export async function toDetail(
+  raw: BackendDocumentRaw,
+  signal?: AbortSignal,
+): Promise<DocumentDetail> {
+  if (!isRawBackendDocument(raw))
+    return withIncoming(raw) as unknown as DocumentDetail
+  return mapDetail(raw, await fetchCatalogMaps(signal))
+}
+
+export async function toPage(
+  data: unknown,
+  signal?: AbortSignal,
+): Promise<DocumentPage> {
+  const page = data as DocumentPage & { content: BackendDocumentRaw[] }
+  // /api/documents is shared with the OCR file-service, which returns a bare array.
+  if (!Array.isArray(page?.content) || !Number.isFinite(page.totalPages))
+    throw new Error('Unexpected /documents response')
+  const maps = page.content.some(isRawBackendDocument)
+    ? await fetchCatalogMaps(signal)
+    : { categories: new Map(), departments: new Map() }
+  return { ...page, content: page.content.map((row) => mapSummary(row, maps)) }
+}
+
 function toRequestBody<T extends DraftInput>(input: T) {
   return { ...input, docTypeId: input.documentTypeId }
 }
 
 function mapHistoryEntry(raw: BackendHistoryRaw): StatusHistoryEntry {
-  const action =
-    raw.action && workflowActions.has(raw.action)
-      ? (raw.action as StatusHistoryEntry['action'])
-      : undefined
+  const name = raw.action?.toLowerCase() ?? ''
   return {
-    ...raw,
-    action,
-    actorName:
-      raw.actorName ??
-      (raw.actorId !== undefined ? `User #${raw.actorId}` : 'System'),
-    occurredAt: raw.occurredAt ?? raw.createdAt ?? '',
+    id: raw.id,
+    fromStatus: raw.fromStatus,
+    toStatus: raw.toStatus,
+    action: workflowActions.has(name)
+      ? (name as StatusHistoryEntry['action'])
+      : undefined,
+    incomingAction: incomingActions.has(name)
+      ? (name as StatusHistoryEntry['incomingAction'])
+      : undefined,
+    actorName: raw.actorId !== undefined ? userName(raw.actorId) : 'System',
+    occurredAt: raw.createdAt ?? '',
+    note: raw.comment ?? undefined,
+    assigneeName: raw.assigneeId ? userName(raw.assigneeId) : undefined,
+    dueAt: raw.dueAt ?? undefined,
   }
 }
 
@@ -191,42 +265,17 @@ export const documentsApi = {
         ? { ...params, docTypeId: params.documentTypeId }
         : params
     return api
-      .get<DocumentPage & { content: BackendDocumentRaw[] }>('/documents', {
-        params: query,
-        signal,
-      })
-      .then(async (r) => {
-        // /api/documents is shared with the OCR file-service, which returns a bare array.
-        if (
-          !Array.isArray(r.data?.content) ||
-          !Number.isFinite(r.data.totalPages)
-        )
-          throw new Error('Unexpected /documents response')
-        const needsEnrich = r.data.content.some(isRawBackendDocument)
-        if (!needsEnrich) return r.data as DocumentPage
-        const maps = await fetchCatalogMaps(signal)
-        return {
-          ...r.data,
-          content: r.data.content.map((item) => mapSummary(item, maps)),
-        }
-      })
+      .get('/documents', { params: query, signal })
+      .then((r) => toPage(r.data, signal))
   },
   get: (id: number, signal?: AbortSignal) =>
     api
       .get<BackendDocumentRaw>(`/documents/${id}`, { signal })
-      .then(async (r) => {
-        if (!isRawBackendDocument(r.data))
-          return r.data as unknown as DocumentDetail
-        return mapDetail(r.data, await fetchCatalogMaps(signal))
-      }),
+      .then((r) => toDetail(r.data, signal)),
   create: (input: DraftInput, signal?: AbortSignal) =>
     api
       .post<BackendDocumentRaw>('/documents', toRequestBody(input), { signal })
-      .then(async (r) => {
-        if (!isRawBackendDocument(r.data))
-          return r.data as unknown as DocumentDetail
-        return mapDetail(r.data, await fetchCatalogMaps(signal))
-      }),
+      .then((r) => toDetail(r.data, signal)),
   update: (
     id: number,
     input: DraftInput & { version: number },
@@ -236,11 +285,7 @@ export const documentsApi = {
       .put<BackendDocumentRaw>(`/documents/${id}`, toRequestBody(input), {
         signal,
       })
-      .then(async (r) => {
-        if (!isRawBackendDocument(r.data))
-          return r.data as unknown as DocumentDetail
-        return mapDetail(r.data, await fetchCatalogMaps(signal))
-      }),
+      .then((r) => toDetail(r.data, signal)),
   remove: async (
     id: number,
     version: number,

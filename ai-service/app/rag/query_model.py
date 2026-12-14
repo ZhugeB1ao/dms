@@ -1,6 +1,7 @@
 """Hybrid RAG pipeline with mandatory Qdrant ACL enforcement and optional CrossEncoder reranking."""
 from typing import Optional
 
+import httpx
 from qdrant_client import QdrantClient, models
 
 from .. import bm25
@@ -32,39 +33,37 @@ def build_acl_filter(caller: Optional[Caller]) -> models.Filter:
     if caller is None or caller.user_id is None:
         raise PermissionError("Caller with user_id is required for ACL filtering")
     role = (caller.role or "").strip().upper()
-    non_draft = models.FieldCondition(
-        key=cfg.FIELD_STATUS,
-        match=models.MatchAny(any=list(cfg.VISIBLE_NON_DRAFT_STATUSES)),
-    )
-    mine = models.FieldCondition(key=cfg.FIELD_OWNER_ID, match=models.MatchValue(value=caller.user_id))
+
+    def has(key: str, value: int):
+        return models.FieldCondition(key=key, match=models.MatchValue(value=value))
+
+    def in_status(statuses):
+        return models.FieldCondition(key=cfg.FIELD_STATUS, match=models.MatchAny(any=list(statuses)))
+
+    mine = has(cfg.FIELD_OWNER_ID, caller.user_id)
     if role == "ADMIN":
-        return models.Filter(should=[mine, non_draft])
-    if role in ("MANAGER", "EMPLOYEE"):
-        if caller.department_id is None:
-            raise PermissionError(f"{role} caller must have department_id")
-        return models.Filter(
-            should=[
-                mine,
-                models.Filter(
-                    must=[
-                        non_draft,
-                        models.Filter(
-                            should=[
-                                models.FieldCondition(
-                                    key=cfg.FIELD_DEPARTMENT_ID,
-                                    match=models.MatchValue(value=caller.department_id),
-                                ),
-                                models.FieldCondition(
-                                    key=cfg.FIELD_ASSIGNEE_IDS,
-                                    match=models.MatchValue(value=caller.user_id),
-                                ),
-                            ]
-                        ),
-                    ]
-                ),
-            ]
-        )
-    raise PermissionError(f"Unsupported caller role: {caller.role!r}")
+        return models.Filter(should=[mine, in_status(cfg.VISIBLE_NON_DRAFT_STATUSES + cfg.INCOMING_STATUSES)])
+    if role not in ("MANAGER", "EMPLOYEE"):
+        raise PermissionError(f"Unsupported caller role: {caller.role!r}")
+    if caller.department_id is None:
+        raise PermissionError(f"{role} caller must have department_id")
+    assigned = has(cfg.FIELD_ASSIGNEE_IDS, caller.user_id)
+    drafted = [
+        has(cfg.FIELD_DEPARTMENT_ID, caller.department_id),
+        assigned,
+        has(cfg.FIELD_VIEWER_DEPARTMENT_IDS, caller.department_id),
+    ]
+    incoming = [assigned]
+    if role == "MANAGER":
+        drafted.append(has(cfg.FIELD_APPROVER_DEPARTMENT_ID, caller.department_id))
+        incoming.append(has(cfg.FIELD_DEPARTMENT_ID, caller.department_id))
+    return models.Filter(
+        should=[
+            mine,
+            models.Filter(must=[in_status(cfg.VISIBLE_NON_DRAFT_STATUSES), models.Filter(should=drafted)]),
+            models.Filter(must=[in_status(cfg.INCOMING_STATUSES), models.Filter(should=incoming)]),
+        ]
+    )
 
 
 def _query_legs(question: str, legs) -> dict:
@@ -170,10 +169,36 @@ def rerank(question: str, hits: list[dict], top_k: Optional[int] = None, alt_que
     return [{**h, "rerank_score": s} for h, s in ranked[:limit]]
 
 
+def _still_readable(hits: list[dict], caller: Caller) -> list[dict]:
+    """The ACL stored with a vector can lag behind (revoke, reassignment): document-service decides, fail closed."""
+    ids = sorted({h["attachment_id"] for h in hits if h["attachment_id"] is not None})
+    allowed = set()
+    if ids:
+        resp = httpx.post(
+            f"{cfg.DOCUMENT_SERVICE_URL}/internal/attachments/readable",
+            json={
+                "userId": caller.user_id,
+                "role": (caller.role or "").strip().upper(),
+                "departmentId": caller.department_id or 0,
+                "attachmentIds": ids,
+            },
+            headers={"X-Internal-Token": cfg.INTERNAL_TOKEN},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        allowed = set(resp.json())
+    # file-service vectors carry neither id and are already admin-only through the Qdrant filter
+    return [
+        h for h in hits
+        if h["attachment_id"] in allowed or (h["attachment_id"] is None and h["document_id"] is None)
+    ]
+
+
 def find_hits(question: str, caller: Caller, top_k: Optional[int] = None) -> list[dict]:
     limit = top_k or cfg.TOP_K_RERANK
     alt = query_rewrite.rewrite(question)
     hits = retrieve(question, caller=caller, top_k=max(cfg.TOP_K_RETRIEVAL, limit), alt_question=alt)
+    hits = _still_readable(hits, caller)
     if not hits:
         return []
     if not cfg.RERANK_ENABLED:

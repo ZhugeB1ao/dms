@@ -32,7 +32,7 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long>, J
               AND (a.ocrStatus IS NULL
                    OR a.ocrStatus <> com.example.documentservice.entity.OcrStatus.PENDING
                    OR a.ocrQueuedAt IS NULL
-                   OR a.ocrQueuedAt < :staleBefore)
+                   OR COALESCE(a.ocrUpdatedAt, a.ocrQueuedAt) < :staleBefore)
             """)
     int claimForOcr(@Param("id") Long id,
                     @Param("documentId") Long documentId,
@@ -129,7 +129,7 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long>, J
                 a.ocrError = :error,
                 a.ocrUpdatedAt = :now
             WHERE a.ocrStatus = com.example.documentservice.entity.OcrStatus.PENDING
-              AND (a.ocrQueuedAt IS NULL OR a.ocrQueuedAt < :staleBefore)
+              AND (a.ocrQueuedAt IS NULL OR COALESCE(a.ocrUpdatedAt, a.ocrQueuedAt) < :staleBefore)
             """)
     int markStalePendingFailed(@Param("staleBefore") Instant staleBefore,
                                @Param("error") String error,

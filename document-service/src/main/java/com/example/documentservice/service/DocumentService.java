@@ -1,6 +1,7 @@
 package com.example.documentservice.service;
 
 import com.example.documentservice.client.CatalogClient;
+import com.example.documentservice.client.DepartmentClient;
 import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.DocumentFilter;
 import com.example.documentservice.dto.DocumentRequest;
@@ -9,6 +10,7 @@ import com.example.documentservice.dto.HistoryResponse;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.entity.*;
 import com.example.documentservice.messaging.EmbedJobPublisher;
+import com.example.documentservice.repository.AssignmentRepository;
 import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
@@ -41,7 +43,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -51,7 +55,9 @@ public class DocumentService {
     private final DocumentHistoryRepository histories;
     private final DossierRepository dossiers;
     private final AttachmentRepository attachments;
+    private final AssignmentRepository assignments;
     private final CatalogClient catalog;
+    private final DepartmentClient departments;
     private final EmbedJobPublisher embedJobPublisher;
     private final TransactionTemplate tx;
 
@@ -65,7 +71,7 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentResponse> list(Caller caller, DocumentFilter f, int page, int size) {
-        Specification<Document> spec = visibleTo(caller)
+        Specification<Document> spec = readableTo(caller)
                 .and(equal("direction", f.direction())).and(equal("status", f.status()))
                 .and(equal("docTypeId", f.docTypeId())).and(equal("departmentId", f.departmentId()))
                 .and(equal("urgencyId", f.urgencyId())).and(equal("confidentialityId", f.confidentialityId()))
@@ -73,6 +79,7 @@ public class DocumentService {
                 .and(datedBetween(f.fromDate(), f.toDate()))
                 .and(matchesKeyword(f.keyword()));
         if (Boolean.TRUE.equals(f.overdueOnly())) spec = spec.and(overdue());
+        if (Boolean.TRUE.equals(f.awaitingMyApproval())) spec = spec.and(awaitingApprovalBy(caller));
         return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, sorting(f)))
                 .map(DocumentResponse::from));
     }
@@ -86,13 +93,32 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public DocumentResponse get(Caller caller, long id) {
-        return DocumentResponse.from(findVisible(caller, id));
+        return DocumentResponse.from(requireReadable(caller, id));
     }
 
     @Transactional(readOnly = true)
     public List<HistoryResponse> history(Caller caller, long id) {
-        findVisible(caller, id);
-        return histories.findByDocumentIdOrderByIdAsc(id).stream().map(HistoryResponse::from).toList();
+        // Đơn vị nhận chỉ được đọc văn bản, không xem trao đổi nội bộ lúc duyệt
+        if (documents.count(visibleTo(caller).and(equal("id", id))) == 0) {
+            requireReadable(caller, id);
+            return List.of();
+        }
+        // Mỗi dòng ASSIGN được ghi cùng transaction với đúng một dòng assignments nên hai danh sách đi song song
+        var assigned = assignments.findByDocumentIdOrderByIdAsc(id).iterator();
+        return histories.findByDocumentIdOrderByIdAsc(id).stream()
+                .map(h -> HistoryResponse.from(h, h.getAction() == HistoryAction.ASSIGN && assigned.hasNext() ? assigned.next() : null))
+                .toList();
+    }
+
+    /** ai-service hỏi lại lúc trả lời: trong các tệp tìm được, người hỏi còn được đọc tệp nào. */
+    @Transactional(readOnly = true)
+    public List<Long> readableAttachmentIds(Caller caller, List<Long> attachmentIds) {
+        List<Attachment> current = attachments.findAllById(attachmentIds).stream().filter(Attachment::isCurrent).toList();
+        List<Long> documentIds = current.stream().map(Attachment::getDocumentId).toList();
+        if (documentIds.isEmpty()) return List.of();
+        Set<Long> readable = documents.findAll(readableTo(caller).and((root, query, cb) -> root.get("id").in(documentIds)))
+                .stream().map(Document::getId).collect(Collectors.toSet());
+        return current.stream().filter(a -> readable.contains(a.getDocumentId())).map(Attachment::getId).toList();
     }
 
     public DocumentResponse create(Caller caller, DocumentRequest req) {
@@ -102,9 +128,10 @@ public class DocumentService {
     /** file (có thể null) là tệp đã nằm trong kho, được gắn vào bản thảo trong cùng transaction. */
     DocumentResponse create(Caller caller, DocumentRequest req, Attachment file) {
         validate(req);
+        long departmentId = departmentFor(caller, req.departmentId(), caller.departmentId());
         return tx.execute(s -> {
-            validateDossierChange(caller, null, req.dossierId());
-            Document d = save(apply(Document.builder().ownerId(caller.id()).departmentId(caller.departmentId()).build(), req));
+            validateDossierChange(departmentId, null, req.dossierId(), false);
+            Document d = save(apply(Document.builder().ownerId(caller.id()).departmentId(departmentId).build(), req));
             if (file != null) {
                 file.setDocumentId(d.getId());
                 attachments.save(file);
@@ -116,9 +143,15 @@ public class DocumentService {
 
     public DocumentResponse update(Caller caller, long id, DocumentRequest req) {
         validate(req);
+        // Gọi department-service ngoài transaction; chỉ Admin mới đổi được đơn vị
+        Long movedTo = caller.isAdmin() && req.departmentId() != null
+                ? departmentFor(caller, req.departmentId(), findVisible(caller, id).getDepartmentId()) : null;
         DocumentResponse updated = tx.execute(s -> {
             Document existing = lockEditableDraft(caller, id);
-            validateDossierChange(caller, existing.getDossierId(), req.dossierId());
+            boolean moved = movedTo != null && !movedTo.equals(existing.getDepartmentId());
+            long dossierDepartment = !caller.isAdmin() ? caller.departmentId() : moved ? movedTo : existing.getDepartmentId();
+            validateDossierChange(dossierDepartment, existing.getDossierId(), req.dossierId(), moved);
+            if (moved) existing.setDepartmentId(movedTo);
             Document d = save(apply(existing, req));
             record(d, HistoryAction.UPDATE, DocumentStatus.DRAFT, caller);
             return DocumentResponse.from(d);
@@ -130,7 +163,8 @@ public class DocumentService {
     /** ai-service giữ bản sao quyền xem (trạng thái, đơn vị, người duyệt): văn bản đổi thì phải gửi lại, nếu không nó trả lời theo quyền cũ. */
     void republishEmbeddings(long id) {
         for (Attachment att : attachments.findByDocumentIdAndIsCurrentTrueOrderByIdDesc(id)) {
-            if (att.getOcrStatus() == OcrStatus.DONE) {
+            // Đang chạy lại OCR hoặc chạy lại lỗi thì chữ cũ vẫn nằm trong chỉ mục AI, nên quyền vẫn phải cập nhật
+            if (att.getOcrStatus() == OcrStatus.DONE || (att.getOcrText() != null && !att.getOcrText().isBlank())) {
                 try {
                     embedJobPublisher.publishUpsert(att.getId(), id);
                 } catch (RuntimeException e) {
@@ -172,6 +206,35 @@ public class DocumentService {
                     cb.and(processing, cb.or(cb.equal(root.get("assigneeId"), c.id()),
                             "MANAGER".equals(c.role()) ? sameDepartment : cb.disjunction())));
             return cb.and(cb.isNull(root.get("deletedAt")), cb.or(mine, allowed));
+        };
+    }
+
+    /** Như visibleTo, thêm: người của đơn vị nhận được đọc văn bản đã công bố và đã gửi cho đơn vị mình (chỉ đọc). */
+    private static Specification<Document> readableTo(Caller c) {
+        Specification<Document> sentToMyDepartment = (root, query, cb) -> {
+            Subquery<Long> sent = query.subquery(Long.class);
+            Root<DocumentRecipient> recipient = sent.from(DocumentRecipient.class);
+            sent.select(recipient.get("id")).where(
+                    cb.equal(recipient.get("documentId"), root.get("id")),
+                    cb.equal(recipient.get("departmentId"), c.departmentId()),
+                    cb.equal(recipient.get("dispatchStatus"), DispatchStatus.SENT));
+            return cb.and(cb.isNull(root.get("deletedAt")),
+                    cb.equal(root.get("status"), DocumentStatus.PUBLISHED), cb.exists(sent));
+        };
+        return visibleTo(c).or(sentToMyDepartment);
+    }
+
+    /** Đúng luật của WorkflowService.approve: đang chờ duyệt, không phải mình soạn, và đang là lượt của mình (Admin: mọi lượt). */
+    private static Specification<Document> awaitingApprovalBy(Caller c) {
+        return (root, query, cb) -> {
+            var user = root.get("currentApproverId");
+            var department = root.get("currentApproverDepartmentId");
+            Predicate myTurn = c.isAdmin() ? cb.or(cb.isNotNull(user), cb.isNotNull(department))
+                    : !"MANAGER".equals(c.role()) ? cb.disjunction()
+                    : cb.or(cb.equal(department, c.departmentId()), cb.and(cb.equal(user, c.id()),
+                            cb.or(cb.isNotNull(root.get("approvalStep")), cb.equal(root.get("departmentId"), c.departmentId()))));
+            return cb.and(cb.equal(root.get("status"), DocumentStatus.PENDING_PUBLICATION),
+                    cb.notEqual(root.get("ownerId"), c.id()), myTurn);
         };
     }
 
@@ -256,6 +319,24 @@ public class DocumentService {
         return findVisible(caller, id);
     }
 
+    /** Chỉ cho thao tác đọc; mọi thao tác ghi phải dùng requireVisible hoặc lockVisible. */
+    public Document requireReadable(Caller caller, long id) {
+        return documents.findOne(readableTo(caller).and(equal("id", id)))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
+    }
+
+    /** Thêm tệp: bản thảo của mình, hoặc công văn đến mình đăng ký khi chưa hoàn thành (chỉ thêm, không thay hay xóa). */
+    Document requireAttachable(Caller caller, long id) {
+        Document d = findVisible(caller, id);
+        if (d.getRegisterNumber() != null && d.getOwnerId() == caller.id() && d.getStatus() != DocumentStatus.COMPLETED) return d;
+        return findEditableDraft(caller, id);
+    }
+
+    Document lockAttachable(Caller caller, long id) {
+        documents.lockById(id);
+        return requireAttachable(caller, id);
+    }
+
     public Document requireEditableDraft(Caller caller, long id) {
         return findEditableDraft(caller, id);
     }
@@ -326,11 +407,18 @@ public class DocumentService {
         requireActive(CatalogClient.Type.CONFIDENTIALITY, r.confidentialityId());
     }
 
-    private void validateDossierChange(Caller caller, Long currentDossierId, Long targetDossierId) {
-        if (Objects.equals(currentDossierId, targetDossierId)) {
+    /** Chỉ Admin được chọn đơn vị phụ trách; người khác giữ nguyên đơn vị của văn bản. */
+    private long departmentFor(Caller caller, Long requested, long current) {
+        if (!caller.isAdmin() || requested == null || requested == current) return current;
+        if (departments.activeName(requested).isEmpty()) throw badRequest("departmentId does not exist or is inactive");
+        return requested;
+    }
+
+    private void validateDossierChange(long departmentId, Long currentDossierId, Long targetDossierId, boolean moved) {
+        if (Objects.equals(currentDossierId, targetDossierId) && !moved) {
             return;
         }
-        if (currentDossierId != null) {
+        if (currentDossierId != null && !Objects.equals(currentDossierId, targetDossierId)) {
             dossiers.findById(currentDossierId).ifPresent(old -> {
                 if (old.isClosed()) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -341,7 +429,7 @@ public class DocumentService {
         if (targetDossierId != null) {
             Dossier target = dossiers.findById(targetDossierId)
                     .orElseThrow(() -> badRequest("dossierId does not exist"));
-            if (!target.getDepartmentId().equals(caller.departmentId())) {
+            if (!target.getDepartmentId().equals(departmentId)) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "Cannot attach a document to a dossier owned by another department.");
             }

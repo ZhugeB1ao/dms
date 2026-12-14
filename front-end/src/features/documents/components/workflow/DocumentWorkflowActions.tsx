@@ -19,14 +19,14 @@ const labels: Record<Action, string> = {
   approve: 'Approve',
   reject: 'Reject document',
   publish: 'Issue number and publish',
-  recall: 'Recall document',
+  revoke: 'Recall document',
 }
 const success: Record<Action, string> = {
   submit: 'Document submitted for approval.',
   approve: 'Document approved.',
   reject: 'Document rejected.',
   publish: 'Document published.',
-  recall: 'Document recalled.',
+  revoke: 'Document recalled.',
 }
 
 export default function DocumentWorkflowActions({
@@ -159,18 +159,20 @@ export default function DocumentWorkflowActions({
     const form = event.currentTarget
     const input = new FormData(form)
     if (dialog === 'submit') {
-      const reviewerId = Number(input.get('reviewerId'))
-      if (reviewerId > 0)
-        void perform({ action: dialog, reviewerId, version: doc.version })
+      // No reviewer field: the document type has its own approval flow.
+      const field = form.elements.namedItem(
+        'reviewerId',
+      ) as HTMLSelectElement | null
+      const reviewerId = Number(field?.value)
+      if (!field) void perform({ action: dialog })
+      else if (reviewerId > 0) void perform({ action: dialog, reviewerId })
       else {
         setFields({ reviewerId: 'Choose a reviewer.' })
-        ;(
-          form.elements.namedItem('reviewerId') as HTMLSelectElement | null
-        )?.focus()
+        field.focus()
       }
-    } else if (dialog === 'reject' || dialog === 'recall') {
+    } else if (dialog === 'reject' || dialog === 'revoke') {
       const reason = String(input.get('reason') ?? '').trim()
-      if (reason) void perform({ action: dialog, reason, version: doc.version })
+      if (reason) void perform({ action: dialog, reason })
       else {
         setFields({ reason: 'Enter a reason.' })
         ;(
@@ -216,13 +218,12 @@ export default function DocumentWorkflowActions({
                 key={action}
                 disabled={pending}
                 variant={
-                  action === 'reject' || action === 'recall'
+                  action === 'reject' || action === 'revoke'
                     ? 'secondary'
                     : 'primary'
                 }
                 onClick={(event) => {
-                  if (action === 'approve')
-                    void perform({ action, version: doc.version })
+                  if (action === 'approve') void perform({ action })
                   else {
                     opener.current = event.currentTarget
                     setError('')
@@ -243,11 +244,11 @@ export default function DocumentWorkflowActions({
           reviewerError={fields.reviewerId}
         />
       )}
-      {(dialog === 'reject' || dialog === 'recall') && (
+      {(dialog === 'reject' || dialog === 'revoke') && (
         <WorkflowReasonDialog
           {...form}
           reasonError={fields.reason}
-          documentNumber={dialog === 'recall' ? doc.documentNumber : undefined}
+          documentNumber={dialog === 'revoke' ? doc.documentNumber : undefined}
         />
       )}
       {dialog === 'publish' && (
@@ -263,9 +264,7 @@ export default function DocumentWorkflowActions({
           pendingLabel="Publishing…"
           onClose={close}
           onConfirm={() =>
-            void perform(
-              locked ? undefined : { action: 'publish', version: doc.version },
-            )
+            void perform(locked ? undefined : { action: 'publish' })
           }
         />
       )}

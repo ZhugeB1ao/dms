@@ -19,9 +19,14 @@ import {
   incomingDeadlineInput,
   isIncomingOverdue,
 } from '@/features/documents/incomingDeadline.ts'
-import { canViewDocument } from '@/features/documents/permissions.ts'
-import { isProcessingDeadline } from '@/mocks/incomingDocumentHandlers.ts'
-import { withMockPublicationPermission } from '@/mocks/documentWorkflowHandlers.ts'
+import {
+  canRunWorkflowAction,
+  canViewDocument,
+} from '@/features/documents/permissions.ts'
+import {
+  isProcessingDeadline,
+  toWire,
+} from '@/mocks/incomingDocumentHandlers.ts'
 import { dossierStore } from '@/mocks/dossierHandlers.ts'
 
 const SAMPLE_PDF_DATA_URL =
@@ -102,9 +107,22 @@ export function createDocumentHandlers(
       return failure(403, 'You do not have permission to view this document.')
     return { user, doc }
   }
-  function authorizeAttachmentWrite(request: Request, id: string) {
+  function authorizeAttachmentWrite(
+    request: Request,
+    id: string,
+    adding = false,
+  ) {
     const checked = authorize(request, id)
     if (checked instanceof Response) return checked
+    // The registrar may add (only) to an incoming document until it is completed.
+    const { user, doc } = checked
+    if (
+      adding &&
+      doc.incoming &&
+      doc.createdBy === user.id &&
+      doc.status !== 'COMPLETED'
+    )
+      return checked
     if (!editable(checked.user, checked.doc))
       return failure(403, 'You do not have permission to manage attachments.')
     if (checked.doc.status !== 'DRAFT')
@@ -230,6 +248,31 @@ export function createDocumentHandlers(
       const user = getUser(request)
       if (!user) return failure(401, 'Please log in again.')
       const q = new URL(request.url).searchParams
+      if (q.get('awaitingMyApproval') === 'true') {
+        const actor = {
+          id: String(user.id),
+          departmentId: String(user.departmentId),
+          roles: [user.role],
+        }
+        const page = Number(q.get('page') ?? 0),
+          size = Number(q.get('size') ?? 10)
+        const waiting = documentStore.documents
+          .filter(
+            (d) =>
+              canRunWorkflowAction(actor, d, 'approve') &&
+              (!q.get('direction') || d.direction === q.get('direction')) &&
+              (!q.get('docTypeId') ||
+                d.documentTypeId === Number(q.get('docTypeId'))),
+          )
+          .sort((a, b) => b.id - a.id)
+        return HttpResponse.json({
+          content: waiting.slice(page * size, (page + 1) * size),
+          totalElements: waiting.length,
+          totalPages: Math.ceil(waiting.length / size),
+          page,
+          size,
+        })
+      }
       // No `direction` = the OCR page's flat `GET /documents`, not this feature.
       if (!q.has('direction')) return passthrough()
       const direction = q.get('direction'),
@@ -278,7 +321,7 @@ export function createDocumentHandlers(
         )
         .sort((a, b) => b.id - a.id)
       return HttpResponse.json({
-        content: rows.slice(page * size, (page + 1) * size),
+        content: rows.slice(page * size, (page + 1) * size).map(toWire),
         totalElements: rows.length,
         totalPages: Math.ceil(rows.length / size),
         page,
@@ -375,12 +418,7 @@ export function createDocumentHandlers(
           ? { id: current.id, name: current.name, isActive: current.isActive }
           : { ...lookups[key], isActive: false }
       }
-      return HttpResponse.json(
-        withMockPublicationPermission(
-          withDossier({ ...checked.doc, lookups }),
-          checked.user,
-        ),
-      )
+      return HttpResponse.json(toWire(withDossier({ ...checked.doc, lookups })))
     }),
     http.post(`${base}/documents/incoming/register`, async ({ request }) => {
       const user = getUser(request)
@@ -502,13 +540,12 @@ export function createDocumentHandlers(
           id: 1,
           fromStatus: null,
           toStatus: 'NEW',
-          actorName: user.username,
-          occurredAt: now,
-          incomingAction: 'register',
-          dueAt,
+          action: 'REGISTER',
+          actorId: user.id,
+          createdAt: now,
         },
       ])
-      return HttpResponse.json(doc, { status: 201 })
+      return HttpResponse.json(toWire(doc), { status: 201 })
     }),
     http.post(`${base}/documents`, async ({ request }) => {
       const user = getUser(request)
@@ -537,8 +574,9 @@ export function createDocumentHandlers(
           id: 1,
           fromStatus: null,
           toStatus: 'DRAFT',
-          actorName: `User ${user.id}`,
-          occurredAt: now,
+          action: 'CREATE',
+          actorId: user.id,
+          createdAt: now,
         },
       ])
       return HttpResponse.json(withDossier(doc), { status: 201 })
@@ -617,7 +655,11 @@ export function createDocumentHandlers(
     http.post(
       `${base}/documents/:id/attachments`,
       async ({ request, params }) => {
-        const checked = authorizeAttachmentWrite(request, String(params.id))
+        const checked = authorizeAttachmentWrite(
+          request,
+          String(params.id),
+          true,
+        )
         if (checked instanceof Response) return checked
         const uploaded = await readUploadedAttachment(request)
         if (uploaded instanceof Response) return uploaded

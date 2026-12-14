@@ -342,4 +342,35 @@ class InternalAttachmentControllerTest {
         verify(embedJobPublisher).publishUpsert(doneAtt.getId(), doc.getId());
         verify(embedJobPublisher, never()).publishUpsert(pendingAtt.getId(), doc.getId());
     }
+
+    @Test
+    void readableEndpoint_returnsOnlyAttachmentsTheAskerCanOpen() throws Exception {
+        Document doc = createDoc(DocumentStatus.DRAFT, null);
+        long id = createAttachment(doc.getId(), "a.pdf", OcrStatus.DONE, Instant.now()).getId();
+
+        readable(OWNER, id).andExpect(jsonPath("$[0]").value(id));
+        readable(OWNER + 1, id).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions readable(long userId, long attachmentId) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/internal/attachments/readable")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":%d,\"role\":\"EMPLOYEE\",\"departmentId\":1,\"attachmentIds\":[%d]}"
+                                .formatted(userId, attachmentId)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void staleRecovery_countsFromTheLastSignOfLife_notFromQueueing() {
+        Document doc = createDoc(DocumentStatus.DRAFT, null);
+        Instant old = Instant.now().minus(ocrProperties.getPendingStaleTimeout()).minusSeconds(60);
+        Attachment running = createAttachment(doc.getId(), "long.pdf", OcrStatus.PENDING, old);
+        running.setOcrUpdatedAt(Instant.now());
+        attachments.saveAndFlush(running);
+
+        new OcrJobRecovery(attachments, ocrProperties, tx).recoverStalePendingJobs();
+
+        assertThat(attachments.findById(running.getId()).orElseThrow().getOcrStatus()).isEqualTo(OcrStatus.PENDING);
+    }
 }

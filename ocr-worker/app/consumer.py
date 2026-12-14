@@ -185,7 +185,8 @@ def _safe_ack(ch, delivery_tag: int) -> None:
 
 def _safe_nack(ch, delivery_tag: int) -> None:
     if getattr(ch, "is_open", True):
-        ch.basic_nack(delivery_tag, requeue=True)
+        # reject, not nack: a quorum queue counts only rejections against its delivery limit (nack loops forever)
+        ch.basic_reject(delivery_tag, requeue=True)
 
 
 def _dispatch_callback(conn, callback) -> None:

@@ -165,3 +165,67 @@ it('sends docTypeId on create/list and adapts real backend DocumentResponse & Hi
     action: undefined,
   })
 })
+
+it('reads the assignee of an incoming document from the flat backend shape', async () => {
+  server.use(
+    http.get('/api/documents/7', () =>
+      HttpResponse.json({
+        id: 7,
+        direction: 'INCOMING',
+        docTypeId: 1,
+        summary: 'Cong van den',
+        urgencyId: 4,
+        confidentialityId: 7,
+        departmentId: 2,
+        ownerId: 2,
+        status: 'ASSIGNED',
+        receivedDate: '2026-12-01',
+        sender: 'So GD',
+        createdAt: '2026-12-01T01:00:00Z',
+        incoming: {
+          originalNumber: '12/SGD',
+          dueAt: '2026-12-20T10:00:00Z',
+          registeredBy: 2,
+          assigneeId: 3,
+          assignedBy: 2,
+          instructions: 'Soan bao cao',
+          result: null,
+        },
+      }),
+    ),
+    http.get('/api/documents/7/history', () =>
+      HttpResponse.json([
+        {
+          id: 2,
+          action: 'ASSIGN',
+          fromStatus: 'NEW',
+          toStatus: 'ASSIGNED',
+          actorId: 2,
+          comment: 'Soan bao cao',
+          createdAt: '2026-12-02T01:00:00Z',
+          assigneeId: 3,
+          dueAt: '2026-12-20T10:00:00Z',
+        },
+      ]),
+    ),
+    http.get('/api/categories', () => HttpResponse.json([])),
+    http.get('/api/departments', () => HttpResponse.json([])),
+  )
+
+  const doc = await documentsApi.get(7)
+  expect(doc.lookups.issuingOrganization.name).toBe('So GD')
+  expect(doc.incoming).toMatchObject({
+    receivedDate: '2026-12-01',
+    registeredBy: 'User #2',
+    assignment: {
+      employeeId: 3,
+      employeeName: 'User #3',
+      instructions: 'Soan bao cao',
+    },
+  })
+  expect((await documentsApi.history(7))[0]).toMatchObject({
+    incomingAction: 'assign',
+    assigneeName: 'User #3',
+    note: 'Soan bao cao',
+  })
+})

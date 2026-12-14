@@ -1,6 +1,7 @@
 package com.example.documentservice;
 
 import com.example.documentservice.client.CatalogClient;
+import com.example.documentservice.client.DepartmentClient;
 import com.example.documentservice.entity.*;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
@@ -37,6 +38,7 @@ class DocumentApiIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     // category-service được giả: mặc định mọi danh mục đang hoạt động
     @MockitoBean CatalogClient catalog;
+    @MockitoBean DepartmentClient departments;
 
     // Người dùng thử: owner và đồng nghiệp cùng đơn vị 1, một người đơn vị 2, một admin đơn vị 9
     static final long OWNER = 10, COLLEAGUE = 11, STRANGER = 20, ADMIN = 1;
@@ -379,5 +381,22 @@ class DocumentApiIntegrationTest {
         // Bản thảo của người khác: không lộ lịch sử
         mvc.perform(as(COLLEAGUE, get("/api/documents/" + id + "/history"))).andExpect(status().isNotFound());
         mvc.perform(as(OWNER, get("/api/documents/99999/history"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void departmentId_isHonouredForAdminOnly() throws Exception {
+        when(departments.activeName(2)).thenReturn(java.util.Optional.of("Phòng 2"));
+        String chosen = body("INTERNAL", "s").replace("}", ",\"departmentId\":2}");
+
+        mvc.perform(as(OWNER, post("/api/documents")).content(chosen))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.departmentId").value(1));
+        mvc.perform(as(ADMIN, post("/api/documents")).content(chosen))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.departmentId").value(2));
+        mvc.perform(as(ADMIN, post("/api/documents")).content(chosen.replace(":2}", ":99}")))
+                .andExpect(status().isBadRequest());
+
+        long own = create(ADMIN, body("INTERNAL", "s"));
+        mvc.perform(as(ADMIN, put("/api/documents/" + own)).content(chosen))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.departmentId").value(2));
     }
 }

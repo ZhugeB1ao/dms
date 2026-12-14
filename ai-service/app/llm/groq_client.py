@@ -27,9 +27,11 @@ class RateLimiter:
         self._events = deque()
         self._lock = threading.Lock()
 
-    def acquire(self, tokens: int):
+    def acquire(self, tokens: int, max_wait: float | None = None):
         if tokens > self.tpm:
             raise GroqError(f"Estimated {tokens} tokens exceeds limit {self.tpm} TPM")
+        max_wait = cfg.GROQ_MAX_WAIT_S if max_wait is None else max_wait
+        deadline = self._clock() + max_wait
         while True:
             with self._lock:
                 now = self._clock()
@@ -41,6 +43,8 @@ class RateLimiter:
                     self._events.append(entry)
                     return entry
                 wait = 60 - (now - self._events[0][0])
+            if now + wait > deadline:
+                raise GroqError(f"Rate limit: no free slot within {max_wait:.0f}s")
             self._sleep(max(wait, 0.01))
 
     def settle(self, entry, actual_tokens: int) -> None:
@@ -175,7 +179,7 @@ def chat(messages, client=None, limiter=None, sleep=time.sleep, retries=None, ti
     estimate = estimate_tokens(messages, cfg.GROQ_MAX_TOKENS)
     last_error = None
     for attempt in range(retries + 1):
-        entry = limiter.acquire(estimate)
+        entry = limiter.acquire(estimate, timeout)  # a caller with a short timeout must not queue longer than it
         backoff = min(cfg.GROQ_BACKOFF_MAX, cfg.GROQ_BACKOFF_BASE * 2 ** attempt) + random.uniform(0, 1)
         try:
             resp = client.chat.completions.create(**params)

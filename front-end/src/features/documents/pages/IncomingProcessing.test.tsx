@@ -96,9 +96,9 @@ it('runs registration, assignment, acceptance and completion through the same do
   expect(
     events.map(({ actorName, incomingAction }) => [actorName, incomingAction]),
   ).toEqual([
-    ['manager', 'register'],
-    ['manager', 'assign'],
-    ['employee', 'accept'],
-    ['employee', 'complete'],
+    ['User #2', 'register'],
+    ['User #2', 'assign'],
+    ['User #3', 'accept'],
+    ['User #3', 'complete'],
   ])
 }, 20000)

@@ -84,26 +84,50 @@ export function canUseApprovalInbox(user: User | null): boolean {
 
 export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
   submit: 'DRAFT',
-  approve: 'PENDING_APPROVAL',
-  reject: 'PENDING_APPROVAL',
-  publish: 'READY_TO_PUBLISH',
-  recall: 'PUBLISHED',
+  approve: 'PENDING_PUBLICATION',
+  reject: 'PENDING_PUBLICATION',
+  publish: 'PENDING_PUBLICATION',
+  revoke: 'PUBLISHED',
 }
 
+/** Still waiting for an approver; without one a PENDING_PUBLICATION document is approved. */
+export function isAwaitingApproval(
+  doc: Pick<
+    DocumentSummary,
+    'status' | 'currentApproverId' | 'currentApproverDepartmentId'
+  >,
+): boolean {
+  return (
+    doc.status === 'PENDING_PUBLICATION' &&
+    (doc.currentApproverId != null || doc.currentApproverDepartmentId != null)
+  )
+}
+
+// Mirrors WorkflowService in document-service.
 export function hasWorkflowAuthority(
   user: User | null,
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  if (!user || !canViewDocument(user, doc)) return false
-  if (action === 'submit') return String(doc.createdBy) === user.id
-  if (action === 'publish') return doc.canPublish === true
+  if (!user || doc.direction === 'INCOMING') return false
+  const owner = String(doc.createdBy) === user.id
+  if (action === 'submit') return owner
+  const admin = user.roles.includes('ADMIN')
+  const manager = user.roles.includes('MANAGER')
+  const departmentAuthority =
+    admin || (manager && String(doc.departmentId) === user.departmentId)
   if (
-    !canUseApprovalInbox(user) ||
-    String(doc.departmentId) !== user.departmentId
+    action === 'publish' ||
+    action === 'revoke' ||
+    (action === 'reject' && !isAwaitingApproval(doc))
   )
-    return false
-  return action === 'recall' || String(doc.reviewerId) === user.id
+    return departmentAuthority
+  const holdsTurn =
+    manager &&
+    (doc.currentApproverDepartmentId != null
+      ? String(doc.currentApproverDepartmentId) === user.departmentId
+      : String(doc.currentApproverId) === user.id)
+  return (admin || holdsTurn) && (action === 'reject' || !owner)
 }
 
 export function canRunWorkflowAction(
@@ -113,15 +137,15 @@ export function canRunWorkflowAction(
 ): boolean {
   return (
     doc.status === workflowSourceStatus[action] &&
+    (action !== 'approve' || isAwaitingApproval(doc)) &&
+    (action !== 'publish' || !isAwaitingApproval(doc)) &&
     hasWorkflowAuthority(user, doc, action)
   )
 }
 
 const activeOutgoingStatuses = new Set([
   'DRAFT',
-  'PENDING_APPROVAL',
   'PENDING_PUBLICATION',
-  'READY_TO_PUBLISH',
   'PUBLISHED',
 ])
 

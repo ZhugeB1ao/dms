@@ -35,6 +35,6 @@ it('assigns only to an employee from the responsible department and shows the as
     screen.queryByRole('button', { name: 'Assign for processing' }),
   ).not.toBeInTheDocument()
   await user.click(screen.getByRole('tab', { name: 'Assignment history' }))
-  expect(await screen.findByText('Assigned to employee')).toBeInTheDocument()
+  expect(await screen.findByText('Assigned to User #3')).toBeInTheDocument()
   expect(screen.getByText('Collect quarterly figures')).toBeInTheDocument()
 })

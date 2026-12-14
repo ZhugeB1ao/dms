@@ -12,6 +12,7 @@ import {
   canManageReplyLinks,
   canMarkRecipientSent,
   canUseApprovalInbox,
+  isAwaitingApproval,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
 import {
@@ -201,6 +202,7 @@ function DocumentDetailView({ id }: { id: number }) {
                 <DocumentStatusBadge
                   status={doc.status}
                   overdue={isIncomingOverdue(doc)}
+                  awaitingApproval={isAwaitingApproval(doc)}
                 />
               </div>
               <div className="flex flex-col items-start gap-3">
@@ -345,12 +347,14 @@ function DocumentDetailView({ id }: { id: number }) {
                               ] satisfies [string, ReactNode],
                             ]
                           : []),
-                        ...(doc.reviewerName
+                        ...(isAwaitingApproval(doc)
                           ? [
-                              ['Reviewer', doc.reviewerName] satisfies [
-                                string,
-                                ReactNode,
-                              ],
+                              [
+                                'Reviewer',
+                                doc.currentApproverDepartmentId != null
+                                  ? `Department #${doc.currentApproverDepartmentId}`
+                                  : `User #${doc.currentApproverId}`,
+                              ] satisfies [string, ReactNode],
                             ]
                           : []),
                         [
@@ -425,6 +429,12 @@ function DocumentDetailView({ id }: { id: number }) {
                   key={`${id}-${tabRevision}`}
                   documentId={id}
                   canManage={canEditDraft(user, doc)}
+                  // The registrar may add (not replace or delete) until the work is completed.
+                  canAdd={Boolean(
+                    doc.incoming &&
+                    String(doc.createdBy) === user?.id &&
+                    doc.status !== 'COMPLETED',
+                  )}
                   onUseOcrSummary={
                     canEditDraft(user, doc) && !workflowLocked
                       ? (text) => {

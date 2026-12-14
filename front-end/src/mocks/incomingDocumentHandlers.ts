@@ -4,6 +4,7 @@ import {
   incomingSourceStatus,
 } from '@/features/documents/permissions.ts'
 import { incomingStatuses } from '@/features/documents/types.ts'
+import type { DocumentDetail } from '@/features/documents/types.ts'
 import { incomingDeadlineInput } from '@/features/documents/incomingDeadline.ts'
 import type { MockAccount } from '@/mocks/handlers.ts'
 import { documentStore } from '@/mocks/documents.ts'
@@ -22,6 +23,31 @@ export function isProcessingDeadline(value: unknown): value is string {
     ) &&
     Number.isFinite(Date.parse(value))
   )
+}
+
+// The store keeps demo usernames; document-service only knows account ids.
+const demoIds: Record<string, number> = {
+  admin: 1,
+  manager: 2,
+  employee: 3,
+  other: 4,
+}
+
+/** A stored document in the shape document-service sends: flat `incoming` with ids. */
+export function toWire(doc: DocumentDetail) {
+  if (!doc.incoming) return doc
+  const { assignment, registeredBy, receivedDate, ...rest } = doc.incoming
+  return {
+    ...doc,
+    receivedDate,
+    incoming: {
+      ...rest,
+      registeredBy: demoIds[registeredBy] ?? 0,
+      assigneeId: assignment?.employeeId ?? null,
+      assignedBy: assignment ? (demoIds[assignment.assignedBy] ?? 0) : null,
+      instructions: assignment?.instructions ?? null,
+    },
+  }
 }
 
 const failure = (
@@ -97,7 +123,7 @@ export function createIncomingDocumentHandlers(
         )
         .sort((a, b) => b.id - a.id)
       return HttpResponse.json({
-        content: rows.slice(page * size, (page + 1) * size),
+        content: rows.slice(page * size, (page + 1) * size).map(toWire),
         totalElements: rows.length,
         totalPages: Math.ceil(rows.length / size),
         page,
@@ -143,9 +169,9 @@ export function createIncomingDocumentHandlers(
           id: (history.at(-1)?.id ?? 0) + 1,
           fromStatus: doc.status,
           toStatus: nextStatus,
-          actorName: actor.username,
-          occurredAt: now,
-          incomingAction: action,
+          action: action.toUpperCase(),
+          actorId: actor.id,
+          createdAt: now,
         }
         if (action === 'assign') {
           const employee = available(doc.departmentId).find(
@@ -179,8 +205,8 @@ export function createIncomingDocumentHandlers(
           incoming.dueAt = dueAt
           history.push({
             ...event,
-            note: instructions,
-            assigneeName: employee.username,
+            comment: instructions,
+            assigneeId: employee.id,
             dueAt,
           })
         } else if (action === 'complete') {
@@ -191,7 +217,7 @@ export function createIncomingDocumentHandlers(
               result: 'Enter a processing result.',
             })
           incoming.result = result
-          history.push({ ...event, note: result })
+          history.push({ ...event, comment: result })
         } else {
           history.push(event)
         }
@@ -199,7 +225,7 @@ export function createIncomingDocumentHandlers(
         doc.version += 1
         doc.updatedAt = now
         documentStore.histories.set(doc.id, history)
-        return HttpResponse.json(doc)
+        return HttpResponse.json(toWire(doc))
       },
     ),
   ]

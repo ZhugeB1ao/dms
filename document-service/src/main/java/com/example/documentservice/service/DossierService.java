@@ -118,14 +118,17 @@ public class DossierService {
     }
 
     @Transactional(readOnly = true)
-    public List<DocumentResponse> listAvailableDocuments(Caller caller, long id) {
+    /** size = null: trả hết (giao diện hiện chọn từ cả danh sách). */
+    public List<DocumentResponse> listAvailableDocuments(Caller caller, long id, int page, Integer size) {
         requireStaff(caller);
         Dossier dossier = findOwned(caller, id);
         Specification<Document> spec = DocumentService.visibleToSpec(caller)
                 .and((root, query, cb) -> cb.and(
                         cb.isNull(root.get("dossierId")),
                         cb.equal(root.get("departmentId"), dossier.getDepartmentId())));
-        return documents.findAll(spec, DOC_SORT).stream().map(DocumentResponse::from).toList();
+        List<Document> found = size == null ? documents.findAll(spec, DOC_SORT)
+                : documents.findAll(spec, PageRequest.of(page, size, DOC_SORT)).getContent();
+        return found.stream().map(DocumentResponse::from).toList();
     }
 
     @Transactional

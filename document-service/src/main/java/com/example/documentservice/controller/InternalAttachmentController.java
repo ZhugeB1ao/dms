@@ -1,9 +1,12 @@
 package com.example.documentservice.controller;
 
+import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.AttachmentOcrResponse;
+import com.example.documentservice.dto.ReadableAttachmentsRequest;
 import com.example.documentservice.dto.InternalEmbedContextResponse;
 import com.example.documentservice.dto.InternalOcrUpdateRequest;
 import com.example.documentservice.service.AttachmentImageService;
+import com.example.documentservice.service.DocumentService;
 import com.example.documentservice.service.OcrApiService;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
@@ -15,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,6 +29,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 @Hidden
 @RestController
@@ -33,6 +38,13 @@ import java.nio.charset.StandardCharsets;
 public class InternalAttachmentController {
     private final OcrApiService ocrApiService;
     private final AttachmentImageService images;
+    private final DocumentService documents;
+
+    @PostMapping("/readable")
+    public List<Long> readable(@Valid @RequestBody ReadableAttachmentsRequest req) {
+        return documents.readableAttachmentIds(
+                new Caller(req.userId(), req.role(), req.departmentId()), req.attachmentIds());
+    }
 
     @PutMapping(value = "/{attachmentId}/images/{imageNo}", consumes = MediaType.IMAGE_PNG_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)

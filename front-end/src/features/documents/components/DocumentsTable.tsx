@@ -3,7 +3,10 @@ import Button from '@/shared/components/Button.tsx'
 import { DeleteIcon, EditIcon } from '@/shared/components/Icons.tsx'
 import { crudRowIconClassName } from '@/shared/components/crudStyles.ts'
 import type { User } from '@/shared/types/domain.ts'
-import { canEditDraft } from '@/features/documents/permissions.ts'
+import {
+  canEditDraft,
+  isAwaitingApproval,
+} from '@/features/documents/permissions.ts'
 import type { DocumentSummary } from '@/features/documents/types.ts'
 import DocumentStatusBadge from '@/features/documents/components/DocumentStatusBadge.tsx'
 import { isIncomingOverdue } from '@/features/documents/incomingDeadline.ts'
@@ -73,6 +76,7 @@ export default function DocumentsTable({
                 <DocumentStatusBadge
                   status={doc.status}
                   overdue={isIncomingOverdue(doc)}
+                  awaitingApproval={isAwaitingApproval(doc)}
                 />
               </td>
               <td className="text-right">

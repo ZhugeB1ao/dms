@@ -15,6 +15,6 @@ public record TemplateRequest(
         @NotNull Long confidentialityId
 ) {
     public DocumentRequest toDraft() {
-        return new DocumentRequest(direction, docTypeId, summary.trim(), urgencyId, confidentialityId, null, null, null, null);
+        return new DocumentRequest(direction, docTypeId, summary.trim(), urgencyId, confidentialityId, null, null, null, null, null);
     }
 }

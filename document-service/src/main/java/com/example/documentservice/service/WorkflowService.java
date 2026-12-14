@@ -4,13 +4,17 @@ import com.example.accountservice.grpc.AccountInfo;
 import com.example.documentservice.client.AccountClient;
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.AssigneeResponse;
 import com.example.documentservice.dto.DocumentResponse;
+import com.example.documentservice.dto.ReviewersResponse;
 import com.example.documentservice.entity.ApprovalStep;
+import com.example.documentservice.entity.DispatchStatus;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.entity.HistoryAction;
 import com.example.documentservice.repository.ApprovalStepRepository;
+import com.example.documentservice.repository.DocumentRecipientRepository;
 import com.example.documentservice.repository.NumberCounterRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -23,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * Trình duyệt → duyệt/từ chối → cấp số và công bố → thu hồi. Thứ tự kiểm tra của mọi thao tác: xem được (404) →
@@ -51,6 +56,7 @@ public class WorkflowService {
     private final AccountClient accounts;
     private final CatalogClient catalog;
     private final ApprovalStepRepository steps;
+    private final DocumentRecipientRepository recipients;
 
     public DocumentResponse submit(Caller caller, long id, Long approverId, String comment) {
         var approver = approverId == null ? Optional.<AccountInfo>empty() : accounts.find(approverId).filter(AccountInfo::getActive);
@@ -82,6 +88,22 @@ public class WorkflowService {
             }
             return move(d, HistoryAction.SUBMIT, DocumentStatus.PENDING_PUBLICATION, caller, level(d), comment);
         });
+    }
+
+    /** Người chủ văn bản có thể chọn khi trình; loại đã cấu hình cấp duyệt thì không cần chọn. */
+    public ReviewersResponse reviewers(Caller caller, long id) {
+        Document d = documents.requireVisible(caller, id);
+        if (d.getOwnerId() != caller.id()) throw error(HttpStatus.FORBIDDEN, "Only the owner can submit this document");
+        requireState(d, HistoryAction.SUBMIT);
+        if (!steps.findByDocTypeIdAndDocumentIdIsNullOrderByStepOrder(d.getDocTypeId()).isEmpty()) {
+            return new ReviewersResponse(false, List.of());
+        }
+        // shortcut: chỉ liệt kê Admin thuộc đơn vị ban hành (API tài khoản tra theo đơn vị); Admin đơn vị khác vẫn duyệt được
+        var reviewers = Stream.of("MANAGER", "ADMIN")
+                .flatMap(role -> accounts.listActive(d.getDepartmentId(), role).stream())
+                .filter(a -> a.getId() != caller.id())
+                .map(a -> new AssigneeResponse(a.getId(), a.getUsername())).toList();
+        return new ReviewersResponse(true, reviewers);
     }
 
     private boolean someoneElseCanApprove(ApprovalStep level, long ownerId) {
@@ -123,7 +145,10 @@ public class WorkflowService {
 
     public DocumentResponse reject(Caller caller, long id, String reason) {
         return documents.inTransaction(() -> {
-            Document d = lockForApprover(caller, id, HistoryAction.REJECT);
+            Document d = documents.lockVisible(caller, id);
+            // Đã duyệt, chờ công bố: không còn ai giữ lượt; quyền đơn vị trả về được, kể cả khi loại văn bản đã ngưng
+            if (stateOf(d) == State.APPROVED) requireAuthority(caller, d);
+            else lockForApprover(caller, id, HistoryAction.REJECT);
             int level = level(d);
             clearTurn(d);
             steps.deleteByDocumentId(id);
@@ -170,6 +195,11 @@ public class WorkflowService {
             d.setRevoked(true);
             d.setDocNumber(null);
             d.setIssueDate(null);
+            // Bản đã thu hồi không còn là bản đã gửi: công bố lại thì gửi lại, đơn vị nhận hết quyền đọc
+            recipients.findByDocumentIdOrderByIdAsc(id).forEach(r -> {
+                r.setDispatchStatus(DispatchStatus.PENDING);
+                r.setSentDate(null);
+            });
             documents.record(d, HistoryAction.REVOKE, DocumentStatus.PUBLISHED, caller, null, reason, revokedNumber);
             return DocumentResponse.from(d);
         });
@@ -226,14 +256,18 @@ public class WorkflowService {
         }
     }
 
-    private static void requireState(Document d, HistoryAction action) {
-        State state = switch (d.getStatus()) {
+    private static State stateOf(Document d) {
+        return switch (d.getStatus()) {
             case DRAFT -> State.DRAFT;
             case PENDING_PUBLICATION -> d.getCurrentApproverId() != null || d.getCurrentApproverDepartmentId() != null
                     ? State.AWAITING_APPROVAL : State.APPROVED;
             case PUBLISHED -> State.PUBLISHED;
             case NEW, ASSIGNED, PROCESSING, COMPLETED -> State.INCOMING;
         };
+    }
+
+    private static void requireState(Document d, HistoryAction action) {
+        State state = stateOf(d);
         if (state != ALLOWED_FROM.get(action)) {
             throw error(HttpStatus.CONFLICT, "Cannot " + action + " a document in state " + state);
         }

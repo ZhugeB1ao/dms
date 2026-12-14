@@ -17,28 +17,30 @@ const incomingColors: Record<string, string> = {
 export default function DocumentStatusBadge({
   status,
   overdue = false,
+  awaitingApproval = false,
 }: {
   status: string
   overdue?: boolean
+  awaitingApproval?: boolean
 }) {
   const color =
     status === 'DRAFT'
       ? 'text-amber-200 bg-amber-950/50'
-      : status === 'READY_TO_PUBLISH' ||
-          status === 'PENDING_APPROVAL' ||
-          status === 'PENDING_PUBLICATION'
+      : status === 'PENDING_PUBLICATION'
         ? 'text-sky-200 bg-sky-950/50'
         : status === 'PUBLISHED'
           ? 'text-emerald-200 bg-emerald-950/50'
-          : status === 'REJECTED' || status === 'RECALLED'
-            ? 'text-red-200 bg-red-950/50'
-            : 'text-neutral-300 bg-neutral-800'
+          : 'text-neutral-300 bg-neutral-800'
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <span
         className={`inline-flex rounded-full px-3 py-1 text-xs whitespace-nowrap ${Object.hasOwn(incomingColors, status) ? incomingColors[status] : color}`}
       >
-        {Object.hasOwn(statuses, status) ? statuses[status] : 'Unknown'}
+        {awaitingApproval
+          ? 'Pending approval'
+          : Object.hasOwn(statuses, status)
+            ? statuses[status]
+            : 'Unknown'}
       </span>
       {overdue && (
         <span className="rounded-full bg-red-950/50 px-2 py-1 text-xs text-red-200">

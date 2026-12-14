@@ -65,7 +65,8 @@ public class AttachmentService {
 
     @Transactional(readOnly = true)
     public List<AttachmentResponse> list(Caller caller, long docId, boolean includeHistory) {
-        documentService.requireVisible(caller, docId);
+        if (includeHistory) documentService.requireVisible(caller, docId);
+        else documentService.requireReadable(caller, docId);
         List<Attachment> rows = includeHistory
                 ? attachments.findByDocumentIdOrderByIdDesc(docId)
                 : attachments.findByDocumentIdAndIsCurrentTrueOrderByIdDesc(docId);
@@ -82,14 +83,14 @@ public class AttachmentService {
     }
 
     public AttachmentResponse upload(Caller caller, long docId, MultipartFile file) {
-        documentService.requireEditableDraft(caller, docId);
+        documentService.requireAttachable(caller, docId);
         FileValidator.ValidatedFile validated = fileValidator.validate(file);
         String groupId = UUID.randomUUID().toString();
         String key = buildStorageKey(docId, groupId, 1, validated.extension());
         putToStorage(key, file, validated);
         try {
             Attachment saved = tx.execute(status -> {
-                documentService.lockEditableDraft(caller, docId);
+                documentService.lockAttachable(caller, docId);
                 return attachments.saveAndFlush(Attachment.builder()
                         .documentId(docId)
                         .fileGroupId(groupId)
@@ -231,9 +232,10 @@ public class AttachmentService {
         if (!"inline".equals(normalized) && !"attachment".equals(normalized)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "disposition must be 'inline' or 'attachment'");
         }
-        documentService.requireVisible(caller, docId);
+        documentService.requireReadable(caller, docId);
         Attachment attachment = attachments.findByIdAndDocumentId(attachmentId, docId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        if (!attachment.isCurrent()) documentService.requireVisible(caller, docId); // bản cũ là nội bộ
         boolean inline = "inline".equals(normalized) && fileValidator.isPreviewable(attachment.getMimeType());
         String effectiveDisposition = inline ? "inline" : "attachment";
         int expirySeconds = properties.getPresignExpirySeconds();

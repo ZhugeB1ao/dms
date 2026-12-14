@@ -13,7 +13,7 @@ const actionLabels = {
   approve: 'Approved',
   reject: 'Rejected',
   publish: 'Published',
-  recall: 'Recalled',
+  revoke: 'Recalled',
 }
 
 export default function DocumentHistoryTab({

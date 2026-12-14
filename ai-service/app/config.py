@@ -59,12 +59,15 @@ FIELD_SUMMARY = "summary"
 FIELD_DEPARTMENT_ID = "department_id"
 FIELD_OWNER_ID = "owner_id"
 FIELD_ASSIGNEE_IDS = "assignee_ids"
+FIELD_APPROVER_DEPARTMENT_ID = "approver_department_id"
+FIELD_VIEWER_DEPARTMENT_IDS = "viewer_department_ids"  # recipient departments of a published document
 FIELD_STATUS = "status"
 FIELD_DIRECTION = "direction"
 FIELD_TEXT = "text"
 FIELD_PARAGRAPH_INDEX = "paragraph_index"
 STATUS_PUBLISHED = "PUBLISHED"
 VISIBLE_NON_DRAFT_STATUSES = ("PENDING_PUBLICATION", "PUBLISHED")
+INCOMING_STATUSES = ("NEW", "ASSIGNED", "PROCESSING", "COMPLETED")
 
 # ---- Retrieval & Rerank ----
 TOP_K_RETRIEVAL = _env("TOP_K_RETRIEVAL", 10, int)
@@ -146,6 +149,7 @@ GROQ_RPM = 30
 GROQ_TPM = 8000
 GROQ_CHARS_PER_TOKEN = 2.5
 GROQ_MAX_RETRIES = 5
+GROQ_MAX_WAIT_S = _env("GROQ_MAX_WAIT_S", 60.0, float)  # longest wait for a rate-limit slot
 GROQ_BACKOFF_BASE = 2.0
 GROQ_BACKOFF_MAX = 60.0
 GROQ_CACHE_DIR = os.environ.get("GROQ_CACHE_DIR", os.path.join(BASE_DIR, ".groq_cache"))

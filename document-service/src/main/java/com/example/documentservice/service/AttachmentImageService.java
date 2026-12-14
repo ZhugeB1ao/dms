@@ -73,9 +73,10 @@ public class AttachmentImageService {
 
     @Transactional(readOnly = true)
     public List<AttachmentImageResponse> list(Caller caller, long documentId, long attachmentId) {
-        documentService.requireVisible(caller, documentId);
+        documentService.requireReadable(caller, documentId);
         Attachment att = attachments.findByIdAndDocumentId(attachmentId, documentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
+        if (!att.isCurrent()) documentService.requireVisible(caller, documentId);
         int expiry = properties.getPresignExpirySeconds();
         String baseName = att.getFileName().replaceFirst("\\.[^.]*$", "");
         return images.findByAttachmentIdOrderByImageNo(attachmentId).stream().map(image -> {

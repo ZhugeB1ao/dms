@@ -37,10 +37,12 @@ interface PreviewState {
 export default function DocumentAttachmentsTab({
   documentId,
   canManage,
+  canAdd = false,
   onUseOcrSummary,
 }: {
   documentId: number
   canManage: boolean
+  canAdd?: boolean
   onUseOcrSummary?: (text: string) => void
 }) {
   const { data, error, loading, retry, setData } = useFetch(
@@ -437,7 +439,7 @@ export default function DocumentAttachmentsTab({
 
   return (
     <div className="space-y-5">
-      {!canManage ? (
+      {!canManage && !canAdd ? (
         <p className="text-sm text-neutral-400">This document is read-only.</p>
       ) : (
         <div

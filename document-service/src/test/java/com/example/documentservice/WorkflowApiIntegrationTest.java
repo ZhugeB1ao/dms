@@ -269,8 +269,9 @@ class WorkflowApiIntegrationTest {
     // ── Ma trận trạng thái ─────────────────────────────────────────────────────
 
     @Test
-    void stateMatrix_onlyFiveTransitionsAllowed_everythingElse409_andNothingChanges() throws Exception {
-        Set<String> allowed = Set.of("DRAFT submit", "AWAITING approve", "AWAITING reject", "APPROVED publish", "PUBLISHED revoke");
+    void stateMatrix_onlyListedTransitionsAllowed_everythingElse409_andNothingChanges() throws Exception {
+        Set<String> allowed = Set.of("DRAFT submit", "AWAITING approve", "AWAITING reject", "APPROVED reject", "APPROVED publish",
+                "PUBLISHED revoke");
         for (String state : List.of("DRAFT", "AWAITING", "APPROVED", "PUBLISHED")) {
             for (String action : List.of("submit", "approve", "reject", "publish", "revoke")) {
                 // MANAGER đủ quyền cho cả 5 thao tác (chỉ lúc duyệt thì người soạn phải là người khác): chỉ còn trạng thái quyết định
@@ -567,5 +568,59 @@ class WorkflowApiIntegrationTest {
 
         assertThat(reload(id).getStatus()).isEqualTo(DocumentStatus.PENDING_PUBLICATION);
         assertThat(reload(id).getDocNumber()).isNull();
+    }
+
+    // ── Sửa theo đợt rà soát ───────────────────────────────────────────────────
+
+    @Test
+    void reject_approvedButUnpublishedDocumentOfInactiveType_returnsToDraft() throws Exception {
+        long id = approved(1);
+        when(catalog.isActive(any(), anyLong())).thenReturn(false);
+        when(catalog.docTypeSymbol(1L)).thenReturn(Optional.empty());
+        act(User.MANAGER, id, "publish", null).andExpect(status().isConflict());
+        act(User.COLLEAGUE, id, "reject", REASON).andExpect(status().isForbidden());
+
+        act(User.MANAGER, id, "reject", REASON).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DRAFT"));
+    }
+
+    @Test
+    void revoke_whileOcrIsRunningAgain_stillResendsTheAiPermissions() throws Exception {
+        long id = doc(User.OWNER, DocumentStatus.PUBLISHED, null, 1).getId();
+        long attachmentId = attachments.save(Attachment.builder().documentId(id).fileGroupId("g").fileName("a.pdf").bucket("b")
+                .storageKey("k").mimeType("application/pdf").fileSize(1L).uploadedBy(10L)
+                .ocrStatus(OcrStatus.PENDING).ocrText("chữ đã đọc lần trước").build()).getId();
+
+        act(User.MANAGER, id, "revoke", REASON).andExpect(status().isOk());
+
+        verify(embedJobs).publishUpsert(attachmentId, id);
+    }
+
+    @Test
+    void reviewersAndApprovalInbox_followWhoseTurnItIs() throws Exception {
+        long id = draft();
+        when(accounts.listActive(1, "MANAGER")).thenReturn(List.of(AccountInfo.newBuilder()
+                .setId(30).setUsername("manager").setRole("MANAGER").setDepartmentId(1).setActive(true).build()));
+
+        mvc.perform(as(User.OWNER, get("/api/documents/{id}/reviewers", id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.required").value(true))
+                .andExpect(jsonPath("$.reviewers[0].id").value(30))
+                .andExpect(jsonPath("$.reviewers[0].name").value("manager"));
+        mvc.perform(as(User.COLLEAGUE, get("/api/documents/{id}/reviewers", id))).andExpect(status().isNotFound());
+
+        submit(User.OWNER, id, User.MANAGER).andExpect(status().isOk());
+        mvc.perform(as(User.OWNER, get("/api/documents/{id}/reviewers", id))).andExpect(status().isConflict());
+        waiting(User.MANAGER, 1);
+        waiting(User.ADMIN, 1);
+        waiting(User.MANAGER2, 0);
+        waiting(User.OWNER, 0);
+
+        act(User.MANAGER, id, "approve", null).andExpect(status().isOk());
+        waiting(User.MANAGER, 0);
+    }
+
+    private void waiting(User u, int total) throws Exception {
+        mvc.perform(as(u, get("/api/documents").param("awaitingMyApproval", "true")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(total));
     }
 }

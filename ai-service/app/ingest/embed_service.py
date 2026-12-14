@@ -113,6 +113,8 @@ def embed_attachment(
     status: str = "DRAFT",
     direction: str = "INTERNAL",
     file_id: Optional[int] = None,
+    approver_department_id: Optional[int] = None,
+    viewer_department_ids: Optional[Iterable[int]] = None,
 ) -> dict:
     """Chunk text, encode dense + BM25, delete stale vectors, and upsert with ACL payload."""
     if not text or not text.strip():
@@ -130,6 +132,7 @@ def embed_attachment(
     all_dense = encoders.encode_texts(paragraphs)
 
     assignees = [int(x) for x in (assignee_ids or [])]
+    viewers = [int(x) for x in (viewer_department_ids or [])]
     total_upserted = 0
     with _write_lock:
         if file_id is not None:
@@ -152,6 +155,8 @@ def embed_attachment(
                     cfg.FIELD_DEPARTMENT_ID: int(department_id) if department_id is not None else None,
                     cfg.FIELD_OWNER_ID: int(owner_id) if owner_id is not None else None,
                     cfg.FIELD_ASSIGNEE_IDS: assignees,
+                    cfg.FIELD_APPROVER_DEPARTMENT_ID: int(approver_department_id) if approver_department_id is not None else None,
+                    cfg.FIELD_VIEWER_DEPARTMENT_IDS: viewers,
                     cfg.FIELD_STATUS: status,
                     cfg.FIELD_DIRECTION: direction,
                     cfg.FIELD_TEXT: para,

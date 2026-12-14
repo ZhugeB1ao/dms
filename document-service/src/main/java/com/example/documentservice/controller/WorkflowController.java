@@ -3,6 +3,7 @@ package com.example.documentservice.controller;
 import com.example.documentservice.config.Caller;
 import com.example.documentservice.dto.ApproveRequest;
 import com.example.documentservice.dto.DocumentResponse;
+import com.example.documentservice.dto.ReviewersResponse;
 import com.example.documentservice.dto.ReasonRequest;
 import com.example.documentservice.dto.SubmitRequest;
 import com.example.documentservice.service.WorkflowService;
@@ -32,6 +33,14 @@ import org.springframework.web.bind.annotation.*;
 public class WorkflowController {
     private final WorkflowService workflow;
 
+    @Operation(summary = "Người có thể chọn để trình duyệt (chủ sở hữu, văn bản còn là bản thảo)")
+    @ApiResponse(responseCode = "403", description = "Không phải chủ sở hữu", content = @Content)
+    @ApiResponse(responseCode = "409", description = "Văn bản không còn là bản thảo", content = @Content)
+    @GetMapping("/reviewers")
+    public ReviewersResponse reviewers(Caller caller, @PathVariable long id) {
+        return workflow.reviewers(caller, id);
+    }
+
     @Operation(summary = "Trình duyệt: chủ sở hữu gửi bản thảo cho người duyệt; văn bản bị khóa sửa/xóa")
     @ApiResponse(responseCode = "400", description = "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hành đang hoạt động, là chính người trình, quy trình có cấp mà ngoài người trình không còn ai duyệt được, hoặc body sai", content = @Content)
     @ApiResponse(responseCode = "403", description = "Không phải chủ sở hữu", content = @Content)
@@ -51,7 +60,7 @@ public class WorkflowController {
         return workflow.approve(caller, id, req == null ? null : req.comment());
     }
 
-    @Operation(summary = "Từ chối kèm lý do bắt buộc (người đang giữ lượt duyệt, hoặc ADMIN); văn bản về DRAFT và sửa được lại")
+    @Operation(summary = "Từ chối kèm lý do bắt buộc (người đang giữ lượt duyệt, hoặc ADMIN); văn bản về DRAFT và sửa được lại. Đã duyệt mà chưa công bố thì Admin hoặc Manager của đơn vị ban hành trả về được")
     @ApiResponse(responseCode = "400", description = "Thiếu lý do", content = @Content)
     @ApiResponse(responseCode = "403", description = "Không có quyền đơn vị, hoặc không phải người đang giữ lượt duyệt", content = @Content)
     @ApiResponse(responseCode = "409", description = "Văn bản không ở trạng thái chờ duyệt", content = @Content)
