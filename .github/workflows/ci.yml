@@ -174,10 +174,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Ten image Docker bat buoc chu thuong; ten chu repo (ZhugeB1ao) co chu hoa.
+      - name: Ten image chu thuong
+        id: img
+        run: echo "name=ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/dms-${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/dms-${{ matrix.image }}
+          images: ${{ steps.img.outputs.name }}
 
       # Push: day theo digest (chua gan tag); job docker-manifest gop amd64 + arm64 thanh mot tag.
       # PR: chi build de kiem tra, khong day.
@@ -188,7 +195,7 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: ${{ matrix.build-args }}
-          outputs: ${{ github.event_name == 'push' && format('type=image,name=ghcr.io/{0}/dms-{1},push-by-digest=true,name-canonical=true,push=true', github.repository_owner, matrix.image) || 'type=cacheonly' }}
+          outputs: ${{ github.event_name == 'push' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.img.outputs.name) || 'type=cacheonly' }}
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
 
@@ -245,10 +252,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Ten image Docker bat buoc chu thuong; ten chu repo (ZhugeB1ao) co chu hoa.
+      - name: Ten image chu thuong
+        id: img
+        run: echo "name=ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/dms-${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/dms-${{ matrix.image }}
+          images: ${{ steps.img.outputs.name }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha
@@ -256,7 +270,7 @@ jobs:
       - name: Gop amd64 + arm64 thanh tag
         working-directory: ${{ runner.temp }}/digests
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/dms-${{ matrix.image }}
+          IMAGE: ${{ steps.img.outputs.name }}
         run: |
           test "$(ls | wc -l)" -eq 2 || { echo "Can dung 2 digest (amd64 + arm64)"; ls; exit 1; }
           docker buildx imagetools create \
@@ -264,7 +278,7 @@ jobs:
             $(printf "$IMAGE@sha256:%s " *)
 
       - name: Kiem tra
-        run: docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/dms-${{ matrix.image }}:${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools inspect ${{ steps.img.outputs.name }}:${{ steps.meta.outputs.version }}
 
   ci-passed:
     name: CI passed
