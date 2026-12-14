@@ -9,7 +9,8 @@ import type {
 type DocumentScope = Pick<
   DocumentSummary,
   'departmentId' | 'createdBy' | 'assigneeIds' | 'status' | 'incoming'
->
+> &
+  Partial<Pick<DocumentDetail, 'reviewerId' | 'reviewerDepartmentId'>>
 export function canViewDocument(
   user: User | null,
   doc: DocumentScope,
@@ -17,8 +18,10 @@ export function canViewDocument(
   if (!user) return false
   return (
     user.roles.includes('ADMIN') ||
+    String(doc.reviewerId) === user.id ||
     (user.roles.includes('MANAGER') &&
-      String(doc.departmentId) === user.departmentId) ||
+      (String(doc.departmentId) === user.departmentId ||
+        String(doc.reviewerDepartmentId) === user.departmentId)) ||
     (user.roles.includes('EMPLOYEE') &&
       (doc.incoming
         ? String(doc.incoming.assignment?.employeeId) === user.id

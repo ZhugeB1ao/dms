@@ -348,6 +348,12 @@ function DocumentDetailView({ id }: { id: number }) {
                               ] satisfies [string, ReactNode],
                             ]
                           : []),
+                        ...(doc.approvalStep
+                          ? ([['Approval level', doc.approvalStep]] satisfies [
+                              string,
+                              ReactNode,
+                            ][])
+                          : []),
                         ...(doc.reviewerName
                           ? [
                               ['Reviewer', doc.reviewerName] satisfies [

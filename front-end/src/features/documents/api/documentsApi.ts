@@ -255,7 +255,9 @@ function mapDetail(
     reviewerDepartmentId: raw.currentApproverDepartmentId ?? undefined,
     reviewerName: raw.currentApproverId
       ? nameOf(names, raw.currentApproverId)
-      : undefined,
+      : raw.currentApproverDepartmentId
+        ? `Any manager of ${lookupOrFallback(maps.departments, raw.currentApproverDepartmentId, 'Dept').name}`
+        : undefined,
     approvalStep: raw.approvalStep,
     createdByName: names.get(summary.createdBy),
     lookups: raw.lookups ?? {

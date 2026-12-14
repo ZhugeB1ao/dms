@@ -5,7 +5,10 @@ import { ConfirmDeactivateDialog } from '@/shared/components/CrudPageLayout.tsx'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
-import { canRunWorkflowAction } from '@/features/documents/permissions.ts'
+import {
+  canRunWorkflowAction,
+  canViewDocument,
+} from '@/features/documents/permissions.ts'
 import type {
   DocumentDetail,
   WorkflowCommand,
@@ -121,11 +124,18 @@ export default function DocumentWorkflowActions({
         controller.signal,
       )
       if (controller.signal.aborted) return
-      onNotice(success[command.action])
+      // the last configured level publishes as it approves
+      onNotice(
+        success[fresh?.status === 'PUBLISHED' ? 'publish' : command.action],
+      )
       setDialog(null)
+      const others = fresh && String(fresh.createdBy) !== user?.id
       // Drafts are private: whoever sends one back can no longer read it.
-      if (fresh?.status === 'DRAFT' && String(fresh.createdBy) !== user?.id)
+      if (others && fresh.status === 'DRAFT')
         onUnavailable('The document went back to its author.')
+      // Nor can an approver from another department once their turn ends.
+      else if (others && !canViewDocument(user, fresh))
+        onUnavailable('Approved. The next level has the document now.')
       else if (fresh) onDocumentChanged(fresh)
       else {
         lock(true)
@@ -161,7 +171,9 @@ export default function DocumentWorkflowActions({
     event.preventDefault()
     const form = event.currentTarget
     const input = new FormData(form)
-    if (dialog === 'submit') {
+    if (dialog === 'submit' && input.get('route') === 'levels') {
+      void perform({ action: dialog, version: doc.version })
+    } else if (dialog === 'submit') {
       const reviewerId = Number(input.get('reviewerId'))
       if (reviewerId > 0)
         void perform({ action: dialog, reviewerId, version: doc.version })
@@ -243,6 +255,7 @@ export default function DocumentWorkflowActions({
         <SubmitForApprovalDialog
           {...form}
           documentId={doc.id}
+          documentTypeId={doc.documentTypeId}
           reviewerError={fields.reviewerId}
         />
       )}

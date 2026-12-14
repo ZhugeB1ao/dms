@@ -52,6 +52,11 @@ export const routes: RouteConfig[] = [
   { path: '/admin/organizations', label: 'Organizations', roles: ['ADMIN'] },
   { path: '/admin/categories', label: 'Categories', roles: ['ADMIN'] },
   {
+    path: '/admin/approval-flows',
+    label: 'Approval flows',
+    roles: ['ADMIN'],
+  },
+  {
     path: '/change-password',
     label: 'Change password',
     roles: ['ADMIN', ...staff],

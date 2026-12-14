@@ -19,6 +19,7 @@ import Workspace from '@/pages/Workspace.tsx'
 import DashboardPage from '@/features/dashboard/DashboardPage.tsx'
 import SearchPage from '@/features/search/SearchPage.tsx'
 import TemplatesPage from '@/features/templates/pages/TemplatesPage.tsx'
+import ApprovalFlowsPage from '@/features/approvalFlows/pages/ApprovalFlowsPage.tsx'
 import ForbiddenPage from '@/pages/ForbiddenPage.tsx'
 import NotFoundPage from '@/pages/NotFoundPage.tsx'
 import type { Role } from '@/shared/types/domain.ts'
@@ -109,6 +110,8 @@ export default function AppRouter() {
                   <SearchPage />
                 ) : route.path === '/templates' ? (
                   <TemplatesPage />
+                ) : route.path === '/admin/approval-flows' ? (
+                  <ApprovalFlowsPage />
                 ) : route.path === '/tasks' ? (
                   <MyTasksPage />
                 ) : route.path === '/change-password' ? (

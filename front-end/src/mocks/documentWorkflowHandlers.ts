@@ -11,6 +11,7 @@ import type {
   WorkflowCommand,
 } from '@/features/documents/types.ts'
 import type { MockAccount } from '@/mocks/handlers.ts'
+import { approvalFlows } from '@/mocks/approvalFlowHandlers.ts'
 import { documentStore } from '@/mocks/documents.ts'
 
 const nextStatus: Record<WorkflowCommand['action'], string> = {
@@ -48,13 +49,32 @@ export function createDocumentWorkflowHandlers(
     return { actor, user, doc }
   }
 
-  const reviewersFor = (doc: DocumentDetail) =>
+  const levelsOf = (doc: DocumentDetail) =>
+    approvalFlows.get(doc.documentTypeId) ?? []
+  const managersOf = (departmentId: number | null | undefined) =>
     getAccounts().filter(
       (actor) =>
         actor.active &&
         actor.role === 'MANAGER' &&
-        actor.departmentId === doc.departmentId,
+        actor.departmentId === departmentId,
     )
+  const reviewersFor = (doc: DocumentDetail) => {
+    const level = levelsOf(doc)[0]
+    if (level?.userId)
+      return getAccounts().filter((actor) => actor.id === level.userId)
+    return managersOf(level ? level.departmentId : doc.departmentId)
+  }
+  function giveTurn(doc: DocumentDetail, step?: number) {
+    const level = step ? levelsOf(doc)[step - 1] : undefined
+    doc.approvalStep = step
+    doc.reviewerId = level?.userId ?? undefined
+    doc.reviewerDepartmentId = level?.departmentId ?? undefined
+    doc.reviewerName = level?.userId
+      ? getAccounts().find((actor) => actor.id === level.userId)?.username
+      : level?.departmentId
+        ? `Any manager of department ${level.departmentId}`
+        : undefined
+  }
 
   return [
     http.get(`${base}/documents/pending-approvals`, ({ request }) => {
@@ -152,7 +172,26 @@ export function createDocumentWorkflowHandlers(
           })
         const now = new Date().toISOString()
         let note: string | undefined
-        if (action === 'submit') {
+        let status = nextStatus[action]
+        const multiLevel = action === 'submit' && levelsOf(doc).length > 0
+        if (multiLevel) {
+          giveTurn(doc, 1)
+          doc.submittedByName = actor.username
+          doc.submittedAt = now
+        }
+        if (action === 'approve' && doc.approvalStep) {
+          if (doc.approvalStep < levelsOf(doc).length) {
+            giveTurn(doc, doc.approvalStep + 1)
+            status = 'PENDING_APPROVAL'
+          } else {
+            giveTurn(doc)
+            status = 'PUBLISHED'
+            doc.documentNumber = `${documentStore.nextDocumentNumber++}/${now.slice(0, 4)}/CV`
+            note = doc.documentNumber
+          }
+        }
+        if (action === 'reject' && doc.approvalStep) giveTurn(doc)
+        if (action === 'submit' && !multiLevel) {
           const reviewer = reviewersFor(doc).find(
             (candidate) => candidate.id === body!.approverId,
           )
@@ -178,14 +217,14 @@ export function createDocumentWorkflowHandlers(
           {
             id: (history.at(-1)?.id ?? 0) + 1,
             fromStatus: doc.status,
-            toStatus: nextStatus[action],
+            toStatus: status,
             action,
             actorName: actor.username,
             occurredAt: now,
             note,
           },
         ])
-        doc.status = nextStatus[action]
+        doc.status = status
         doc.version += 1
         doc.updatedAt = now
         return HttpResponse.json(doc)

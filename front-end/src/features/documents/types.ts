@@ -213,11 +213,13 @@ export interface OcrAttachmentQuery {
   size: 10 | 20 | 50
 }
 
-export type WorkflowCommand = { version: number } & (
-  | { action: 'submit'; reviewerId: number }
-  | { action: 'approve' | 'publish' }
-  | { action: 'reject' | 'recall'; reason: string }
-)
+export type WorkflowCommand = { version: number } &
+  // no reviewerId when the document type has configured approval levels
+  (
+    | { action: 'submit'; reviewerId?: number }
+    | { action: 'approve' | 'publish' }
+    | { action: 'reject' | 'recall'; reason: string }
+  )
 
 export interface Reviewer {
   id: number
