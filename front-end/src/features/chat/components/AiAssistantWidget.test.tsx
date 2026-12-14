@@ -388,13 +388,22 @@ describe('AiAssistantWidget', () => {
   it('aborts in-flight stream requests and stops active audio playback when closing popup', async () => {
     const user = userEvent.setup()
     let capturedStreamSignal: AbortSignal | undefined
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
 
     server.use(
       http.post('/api/ai/ask/stream', async ({ request }) => {
         const body = (await request.json()) as { question: string }
         if (body.question === 'Hang forever') {
-          await new Promise(() => {})
+          capturedStreamSignal = request.signal
+          await new Promise<void>((resolve) => {
+            if (request.signal.aborted) {
+              resolve()
+              return
+            }
+            request.signal.addEventListener('abort', () => resolve(), {
+              once: true,
+            })
+          })
+          return new HttpResponse(null, { status: 499 })
         }
         const sse = [
           'data: {"event":"delta","text":"Audio ready."}',
@@ -434,21 +443,13 @@ describe('AiAssistantWidget', () => {
     await user.click(screen.getByRole('button', { name: 'Send message' }))
 
     await waitFor(() => {
-      const streamCall = fetchSpy.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes('/ai/ask/stream') &&
-          typeof init?.body === 'string' &&
-          init.body.includes('Hang forever'),
-      )
-      expect(streamCall).toBeDefined()
-      capturedStreamSignal = streamCall?.[1]?.signal ?? undefined
       expect(capturedStreamSignal).toBeDefined()
       expect(capturedStreamSignal?.aborted).toBe(false)
     })
 
     await user.click(screen.getByRole('button', { name: 'Close' }))
 
-    expect(capturedStreamSignal?.aborted).toBe(true)
+    await waitFor(() => expect(capturedStreamSignal?.aborted).toBe(true))
     expect(audioInstances[0].pause).toHaveBeenCalled()
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-tts-audio-1')
     expect(screen.queryByRole('dialog', { name: 'AI Assistant' })).toBeNull()

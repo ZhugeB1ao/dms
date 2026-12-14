@@ -41,13 +41,13 @@ jobs:
           cache-dependency-path: ${{ matrix.service }}/pom.xml
 
       - name: Lint (Checkstyle)
-        run: ./mvnw -B checkstyle:check -Dcheckstyle.config.location=../config/checkstyle/checkstyle.xml -Dcheckstyle.consoleOutput=true
+        run: mvn -B checkstyle:check -Dcheckstyle.config.location=../config/checkstyle/checkstyle.xml -Dcheckstyle.consoleOutput=true
 
       - name: Test
-        run: ./mvnw -B test
+        run: mvn -B test
 
       - name: Build
-        run: ./mvnw -B package -DskipTests
+        run: mvn -B package -DskipTests
 
   frontend:
     name: Frontend - lint, test, build
