@@ -4,7 +4,7 @@
 
 **Hệ thống Quản lý Hồ sơ & Công văn kiến trúc Microservices tích hợp OCR bất đồng bộ và Trợ lý AI (RAG + Giọng nói)**
 
-[![CI/CD](https://github.com/ZhugeB1ao/docs/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhugeB1ao/docs/actions/workflows/ci.yml)
+[![CI/CD](https://github.com/ZhugeB1ao/dms/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhugeB1ao/dms/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-6DB33F?logo=springboot&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)

@@ -48,7 +48,7 @@ __pycache__/
 .gitnexus/
 .agents/
 .superpowers/
-docs/superpowers/
+/docs/superpowers/
 
 # Local diagrams / scratch
 *.excalidraw
