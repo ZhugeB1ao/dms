@@ -10,11 +10,13 @@ import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.IncomingCommandRequest;
 import com.example.documentservice.dto.PageResponse;
 import com.example.documentservice.dto.RegisterIncomingRequest;
+import com.example.documentservice.entity.Assignment;
 import com.example.documentservice.entity.Attachment;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.entity.DocumentStatus;
 import com.example.documentservice.entity.HistoryAction;
+import com.example.documentservice.repository.AssignmentRepository;
 import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.NumberCounterRepository;
@@ -38,7 +40,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Công văn đến: đăng ký (cấp số đến) → giao → nhận → hoàn thành. Thứ tự kiểm tra như quy trình duyệt:
+ * Công văn đến: đăng ký (cấp số đến) → giao → nhận → hoàn thành; chưa hoàn thành thì Manager giao lại được. Thứ tự kiểm tra như quy trình duyệt:
  * xem được (404) → đúng người (403) → đúng trạng thái (409) → dữ liệu (400).
  */
 @Service
@@ -51,6 +53,7 @@ public class IncomingService {
     private final AttachmentService files;
     private final DocumentRepository repository;
     private final AttachmentRepository attachments;
+    private final AssignmentRepository assignments;
     private final NumberCounterRepository counters;
     private final AccountClient accounts;
     private final CatalogClient catalog;
@@ -97,11 +100,12 @@ public class IncomingService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentResponse> myTasks(Caller caller, DocumentStatus status, int page, int size) {
+    public PageResponse<DocumentResponse> myTasks(Caller caller, DocumentStatus status, boolean overdueOnly, int page, int size) {
         Specification<Document> mine = (root, query, cb) -> cb.and(
                 cb.equal(root.get("assigneeId"), caller.id()),
                 cb.isNull(root.get("deletedAt")),
                 status == null ? cb.conjunction() : cb.equal(root.get("status"), status));
+        if (overdueOnly) mine = mine.and(DocumentService.overdue());
         return PageResponse.of(repository.findAll(mine, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")))
                 .map(DocumentResponse::from));
     }
@@ -110,7 +114,7 @@ public class IncomingService {
         Document d = documents.requireVisible(caller, id);
         requireRegistered(d);
         requireDepartmentManager(caller, d);
-        requireStatus(d, DocumentStatus.NEW);
+        requireNotCompleted(d);
         return accounts.listActive(d.getDepartmentId(), "EMPLOYEE").stream()
                 .map(a -> new AssigneeResponse(a.getId(), a.getUsername())).toList();
     }
@@ -135,7 +139,7 @@ public class IncomingService {
 
     private String assign(Caller caller, Document d, IncomingCommandRequest cmd, Optional<AccountInfo> assignee) {
         requireDepartmentManager(caller, d);
-        requireStatus(d, DocumentStatus.NEW);
+        requireNotCompleted(d);
         if (assignee.filter(a -> "EMPLOYEE".equals(a.getRole()) && a.getDepartmentId() == d.getDepartmentId()).isEmpty()) {
             throw error(HttpStatus.BAD_REQUEST, "assigneeId must be an active Employee of the document's department");
         }
@@ -148,7 +152,10 @@ public class IncomingService {
         d.setAssignedBy(caller.id());
         d.setInstructions(cmd.instructions().trim());
         d.setDueAt(dueAt);
-        d.setStatus(DocumentStatus.ASSIGNED);
+        d.setStatus(DocumentStatus.ASSIGNED); // giao lại thì người mới phải nhận lại từ đầu
+        assignments.findByDocumentIdAndCurrentTrue(d.getId()).forEach(old -> old.setCurrent(false));
+        assignments.save(Assignment.builder().documentId(d.getId()).assigneeId(cmd.assigneeId()).role("PRIMARY")
+                .instruction(d.getInstructions()).deadline(dueAt).assignedBy(caller.id()).current(true).build());
         return d.getInstructions();
     }
 
@@ -206,6 +213,12 @@ public class IncomingService {
     private static void requireAssignee(Caller caller, Document d) {
         if (d.getAssigneeId() == null || d.getAssigneeId() != caller.id()) {
             throw error(HttpStatus.FORBIDDEN, "Only the assignee can do this");
+        }
+    }
+
+    private static void requireNotCompleted(Document d) {
+        if (d.getStatus() == DocumentStatus.COMPLETED) {
+            throw error(HttpStatus.CONFLICT, "A completed document cannot be assigned again");
         }
     }
 

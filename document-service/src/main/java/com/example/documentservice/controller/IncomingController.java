@@ -31,6 +31,7 @@ import java.util.List;
 
 @Tag(name = "Incoming", description = """
         Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
+        Chưa COMPLETED thì assign lại được: quay về ASSIGNED, bản giao cũ giữ làm lịch sử (is_current = false).
         Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
         người được giao, người đăng ký và ADMIN.""")
 @RestController
@@ -50,16 +51,17 @@ public class IncomingController {
         return incoming.register(caller, registration, file);
     }
 
-    @Operation(summary = "Công văn đến được giao cho người gọi, lọc theo trạng thái")
+    @Operation(summary = "Công văn đến được giao cho người gọi, lọc theo trạng thái và quá hạn")
     @GetMapping("/incoming/my-tasks")
     public PageResponse<DocumentResponse> myTasks(Caller caller,
                                                   @RequestParam(required = false) DocumentStatus status,
+                                                  @RequestParam(defaultValue = "false") boolean overdueOnly,
                                                   @RequestParam(defaultValue = "0") @Min(0) int page,
                                                   @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return incoming.myTasks(caller, status, page, size);
+        return incoming.myTasks(caller, status, overdueOnly, page, size);
     }
 
-    @Operation(summary = "Nhân viên đang hoạt động của đơn vị, để giao công văn còn NEW (Manager của đơn vị)")
+    @Operation(summary = "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công văn chưa hoàn thành (Manager của đơn vị)")
     @GetMapping("/{id}/incoming/assignees")
     public List<AssigneeResponse> assignees(Caller caller, @PathVariable long id) {
         return incoming.assignees(caller, id);
