@@ -506,6 +506,9 @@ class OutgoingApiIntegrationTest {
         mvc.perform(as(User.STRANGER, get("/api/documents/{id}/attachments", doc.getId()))).andExpect(status().isOk());
         mvc.perform(as(User.STRANGER, get("/api/documents/{id}/history", doc.getId())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        // tên người soạn thảo/duyệt nội bộ không lộ cho đơn vị nhận
+        mvc.perform(as(User.STRANGER, get("/api/documents/{id}/participants", doc.getId())))
+                .andExpect(status().isNotFound());
         mvc.perform(as(User.STRANGER, get("/api/documents"))).andExpect(jsonPath("$.totalElements").value(1));
         // chỉ đọc
         mvc.perform(as(User.OTHER_MANAGER, post("/api/documents/{id}/revoke", doc.getId())).content("{\"reason\":\"x\"}"))

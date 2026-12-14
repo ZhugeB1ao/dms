@@ -1883,6 +1883,33 @@ paths:
                 $ref: "#/components/schemas/PendingApprovalsResponse"
         "403":
           description: Không phải Admin hoặc Manager
+  /api/documents/{id}/participants:
+    get:
+      tags:
+      - Workflow
+      summary: "Tên đăng nhập của các tài khoản xuất hiện trên văn bản (người soạ\
+        n, người duyệt, người được giao, người thao tác)"
+      operationId: participants
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Danh sách id và tên
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssigneeResponse"
+        "401":
+          description: Chưa đăng nhập
+        "404":
+          description: "Không có văn bản, đã xóa, hoặc người gọi không được xem"
 components:
   schemas:
     AttachmentResponse:

@@ -1,4 +1,4 @@
 package com.example.documentservice.dto;
 
-/** Nhân viên được phép nhận công văn đến của một phòng ban. */
+/** Một tài khoản (id, tên đăng nhập): người được phép nhận công văn đến, hoặc người xuất hiện trên văn bản. */
 public record AssigneeResponse(long id, String name) {}

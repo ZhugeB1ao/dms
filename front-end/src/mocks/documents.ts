@@ -2,8 +2,8 @@ import type {
   DocumentAttachment,
   DocumentDetail,
   DocumentRecipient,
+  StatusHistoryEntry,
 } from '@/features/documents/types.ts'
-import type { BackendHistoryRaw } from '@/features/documents/api/documentsApi.ts'
 
 export interface MockDocumentLink {
   id: number
@@ -37,7 +37,7 @@ function seed(): DocumentDetail[] {
       dossierId: id === 7 ? 1 : id === 9 ? 2 : null,
       createdBy: i % 2 ? 1 : 3,
       assigneeIds: i % 4 === 0 ? [3] : [],
-      status: ['DRAFT', 'PENDING_PUBLICATION', 'PUBLISHED'][i % 3],
+      status: ['DRAFT', 'READY_TO_PUBLISH', 'PUBLISHED'][i % 3],
       version: 1,
       documentTypeName: 'Decision',
       departmentName,
@@ -56,7 +56,7 @@ function seed(): DocumentDetail[] {
 }
 export const documentStore = {
   documents: seed(),
-  histories: new Map<number, BackendHistoryRaw[]>(),
+  histories: new Map<number, StatusHistoryEntry[]>(),
   attachments: new Map<number, DocumentAttachment[]>(),
   attachmentDataUrls: new Map<number, string>(),
   ocrTexts: new Map<number, string>(),
@@ -168,22 +168,20 @@ export function resetDocuments() {
       [
         {
           id: 1,
-          action: 'CREATE',
           fromStatus: null,
           toStatus: 'DRAFT',
-          actorId: d.createdBy,
-          createdAt: d.createdAt,
+          actorName: 'Demo author',
+          occurredAt: d.createdAt,
         },
         ...(d.status === 'DRAFT'
           ? []
           : [
               {
                 id: 2,
-                action: 'SUBMIT',
                 fromStatus: 'DRAFT',
-                toStatus: 'PENDING_PUBLICATION',
-                actorId: d.createdBy,
-                createdAt: '2026-11-13T02:00:00Z',
+                toStatus: 'READY_TO_PUBLISH',
+                actorName: 'Demo manager',
+                occurredAt: '2026-11-13T02:00:00Z',
               },
             ]),
         ...(d.status !== 'PUBLISHED'
@@ -191,11 +189,10 @@ export function resetDocuments() {
           : [
               {
                 id: 3,
-                action: 'PUBLISH',
-                fromStatus: 'PENDING_PUBLICATION',
+                fromStatus: 'READY_TO_PUBLISH',
                 toStatus: 'PUBLISHED',
-                actorId: 2,
-                createdAt: d.updatedAt,
+                actorName: 'Demo manager',
+                occurredAt: d.updatedAt,
               },
             ]),
       ],

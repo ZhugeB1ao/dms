@@ -12,7 +12,7 @@ import {
   canManageReplyLinks,
   canMarkRecipientSent,
   canUseApprovalInbox,
-  isAwaitingApproval,
+  isRecipientReader,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
 import {
@@ -202,7 +202,6 @@ function DocumentDetailView({ id }: { id: number }) {
                 <DocumentStatusBadge
                   status={doc.status}
                   overdue={isIncomingOverdue(doc)}
-                  awaitingApproval={isAwaitingApproval(doc)}
                 />
               </div>
               <div className="flex flex-col items-start gap-3">
@@ -347,14 +346,12 @@ function DocumentDetailView({ id }: { id: number }) {
                               ] satisfies [string, ReactNode],
                             ]
                           : []),
-                        ...(isAwaitingApproval(doc)
+                        ...(doc.reviewerName
                           ? [
-                              [
-                                'Reviewer',
-                                doc.currentApproverDepartmentId != null
-                                  ? `Department #${doc.currentApproverDepartmentId}`
-                                  : `User #${doc.currentApproverId}`,
-                              ] satisfies [string, ReactNode],
+                              ['Reviewer', doc.reviewerName] satisfies [
+                                string,
+                                ReactNode,
+                              ],
                             ]
                           : []),
                         [
@@ -379,7 +376,10 @@ function DocumentDetailView({ id }: { id: number }) {
                             `Record #${doc.dossierId}`
                           ),
                         ],
-                        ['Created by', `User ${doc.createdBy}`],
+                        [
+                          'Created by',
+                          doc.createdByName ?? `User ${doc.createdBy}`,
+                        ],
                         [
                           'Created',
                           new Date(doc.createdAt).toLocaleString('en-GB'),
@@ -435,6 +435,7 @@ function DocumentDetailView({ id }: { id: number }) {
                     String(doc.createdBy) === user?.id &&
                     doc.status !== 'COMPLETED',
                   )}
+                  canRunOcr={!isRecipientReader(user, doc)}
                   onUseOcrSummary={
                     canEditDraft(user, doc) && !workflowLocked
                       ? (text) => {

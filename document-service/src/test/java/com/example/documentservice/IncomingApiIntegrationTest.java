@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -304,6 +305,16 @@ class IncomingApiIntegrationTest {
         transition(User.STAFF, id, COMPLETE).andExpect(status().isNotFound());
         mvc.perform(as(User.STAFF, get("/api/documents/incoming/my-tasks"))).andExpect(jsonPath("$.totalElements").value(0));
         transition(User.COLLEAGUE, id, ACCEPT).andExpect(status().isOk());
+    }
+
+    @Test
+    void participants_nameAnAssigneeWhoWasReplacedBeforeActing() throws Exception {
+        long id = registered();
+        transition(User.MANAGER, id, assign(User.STAFF)).andExpect(status().isOk());
+        transition(User.MANAGER, id, assign(User.COLLEAGUE)).andExpect(status().isOk());
+
+        mvc.perform(as(User.MANAGER, get("/api/documents/{id}/participants", id))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(10, 11, 30)));
     }
 
     @Test

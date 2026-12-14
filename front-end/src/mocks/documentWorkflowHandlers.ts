@@ -1,8 +1,9 @@
 import { http, HttpResponse } from 'msw'
 import {
-  canRunWorkflowAction,
   canViewDocument,
-  isAwaitingApproval,
+  canRunWorkflowAction,
+  hasWorkflowAuthority,
+  isWorkflowSource,
 } from '@/features/documents/permissions.ts'
 import { documentDirections } from '@/features/documents/types.ts'
 import type {
@@ -12,9 +13,13 @@ import type {
 import type { MockAccount } from '@/mocks/handlers.ts'
 import { documentStore } from '@/mocks/documents.ts'
 
-// Same routes and status changes as document-service WorkflowController.
-type Action = WorkflowCommand['action']
-const actions: Action[] = ['submit', 'approve', 'reject', 'publish', 'revoke']
+const nextStatus: Record<WorkflowCommand['action'], string> = {
+  submit: 'PENDING_APPROVAL',
+  approve: 'READY_TO_PUBLISH',
+  reject: 'REJECTED',
+  publish: 'PUBLISHED',
+  recall: 'RECALLED',
+}
 
 const failure = (
   status: number,
@@ -27,22 +32,6 @@ const asUser = (actor: MockAccount) => ({
   roles: [actor.role],
   departmentId: actor.departmentId === null ? null : String(actor.departmentId),
 })
-
-function inState(doc: DocumentDetail, action: Action) {
-  if (doc.direction === 'INCOMING') return false
-  switch (action) {
-    case 'submit':
-      return doc.status === 'DRAFT'
-    case 'approve':
-      return isAwaitingApproval(doc)
-    case 'reject':
-      return doc.status === 'PENDING_PUBLICATION'
-    case 'publish':
-      return doc.status === 'PENDING_PUBLICATION' && !isAwaitingApproval(doc)
-    case 'revoke':
-      return doc.status === 'PUBLISHED'
-  }
-}
 
 export function createDocumentWorkflowHandlers(
   base: string,
@@ -63,17 +52,15 @@ export function createDocumentWorkflowHandlers(
     getAccounts().filter(
       (actor) =>
         actor.active &&
-        (actor.role === 'MANAGER' || actor.role === 'ADMIN') &&
-        actor.departmentId === doc.departmentId &&
-        actor.id !== doc.createdBy,
+        actor.role === 'MANAGER' &&
+        actor.departmentId === doc.departmentId,
     )
 
   return [
     http.get(`${base}/documents/pending-approvals`, ({ request }) => {
       const actor = getActor(request)
       if (!actor) return failure(401, 'Please log in again.')
-      if (actor.role !== 'MANAGER' && actor.role !== 'ADMIN')
-        return failure(403, 'Forbidden.')
+      if (actor.role === 'EMPLOYEE') return failure(403, 'Forbidden.')
       const params = new URL(request.url).searchParams
       const page = Number(params.get('page') ?? 0)
       const size = Number(params.get('size') ?? 10)
@@ -89,11 +76,6 @@ export function createDocumentWorkflowHandlers(
       )
         return failure(400, 'Invalid approval query.')
       const user = asUser(actor)
-      const submittedAt = (doc: DocumentDetail) =>
-        documentStore.histories
-          .get(doc.id)
-          ?.filter((entry) => entry.action === 'SUBMIT')
-          .at(-1)?.createdAt ?? doc.createdAt
       const pending = documentStore.documents.filter((doc) =>
         canRunWorkflowAction(user, doc, 'approve'),
       )
@@ -104,15 +86,16 @@ export function createDocumentWorkflowHandlers(
             (!type || doc.documentTypeId === Number(type)),
         )
         .sort(
-          (a, b) => submittedAt(b).localeCompare(submittedAt(a)) || b.id - a.id,
+          (a, b) =>
+            (b.submittedAt ?? b.updatedAt).localeCompare(
+              a.submittedAt ?? a.updatedAt,
+            ) || b.id - a.id,
         )
       return HttpResponse.json({
         content: filtered.slice(page * size, (page + 1) * size).map((doc) => ({
           ...doc,
-          submittedAt: submittedAt(doc),
-          submittedByName:
-            getAccounts().find((account) => account.id === doc.createdBy)
-              ?.username ?? `User #${doc.createdBy}`,
+          submittedAt: doc.submittedAt ?? doc.updatedAt,
+          submittedByName: doc.submittedByName ?? `User ${doc.createdBy}`,
         })),
         totalElements: filtered.length,
         totalPages: Math.ceil(filtered.length / size),
@@ -126,90 +109,84 @@ export function createDocumentWorkflowHandlers(
       ({ request, params }) => {
         const result = resolve(request, String(params.id))
         if (result instanceof Response) return result
-        const { actor, doc } = result
-        if (doc.createdBy !== actor.id)
-          return failure(403, 'Only the owner can submit this document.')
-        if (!inState(doc, 'submit'))
-          return failure(409, 'The document is not a draft.')
-        // Department Admins are offered only when there is no other Manager.
-        const eligible = reviewersFor(doc)
-        const managers = eligible.filter(
-          (account) => account.role === 'MANAGER',
-        )
+        if (!canRunWorkflowAction(result.user, result.doc, 'submit'))
+          return failure(403, 'Forbidden.')
         return HttpResponse.json(
-          (managers.length ? managers : eligible).map(({ id, username }) => ({
+          reviewersFor(result.doc).map(({ id, username }) => ({
             id,
             name: username,
           })),
         )
       },
     ),
-    ...actions.map((action) =>
-      http.post(
-        `${base}/documents/:id/${action}`,
-        async ({ request, params }) => {
-          const body = (await request.json().catch(() => null)) as {
-            approverId?: number
-            reason?: string
-          } | null
-          const reason = body?.reason?.trim() ?? ''
-          if ((action === 'reject' || action === 'revoke') && !reason)
-            return failure(400, 'Enter a reason.', {
-              reason: 'Enter a reason.',
+    http.post(
+      `${base}/documents/:id/:operation`,
+      async ({ request, params }) => {
+        const operation = String(params.operation)
+        const action = (
+          operation === 'revoke' ? 'recall' : operation
+        ) as WorkflowCommand['action']
+        // Other POST routes under a document are handled elsewhere.
+        if (!Object.hasOwn(nextStatus, action)) return
+        const body = (await request.json().catch(() => null)) as Record<
+          string,
+          unknown
+        > | null
+        const result = resolve(request, String(params.id))
+        if (result instanceof Response) return result
+        if (!Number.isSafeInteger(body?.version))
+          return failure(400, 'Invalid workflow request.')
+        const { actor, user, doc } = result
+        if (!hasWorkflowAuthority(user, doc, action))
+          return failure(403, 'Forbidden.')
+        if (doc.version !== body!.version || !isWorkflowSource(doc, action))
+          return failure(409, 'The document changed. Reload before continuing.')
+        const reason =
+          typeof body!.reason === 'string' ? body!.reason.trim() : ''
+        if ((action === 'reject' || action === 'recall') && !reason)
+          return failure(422, 'A reason is required.', {
+            reason: 'Enter a reason.',
+          })
+        const now = new Date().toISOString()
+        let note: string | undefined
+        if (action === 'submit') {
+          const reviewer = reviewersFor(doc).find(
+            (candidate) => candidate.id === body!.approverId,
+          )
+          if (!reviewer)
+            return failure(422, 'Choose a reviewer.', {
+              reviewerId: 'Choose an eligible reviewer.',
             })
-          const result = resolve(request, String(params.id))
-          if (result instanceof Response) return result
-          const { actor, user, doc } = result
-          if (!inState(doc, action))
-            return failure(
-              409,
-              'The document changed. Reload before continuing.',
-            )
-          if (!canRunWorkflowAction(user, doc, action))
-            return failure(403, 'Forbidden.')
-          const from = doc.status
-          const now = new Date().toISOString()
-          if (action === 'submit') {
-            const reviewer = reviewersFor(doc).find(
-              (candidate) => candidate.id === body?.approverId,
-            )
-            if (!reviewer) return failure(400, 'Choose an eligible reviewer.')
-            doc.status = 'PENDING_PUBLICATION'
-            doc.currentApproverId = reviewer.id
-          } else if (action === 'approve') {
-            doc.currentApproverId = null
-          } else if (action === 'publish') {
-            doc.status = 'PUBLISHED'
-            doc.documentNumber = `${documentStore.nextDocumentNumber++}/${now.slice(0, 4)}/CV`
-          } else {
-            doc.status = 'DRAFT'
-            doc.currentApproverId = null
-            if (action === 'revoke') {
-              delete doc.documentNumber
-              documentStore.recipients.get(doc.id)?.forEach((recipient) => {
-                recipient.dispatchStatus = 'PENDING'
-                recipient.sentDate = null
-              })
-            }
-          }
-          const history = documentStore.histories.get(doc.id) ?? []
-          documentStore.histories.set(doc.id, [
-            ...history,
-            {
-              id: (history.at(-1)?.id ?? 0) + 1,
-              action: action.toUpperCase(),
-              fromStatus: from,
-              toStatus: doc.status,
-              actorId: actor.id,
-              comment: reason || null,
-              createdAt: now,
-            },
-          ])
-          doc.version += 1
-          doc.updatedAt = now
-          return HttpResponse.json(doc)
-        },
-      ),
+          doc.reviewerId = reviewer.id
+          doc.reviewerName = reviewer.username
+          doc.submittedByName = actor.username
+          doc.submittedAt = now
+          note = `Reviewer: ${reviewer.username}`
+        }
+        if (action === 'publish') {
+          doc.documentNumber = `${documentStore.nextDocumentNumber++}/${now.slice(0, 4)}/CV`
+          note = doc.documentNumber
+        }
+        if (action === 'reject' || action === 'recall') note = reason
+
+        const history = documentStore.histories.get(doc.id) ?? []
+        documentStore.histories.set(doc.id, [
+          ...history,
+          {
+            id: (history.at(-1)?.id ?? 0) + 1,
+            fromStatus: doc.status,
+            toStatus: nextStatus[action],
+            action,
+            actorName: actor.username,
+            occurredAt: now,
+            note,
+          },
+        ])
+        doc.status = nextStatus[action]
+        doc.version += 1
+        doc.updatedAt = now
+        return HttpResponse.json(doc)
+      },
     ),
   ]
 }

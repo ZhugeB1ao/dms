@@ -20,10 +20,7 @@ import {
   isIncomingOverdue,
 } from '@/features/documents/incomingDeadline.ts'
 import { canViewDocument } from '@/features/documents/permissions.ts'
-import {
-  isProcessingDeadline,
-  toWire,
-} from '@/mocks/incomingDocumentHandlers.ts'
+import { isProcessingDeadline } from '@/mocks/incomingDocumentHandlers.ts'
 import { dossierStore } from '@/mocks/dossierHandlers.ts'
 
 const SAMPLE_PDF_DATA_URL =
@@ -261,7 +258,11 @@ export function createDocumentHandlers(
         (d) =>
           visible(user, d) &&
           (!direction || d.direction === direction) &&
-          (!q.get('status') || d.status === q.get('status')) &&
+          (!q.get('status') ||
+            d.status === q.get('status') ||
+            (q.get('status') === 'PENDING_PUBLICATION' &&
+              (d.status === 'PENDING_APPROVAL' ||
+                d.status === 'READY_TO_PUBLISH'))) &&
           ((direction ?? d.direction) !== 'INCOMING' ||
             q.get('overdueOnly') !== 'true' ||
             isIncomingOverdue(d)) &&
@@ -304,7 +305,7 @@ export function createDocumentHandlers(
       if ('error' in filtered) return filtered.error
       const { rows } = filtered
       return HttpResponse.json({
-        content: rows.slice(page * size, (page + 1) * size).map(toWire),
+        content: rows.slice(page * size, (page + 1) * size),
         totalElements: rows.length,
         totalPages: Math.ceil(rows.length / size),
         page,
@@ -433,7 +434,7 @@ export function createDocumentHandlers(
           ? { id: current.id, name: current.name, isActive: current.isActive }
           : { ...lookups[key], isActive: false }
       }
-      return HttpResponse.json(toWire(withDossier({ ...checked.doc, lookups })))
+      return HttpResponse.json(withDossier({ ...checked.doc, lookups }))
     }),
     http.post(`${base}/documents/incoming/register`, async ({ request }) => {
       const user = getUser(request)
@@ -555,12 +556,13 @@ export function createDocumentHandlers(
           id: 1,
           fromStatus: null,
           toStatus: 'NEW',
-          action: 'REGISTER',
-          actorId: user.id,
-          createdAt: now,
+          actorName: user.username,
+          occurredAt: now,
+          incomingAction: 'register',
+          dueAt,
         },
       ])
-      return HttpResponse.json(toWire(doc), { status: 201 })
+      return HttpResponse.json(doc, { status: 201 })
     }),
     http.post(`${base}/documents`, async ({ request }) => {
       const user = getUser(request)
@@ -589,9 +591,8 @@ export function createDocumentHandlers(
           id: 1,
           fromStatus: null,
           toStatus: 'DRAFT',
-          action: 'CREATE',
-          actorId: user.id,
-          createdAt: now,
+          actorName: `User ${user.id}`,
+          occurredAt: now,
         },
       ])
       return HttpResponse.json(withDossier(doc), { status: 201 })

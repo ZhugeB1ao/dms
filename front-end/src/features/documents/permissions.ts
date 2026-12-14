@@ -79,55 +79,68 @@ export function canRunIncomingAction(
 }
 
 export function canUseApprovalInbox(user: User | null): boolean {
-  return user?.roles.includes('MANAGER') ?? false
+  return (
+    user?.roles.some((role) => role === 'ADMIN' || role === 'MANAGER') ?? false
+  )
 }
 
 export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
   submit: 'DRAFT',
-  approve: 'PENDING_PUBLICATION',
-  reject: 'PENDING_PUBLICATION',
-  publish: 'PENDING_PUBLICATION',
-  revoke: 'PUBLISHED',
+  approve: 'PENDING_APPROVAL',
+  reject: 'PENDING_APPROVAL',
+  publish: 'READY_TO_PUBLISH',
+  recall: 'PUBLISHED',
 }
 
-/** Still waiting for an approver; without one a PENDING_PUBLICATION document is approved. */
-export function isAwaitingApproval(
-  doc: Pick<
-    DocumentSummary,
-    'status' | 'currentApproverId' | 'currentApproverDepartmentId'
-  >,
-): boolean {
-  return (
-    doc.status === 'PENDING_PUBLICATION' &&
-    (doc.currentApproverId != null || doc.currentApproverDepartmentId != null)
-  )
-}
-
-// Mirrors WorkflowService in document-service.
+// Mirrors WorkflowService in document-service; visibility is enforced there.
 export function hasWorkflowAuthority(
   user: User | null,
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  if (!user || doc.direction === 'INCOMING') return false
-  const owner = String(doc.createdBy) === user.id
-  if (action === 'submit') return owner
-  const admin = user.roles.includes('ADMIN')
-  const manager = user.roles.includes('MANAGER')
-  const departmentAuthority =
-    admin || (manager && String(doc.departmentId) === user.departmentId)
+  if (!user) return false
+  const isOwner = String(doc.createdBy) === user.id
+  if (action === 'submit') return isOwner
+  const isAdmin = user.roles.includes('ADMIN')
+  const isManager = user.roles.includes('MANAGER')
+  const ownDepartment = String(doc.departmentId) === user.departmentId
+  // Approved but unpublished: nobody holds the turn, department authority sends it back.
   if (
     action === 'publish' ||
-    action === 'revoke' ||
-    (action === 'reject' && !isAwaitingApproval(doc))
+    action === 'recall' ||
+    (action === 'reject' && doc.status === 'READY_TO_PUBLISH')
   )
-    return departmentAuthority
-  const holdsTurn =
-    manager &&
-    (doc.currentApproverDepartmentId != null
-      ? String(doc.currentApproverDepartmentId) === user.departmentId
-      : String(doc.currentApproverId) === user.id)
-  return (admin || holdsTurn) && (action === 'reject' || !owner)
+    return isAdmin || (isManager && ownDepartment)
+  // approve, reject: the current approver or an Admin; nobody approves their own
+  if (action === 'approve' && isOwner) return false
+  if (isAdmin) return true
+  if (!isManager || (!doc.approvalStep && !ownDepartment)) return false
+  return doc.reviewerDepartmentId
+    ? String(doc.reviewerDepartmentId) === user.departmentId
+    : String(doc.reviewerId) === user.id
+}
+
+export function isWorkflowSource(
+  doc: Pick<DocumentDetail, 'status'>,
+  action: WorkflowCommand['action'],
+): boolean {
+  return (
+    doc.status === workflowSourceStatus[action] ||
+    (action === 'reject' && doc.status === 'READY_TO_PUBLISH')
+  )
+}
+
+/** A recipient department only reads the published document: it writes nothing. */
+export function isRecipientReader(
+  user: User | null,
+  doc: DocumentScope,
+): boolean {
+  return (
+    doc.status === 'PUBLISHED' &&
+    !user?.roles.includes('ADMIN') &&
+    String(doc.createdBy) !== user?.id &&
+    String(doc.departmentId) !== user?.departmentId
+  )
 }
 
 export function canRunWorkflowAction(
@@ -136,16 +149,15 @@ export function canRunWorkflowAction(
   action: WorkflowCommand['action'],
 ): boolean {
   return (
-    doc.status === workflowSourceStatus[action] &&
-    (action !== 'approve' || isAwaitingApproval(doc)) &&
-    (action !== 'publish' || !isAwaitingApproval(doc)) &&
-    hasWorkflowAuthority(user, doc, action)
+    isWorkflowSource(doc, action) && hasWorkflowAuthority(user, doc, action)
   )
 }
 
 const activeOutgoingStatuses = new Set([
   'DRAFT',
+  'PENDING_APPROVAL',
   'PENDING_PUBLICATION',
+  'READY_TO_PUBLISH',
   'PUBLISHED',
 ])
 

@@ -21,7 +21,7 @@ import {
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import {
   documentDirections,
-  documentStatuses,
+  filterStatuses,
   incomingStatuses,
   type DocumentDetail,
   type DocumentDirection,
@@ -71,8 +71,8 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
     : 10
   const statuses =
     direction === 'INCOMING'
-      ? { ...documentStatuses, ...incomingStatuses }
-      : documentStatuses
+      ? { ...filterStatuses, ...incomingStatuses }
+      : filterStatuses
   const status = Object.hasOwn(statuses, params.get('status') ?? '')
     ? params.get('status')!
     : undefined

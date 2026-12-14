@@ -85,7 +85,13 @@ it.each([
   'checks outgoing recipient and reply link permissions for %s %s',
   (role, id, departmentId, allowed) => {
     const user: User = { id, departmentId, roles: [role] }
-    for (const status of ['DRAFT', 'PENDING_PUBLICATION', 'PUBLISHED']) {
+    for (const status of [
+      'DRAFT',
+      'PENDING_APPROVAL',
+      'PENDING_PUBLICATION',
+      'READY_TO_PUBLISH',
+      'PUBLISHED',
+    ]) {
       const target = { ...outgoingDoc, status }
       expect(canManageOutgoingRecipients(user, target)).toBe(allowed)
       expect(canManageReplyLinks(user, target)).toBe(allowed)

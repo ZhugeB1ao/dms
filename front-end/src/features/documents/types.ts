@@ -5,11 +5,20 @@ export const documentDirections: Record<DocumentDirection, string> = {
   OUTGOING: 'Outgoing',
   INTERNAL: 'Internal',
 }
-// document-service statuses. "Pending approval" is PENDING_PUBLICATION that still has an approver.
 export const documentStatuses: Record<string, string> = {
   DRAFT: 'Draft',
+  PENDING_APPROVAL: 'Pending approval',
   PENDING_PUBLICATION: 'Pending publication',
+  READY_TO_PUBLISH: 'Ready to publish',
   PUBLISHED: 'Published',
+  REJECTED: 'Rejected',
+  RECALLED: 'Recalled',
+}
+/** Statuses the documents API can filter by. */
+export const filterStatuses = {
+  DRAFT: documentStatuses.DRAFT,
+  PENDING_PUBLICATION: documentStatuses.PENDING_PUBLICATION,
+  PUBLISHED: documentStatuses.PUBLISHED,
 }
 export interface Lookup {
   id: number
@@ -82,11 +91,16 @@ export interface DocumentSummary extends DraftInput {
   createdAt: string
   updatedAt: string
   incoming?: IncomingProcessing
-  currentApproverId?: number | null
-  currentApproverDepartmentId?: number | null
 }
 export interface DocumentDetail extends DocumentSummary {
   version: number
+  reviewerId?: number
+  reviewerDepartmentId?: number
+  reviewerName?: string
+  approvalStep?: number | null
+  createdByName?: string
+  submittedAt?: string
+  submittedByName?: string
   documentNumber?: string
   dossier?: {
     id: number
@@ -207,10 +221,11 @@ export interface OcrAttachmentQuery {
   size: 10 | 20 | 50
 }
 
-export type WorkflowCommand =
+export type WorkflowCommand = { version: number } & (
   | { action: 'submit'; reviewerId: number }
   | { action: 'approve' | 'publish' }
-  | { action: 'reject' | 'revoke'; reason: string }
+  | { action: 'reject' | 'recall'; reason: string }
+)
 
 export interface Reviewer {
   id: number

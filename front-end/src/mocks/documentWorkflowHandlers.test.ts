@@ -3,7 +3,6 @@ import { setupServer } from 'msw/node'
 import { handlers, resetMock } from '@/mocks/handlers.ts'
 import { api, authHttp, session } from '@/shared/api/http.ts'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
-import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 
 const server = setupServer(...handlers)
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -21,83 +20,101 @@ async function login(username: string) {
   session.set(data.accessToken, data.refreshToken)
 }
 
-const inbox = () =>
-  documentWorkflowApi
-    .pending({ page: 0, size: 10 })
-    .then((page) => page.content)
-const step = (path: string, body?: object) =>
-  api.post(`/documents/31/${path}`, body)
-const rejected = (status: number) => ({ response: { status } })
+const inbox = '/documents/pending-approvals'
+const act = (operation: string, body: Record<string, unknown>) =>
+  api.post(`/documents/31/${operation}`, body)
 
-it('runs submit, approve, publish and revoke on the document-service routes', async () => {
+it('keeps approval assignment, filters, versions and publication consistent', async () => {
   await login('employee')
-  expect(await documentWorkflowApi.reviewers(31)).toEqual([
-    { id: 2, name: 'manager' },
-  ])
-  await documentWorkflowApi.transition(31, {
-    action: 'submit',
-    reviewerId: 2,
+  const reviewers = await api.get('/documents/31/workflow/reviewers')
+  expect(reviewers.data).toEqual([{ id: 2, name: 'manager' }])
+  await expect(api.get(inbox)).rejects.toMatchObject({
+    response: { status: 403 },
   })
-  expect(await documentsApi.get(31)).toMatchObject({
-    status: 'PENDING_PUBLICATION',
-    currentApproverId: 2,
+  const submitted = await act('submit', {
+    approverId: 2,
+    version: 1,
   })
-  await expect(documentsApi.remove(31, 2)).rejects.toMatchObject(rejected(409))
-  await expect(inbox()).rejects.toMatchObject(rejected(403))
+  expect(submitted.data).toMatchObject({
+    status: 'PENDING_APPROVAL',
+    version: 2,
+  })
+  await expect(documentsApi.remove(31, 2)).rejects.toMatchObject({
+    response: { status: 409 },
+  })
 
   await login('manager')
-  expect(
-    await documentWorkflowApi.pending({
-      page: 0,
-      size: 10,
-      direction: 'INCOMING',
-    }),
-  ).toMatchObject({ content: [], totalElements: 0, pendingCount: 1 })
-  expect(await inbox()).toMatchObject([{ id: 31, submittedByName: 'employee' }])
-  await expect(step('publish')).rejects.toMatchObject(rejected(409))
-  await step('approve', {})
-  expect(await inbox()).toEqual([])
+  const { data: queue } = await api.get(inbox, {
+    params: { direction: 'INCOMING' },
+  })
+  expect(queue).toMatchObject({
+    content: [],
+    totalElements: 0,
+    pendingCount: 1,
+  })
+  expect((await api.get(inbox)).data.content).toMatchObject([{ id: 31 }])
+  const { data: approved } = await act('approve', {
+    version: 2,
+  })
+  expect(approved.status).toBe('READY_TO_PUBLISH')
+  expect((await api.get(inbox)).data.pendingCount).toBe(0)
 
-  await step('publish')
+  const writes = await Promise.allSettled([
+    act('publish', { version: 3 }),
+    act('publish', { version: 3 }),
+  ])
+  expect(writes.filter((write) => write.status === 'fulfilled')).toHaveLength(1)
+  expect(writes.find((write) => write.status === 'rejected')).toMatchObject({
+    reason: { response: { status: 409 } },
+  })
   const published = await documentsApi.get(31)
   expect(published.documentNumber).toMatch(/\S/)
-  await expect(step('publish')).rejects.toMatchObject(rejected(409))
-
-  await step('revoke', { reason: ' Correct number ' })
-  const revoked = await documentsApi.get(31)
-  expect(revoked.status).toBe('DRAFT')
-  expect(revoked.documentNumber).toBeUndefined()
+  await act('revoke', {
+    reason: ' Correct number ',
+    version: 4,
+  })
+  expect(await documentsApi.get(31)).toMatchObject({
+    status: 'RECALLED',
+    documentNumber: published.documentNumber,
+  })
   const history = await documentsApi.history(31)
   expect(history.map((entry) => entry.action)).toEqual([
     undefined,
     'submit',
     'approve',
     'publish',
-    'revoke',
+    'recall',
   ])
   expect(history.at(-1)?.note).toBe('Correct number')
 })
 
-it('requires a rejection reason and returns the document to draft', async () => {
+it('enforces reviewer assignment and requires a rejection reason', async () => {
   await login('employee')
-  await step('submit', { approverId: 2 })
-  await expect(step('approve', {})).rejects.toMatchObject(rejected(403))
-
+  await act('submit', { approverId: 2, version: 1 })
+  await expect(act('approve', { version: 2 })).rejects.toMatchObject({
+    response: { status: 403 },
+  })
   await login('manager')
-  await expect(step('reject', { reason: '  ' })).rejects.toMatchObject({
+  await expect(
+    act('reject', { reason: '  ', version: 2 }),
+  ).rejects.toMatchObject({
     response: {
-      status: 400,
+      status: 422,
       data: { fieldErrors: { reason: expect.any(String) } },
     },
   })
-  await step('reject', { reason: ' Wrong recipient ' })
-  expect((await documentsApi.get(31)).status).toBe('DRAFT')
+  expect((await documentsApi.get(31)).version).toBe(2)
+  await act('reject', {
+    reason: ' Wrong recipient ',
+    version: 2,
+  })
+  expect((await documentsApi.get(31)).status).toBe('REJECTED')
   expect((await documentsApi.history(31)).at(-1)?.note).toBe('Wrong recipient')
 })
 
-it('keeps the turn with the chosen reviewer, not every manager of the department', async () => {
+it('lets another manager in the department read but keeps decisions and inbox private to the reviewer', async () => {
   await login('employee')
-  await step('submit', { approverId: 2 })
+  await act('submit', { approverId: 2, version: 1 })
   await login('admin')
   await api.put('/accounts/11', {
     email: 'staff07@demo.test',
@@ -106,9 +123,23 @@ it('keeps the turn with the chosen reviewer, not every manager of the department
     position: null,
   })
   await login('staff07')
-  expect(await inbox()).toEqual([])
-  await expect(step('approve', {})).rejects.toMatchObject(rejected(403))
+  expect(await documentsApi.get(31)).toMatchObject({
+    status: 'PENDING_APPROVAL',
+  })
+  expect((await api.get(inbox)).data).toMatchObject({
+    content: [],
+    pendingCount: 0,
+  })
+  await expect(act('approve', { version: 2 })).rejects.toMatchObject({
+    response: { status: 403 },
+  })
   await expect(
-    step('reject', { reason: 'Wrong recipient' }),
-  ).rejects.toMatchObject(rejected(403))
+    act('reject', {
+      reason: 'Wrong recipient',
+      version: 2,
+    }),
+  ).rejects.toMatchObject({
+    response: { status: 403 },
+  })
+  expect((await documentsApi.get(31)).version).toBe(2)
 })

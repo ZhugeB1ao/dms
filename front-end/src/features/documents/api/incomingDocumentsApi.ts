@@ -1,10 +1,12 @@
 import { api } from '@/shared/api/http.ts'
 import {
-  toDetail,
-  toPage,
+  adaptDetail,
+  adaptSummaries,
   type BackendDocumentRaw,
 } from '@/features/documents/api/documentsApi.ts'
 import type {
+  DocumentDetail,
+  DocumentPage,
   DocumentQuery,
   IncomingCommand,
   RegisterIncomingInput,
@@ -16,10 +18,8 @@ export const incomingDocumentsApi = {
     form.set('registration', JSON.stringify(input))
     if (file) form.set('file', file)
     return api
-      .post<BackendDocumentRaw>('/documents/incoming/register', form, {
-        signal,
-      })
-      .then(({ data }) => toDetail(data, signal))
+      .post<DocumentDetail>('/documents/incoming/register', form, { signal })
+      .then(({ data }) => data)
   },
   listAssignees(id: number, signal?: AbortSignal) {
     return api
@@ -34,8 +34,14 @@ export const incomingDocumentsApi = {
     signal?: AbortSignal,
   ) {
     return api
-      .get('/documents/incoming/my-tasks', { params, signal })
-      .then(({ data }) => toPage(data, signal))
+      .get<DocumentPage>('/documents/incoming/my-tasks', { params, signal })
+      .then(async ({ data }) => ({
+        ...data,
+        content: await adaptSummaries(
+          data.content as unknown as BackendDocumentRaw[],
+          signal,
+        ),
+      }))
   },
   transition(id: number, input: IncomingCommand, signal?: AbortSignal) {
     return api
@@ -43,7 +49,7 @@ export const incomingDocumentsApi = {
         signal,
       })
       .then(({ data, status }) =>
-        status === 204 ? undefined : toDetail(data, signal),
+        status === 204 ? undefined : adaptDetail(data, signal),
       )
   },
 }

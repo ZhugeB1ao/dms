@@ -8,8 +8,11 @@ import { documentStore } from '@/mocks/documents.ts'
 function seedPending() {
   const draft = documentStore.documents.find((doc) => doc.id === 31)!
   Object.assign(draft, {
-    status: 'PENDING_PUBLICATION',
-    currentApproverId: 2,
+    status: 'PENDING_APPROVAL',
+    reviewerId: 2,
+    reviewerName: 'manager',
+    submittedAt: '2026-11-23T02:00:00Z',
+    submittedByName: 'employee',
   })
 }
 
@@ -91,7 +94,7 @@ it('returns to filtered inbox after rejecting a document with a reason', async (
   await user.click(
     within(dialog).getByRole('button', { name: 'Reject document' }),
   )
-  await screen.findByText('Draft')
+  await screen.findByText('Rejected')
   await user.click(screen.getByRole('tab', { name: 'Status history' }))
   await screen.findByText('Wrong recipient')
   await user.click(
@@ -109,12 +112,12 @@ it('requires an explicit reload after a stale decision', async () => {
   const user = userEvent.setup()
   const approve = await screen.findByRole('button', { name: 'Approve' })
   const draft = documentStore.documents.find((doc) => doc.id === 31)!
-  Object.assign(draft, { currentApproverId: null, version: 2 })
+  Object.assign(draft, { status: 'READY_TO_PUBLISH', version: 2 })
   await user.click(approve)
   await screen.findByRole('alert', { name: '' })
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Reload document' }))
-  await screen.findByText('Pending publication')
+  await screen.findByText('Ready to publish')
   expect(
     screen.getByRole('button', { name: 'Issue number and publish' }),
   ).toBeEnabled()
@@ -134,7 +137,9 @@ it('retries only the read when the acknowledged decision returns 204', async () 
       const draft = documentStore.documents.find((doc) => doc.id === 31)!
       if (reads === 2) return new HttpResponse(null, { status: 500 })
       return HttpResponse.json(
-        reads === 1 ? draft : { ...draft, currentApproverId: null, version: 2 },
+        reads === 1
+          ? draft
+          : { ...draft, status: 'READY_TO_PUBLISH', version: 2 },
       )
     }),
   )
@@ -145,7 +150,7 @@ it('retries only the read when the acknowledged decision returns 204', async () 
   const retry = await screen.findByRole('button', { name: 'Reload document' })
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   await user.click(retry)
-  await screen.findByText('Pending publication')
+  await screen.findByText('Ready to publish')
   await waitFor(() => expect(writes).toBe(1))
 })
 
@@ -172,4 +177,29 @@ it('keeps the acknowledgement if the reviewer loses read access after deciding',
   expect(screen.getByText('Document approved.')).toBeVisible()
   expect(screen.queryByRole('tab')).toBeNull()
   expect(reads).toBe(2)
+})
+
+it('tells a reviewer that a rejected draft went back to its author', async () => {
+  seedPending()
+  documentServer.use(
+    http.post('/api/documents/31/reject', () =>
+      // document-service returns it as a DRAFT, visible to its author only
+      HttpResponse.json({
+        ...documentStore.documents.find((doc) => doc.id === 31),
+        status: 'DRAFT',
+      }),
+    ),
+  )
+  await renderDocumentRoute('/documents/31', 'manager')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Reject' }))
+  const dialog = screen.getByRole('dialog', { name: 'Reject document' })
+  await user.type(within(dialog).getByRole('textbox'), 'Wrong recipient')
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Reject document' }),
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    /back to its author/,
+  )
+  expect(screen.queryByRole('tab')).toBeNull()
 })
