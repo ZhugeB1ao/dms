@@ -52,6 +52,7 @@ public class Document {
     @Builder.Default
     private DocumentStatus status = DocumentStatus.DRAFT;
 
+    /** Khi PENDING_PUBLICATION: có giá trị là đang chờ người này duyệt, null là đã duyệt và chờ công bố. */
     @Column(name = "current_approver_id")
     private Long currentApproverId;
 
@@ -69,6 +70,34 @@ public class Document {
 
     @Column(length = 255)
     private String sender;
+
+    // Các cột dưới chỉ có ở công văn đến đã đăng ký (registerNumber khác null)
+    @Column(name = "original_number", length = 100)
+    private String originalNumber;
+
+    @Column(name = "register_year")
+    private Integer registerYear;
+
+    @Column(name = "register_number")
+    private Integer registerNumber;
+
+    @Column(name = "sender_organization_id")
+    private Long senderOrganizationId;
+
+    @Column(name = "due_at")
+    private Instant dueAt;
+
+    @Column(name = "assignee_id")
+    private Long assigneeId;
+
+    @Column(name = "assigned_by")
+    private Long assignedBy;
+
+    @Column(length = 1000)
+    private String instructions;
+
+    @Column(name = "processing_result", length = 1000)
+    private String processingResult;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default

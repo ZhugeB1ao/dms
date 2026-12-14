@@ -82,7 +82,7 @@ public class AttachmentService {
         putToStorage(key, file, validated);
         try {
             Attachment saved = tx.execute(status -> {
-                documentService.requireEditableDraft(caller, docId);
+                documentService.lockEditableDraft(caller, docId);
                 return attachments.saveAndFlush(Attachment.builder()
                         .documentId(docId)
                         .fileGroupId(groupId)
@@ -103,6 +103,20 @@ public class AttachmentService {
         }
     }
 
+    /** Đưa tệp lên kho trước, trả dòng attachment chưa gắn văn bản: bên gọi lưu trong transaction của mình, lỗi thì discard. */
+    Attachment stage(Caller caller, MultipartFile file) {
+        FileValidator.ValidatedFile validated = fileValidator.validate(file);
+        String groupId = UUID.randomUUID().toString();
+        String key = "documents/incoming/" + groupId + "/v1/" + UUID.randomUUID() + validated.extension();
+        putToStorage(key, file, validated);
+        return Attachment.builder().fileGroupId(groupId).fileName(validated.fileName()).bucket(bucket).storageKey(key)
+                .mimeType(validated.mimeType()).fileSize(validated.size()).uploadedBy(caller.id()).build();
+    }
+
+    void discard(Attachment staged) {
+        safeDelete(staged.getBucket(), staged.getStorageKey());
+    }
+
     public AttachmentResponse replace(Caller caller, long docId, long attachmentId, MultipartFile file) {
         documentService.requireEditableDraft(caller, docId);
         Attachment target = attachments.findByIdAndDocumentId(attachmentId, docId)
@@ -119,7 +133,7 @@ public class AttachmentService {
         try {
             List<Long> supersededIds = new ArrayList<>();
             Attachment saved = tx.execute(status -> {
-                documentService.requireEditableDraft(caller, docId);
+                documentService.lockEditableDraft(caller, docId);
                 List<Attachment> currentVersions = attachments.findByDocumentIdAndFileGroupIdOrderByVersionNoDesc(docId, groupId);
                 if (currentVersions.isEmpty()) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found");
@@ -163,7 +177,7 @@ public class AttachmentService {
 
     public void delete(Caller caller, long docId, long attachmentId) {
         List<Attachment> deletedRows = tx.execute(status -> {
-            documentService.requireEditableDraft(caller, docId);
+            documentService.lockEditableDraft(caller, docId);
             Attachment target = attachments.findByIdAndDocumentId(attachmentId, docId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
             List<Attachment> groupRows = attachments.findByDocumentIdAndFileGroupIdOrderByVersionNoDesc(

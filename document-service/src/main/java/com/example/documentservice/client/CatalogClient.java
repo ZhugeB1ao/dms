@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Hỏi category-service một danh mục có đang hoạt động không, qua GET /api/categories/active?type=... (chỉ trả danh mục is_active).
@@ -24,7 +25,7 @@ public class CatalogClient {
     public enum Type { DOC_TYPE, URGENCY, CONFIDENTIALITY }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Item(Long id) {}
+    private record Item(Long id, String code, String symbol) {}
 
     private final RestClient http;
 
@@ -48,12 +49,21 @@ public class CatalogClient {
         this.http = builder.build();
     }
 
-    /** @throws ResponseStatusException 503 nếu category-service không trả lời, để không nhầm với "danh mục không hợp lệ" */
     public boolean isActive(Type type, long id) {
+        return findActive(type, id).isPresent();
+    }
+
+    /** Ký hiệu loại văn bản dùng trong số hiệu (vd. QĐ), không có ký hiệu thì dùng mã. Empty nếu loại không còn hoạt động. */
+    public Optional<String> docTypeSymbol(long id) {
+        return findActive(Type.DOC_TYPE, id).map(i -> i.symbol() == null || i.symbol().isBlank() ? i.code() : i.symbol());
+    }
+
+    /** @throws ResponseStatusException 503 nếu category-service không trả lời, để không nhầm với "danh mục không hợp lệ" */
+    private Optional<Item> findActive(Type type, long id) {
         try {
             List<Item> active = http.get().uri("/api/categories/active?type={type}", type)
                     .retrieve().body(new ParameterizedTypeReference<>() {});
-            return active != null && active.stream().anyMatch(i -> i.id() != null && i.id() == id);
+            return active == null ? Optional.empty() : active.stream().filter(i -> i.id() != null && i.id() == id).findFirst();
         } catch (RestClientException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Category service unavailable");
         }

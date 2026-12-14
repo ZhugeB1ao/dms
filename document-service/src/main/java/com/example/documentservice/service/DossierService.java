@@ -135,7 +135,7 @@ public class DossierService {
         if (dossier.isClosed()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot attach documents to a closed dossier.");
         }
-        Document doc = documentService.requireVisible(caller, documentId);
+        Document doc = documentService.lockVisible(caller, documentId); // khóa: lưu cả dòng, không được đè trạng thái/số hiệu vừa đổi
         if (!doc.getDepartmentId().equals(dossier.getDepartmentId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Cannot attach a document from another department.");
@@ -158,7 +158,7 @@ public class DossierService {
         if (dossier.isClosed()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot detach documents from a closed dossier.");
         }
-        Document doc = documentService.requireVisible(caller, documentId);
+        Document doc = documentService.lockVisible(caller, documentId); // khóa: lưu cả dòng, không được đè trạng thái/số hiệu vừa đổi
         if (!Long.valueOf(id).equals(doc.getDossierId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Document is not attached to this dossier.");
         }

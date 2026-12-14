@@ -32,9 +32,12 @@ public class AppConfig implements WebMvcConfigurer {
     }
 
     private final String internalToken;
+    private final String gatewaySecret;
 
-    public AppConfig(@Value("${app.internal.token:}") String internalToken) {
+    public AppConfig(@Value("${app.internal.token:}") String internalToken,
+                     @Value("${app.security.gateway-secret:}") String gatewaySecret) {
         this.internalToken = internalToken;
+        this.gatewaySecret = gatewaySecret;
     }
 
     @Override
@@ -44,6 +47,6 @@ public class AppConfig implements WebMvcConfigurer {
 
     @Override
     public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
-        resolvers.add(new CallerResolver());
+        resolvers.add(new CallerResolver(gatewaySecret));
     }
 }

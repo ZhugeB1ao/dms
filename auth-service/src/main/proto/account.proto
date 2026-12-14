@@ -5,7 +5,7 @@ package account;
 option java_multiple_files = true;
 option java_package = "com.example.accountservice.grpc";
 
-// Chỉ auth-service gọi (không qua gateway). Hai bản giống hệt nhau (account-service/src/main/proto và auth-service/src/main/proto): sửa thì sửa cả hai.
+// Chỉ auth-service và document-service gọi (không qua gateway). Ba bản giống hệt nhau (src/main/proto của account-service, auth-service, document-service): sửa thì sửa cả ba.
 // Mã lỗi: NOT_FOUND = không có tài khoản.
 service AccountInternalService {
   // Trả mật khẩu đã băm để auth-service tự so khớp (account-service không băm/so khớp mật khẩu). Tài khoản bị khóa vẫn được trả về.
@@ -13,6 +13,17 @@ service AccountInternalService {
   rpc GetAccount (GetAccountRequest) returns (AccountInfo);
   // Đăng xuất hoặc phát hiện refresh token bị dùng lại: hủy mọi phiên của người dùng.
   rpc BumpTokenVersion (BumpTokenVersionRequest) returns (BumpTokenVersionResponse);
+  // document-service: tài khoản đang hoạt động của một phòng ban theo vai trò, để chọn người xử lý công văn đến.
+  rpc ListActiveAccounts (ListActiveAccountsRequest) returns (ListActiveAccountsResponse);
+}
+
+message ListActiveAccountsRequest {
+  int64 department_id = 1;
+  string role = 2;
+}
+
+message ListActiveAccountsResponse {
+  repeated AccountInfo accounts = 1;
 }
 
 message GetCredentialsRequest {

@@ -2,6 +2,7 @@ package com.example.documentservice.service;
 
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
+import com.example.documentservice.dto.DocumentFilter;
 import com.example.documentservice.dto.DocumentRequest;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.HistoryResponse;
@@ -12,11 +13,16 @@ import com.example.documentservice.repository.AttachmentRepository;
 import com.example.documentservice.repository.DocumentHistoryRepository;
 import com.example.documentservice.repository.DocumentRepository;
 import com.example.documentservice.repository.DossierRepository;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -26,10 +32,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
+import java.text.Normalizer;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 @Slf4j
 @Service
@@ -43,18 +55,33 @@ public class DocumentService {
     private final EmbedJobPublisher embedJobPublisher;
     private final TransactionTemplate tx;
 
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final String ACCENTED = "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ";
+    private static final String PLAIN = Normalizer.normalize(ACCENTED, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "").replace('đ', 'd');
+
     // Ghi dùng TransactionTemplate chứ không @Transactional cả hàm: gọi category-service (qua mạng) xong mới mở transaction,
     // nên không giữ kết nối DB lúc chờ. Văn bản và dòng history luôn được ghi cùng một transaction.
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentResponse> list(Caller caller, DocumentDirection direction, DocumentStatus status,
-                                               Long docTypeId, Long departmentId, String keyword, int page, int size) {
+    public PageResponse<DocumentResponse> list(Caller caller, DocumentFilter f, int page, int size) {
         Specification<Document> spec = visibleTo(caller)
-                .and(equal("direction", direction)).and(equal("status", status))
-                .and(equal("docTypeId", docTypeId)).and(equal("departmentId", departmentId))
-                .and(matchesKeyword(keyword));
-        return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")))
+                .and(equal("direction", f.direction())).and(equal("status", f.status()))
+                .and(equal("docTypeId", f.docTypeId())).and(equal("departmentId", f.departmentId()))
+                .and(equal("urgencyId", f.urgencyId())).and(equal("confidentialityId", f.confidentialityId()))
+                .and(equal("dossierId", f.dossierId()))
+                .and(datedBetween(f.fromDate(), f.toDate()))
+                .and(matchesKeyword(f.keyword()));
+        if (Boolean.TRUE.equals(f.overdueOnly())) spec = spec.and(overdue());
+        return PageResponse.of(documents.findAll(spec, PageRequest.of(page, size, sorting(f)))
                 .map(DocumentResponse::from));
+    }
+
+    /** Cột sắp xếp đã được DocumentFilter giới hạn; id xếp cuối để phân trang không lặp hay sót dòng trùng giá trị. */
+    private static Sort sorting(DocumentFilter f) {
+        Sort.Direction direction = "asc".equals(f.order()) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort byId = Sort.by(direction, "id");
+        return f.sort() == null ? byId : Sort.by(new Sort.Order(direction, f.sort()).nullsLast()).and(byId);
     }
 
     @Transactional(readOnly = true)
@@ -81,12 +108,18 @@ public class DocumentService {
     public DocumentResponse update(Caller caller, long id, DocumentRequest req) {
         validate(req);
         DocumentResponse updated = tx.execute(s -> {
-            Document existing = findEditableDraft(caller, id);
+            Document existing = lockEditableDraft(caller, id);
             validateDossierChange(caller, existing.getDossierId(), req.dossierId());
             Document d = save(apply(existing, req));
             record(d, HistoryAction.UPDATE, DocumentStatus.DRAFT, caller);
             return DocumentResponse.from(d);
         });
+        republishEmbeddings(id);
+        return updated;
+    }
+
+    /** ai-service giữ bản sao quyền xem (trạng thái, đơn vị, người duyệt): văn bản đổi thì phải gửi lại, nếu không nó trả lời theo quyền cũ. */
+    void republishEmbeddings(long id) {
         for (Attachment att : attachments.findByDocumentIdAndIsCurrentTrueOrderByIdDesc(id)) {
             if (att.getOcrStatus() == OcrStatus.DONE) {
                 try {
@@ -97,13 +130,12 @@ public class DocumentService {
                 }
             }
         }
-        return updated;
     }
 
     /** Xóa mềm: chỉ đặt deleted_at, dòng và history vẫn còn trong DB. */
     public void delete(Caller caller, long id) {
         tx.executeWithoutResult(s -> {
-            Document d = findEditableDraft(caller, id);
+            Document d = lockEditableDraft(caller, id);
             d.setDeletedAt(Instant.now());
             record(save(d), HistoryAction.DELETE, DocumentStatus.DRAFT, caller);
         });
@@ -114,15 +146,20 @@ public class DocumentService {
 
     /**
      * Quy tắc xem (SRS chưa nêu, đây là mặc định đang áp dụng, đổi ở đúng một chỗ này): bản thảo chỉ owner thấy;
-     * văn bản đã gửi duyệt/công bố thì owner, người cùng đơn vị, người đang là approver, và ADMIN đều thấy. Văn bản đã xóa mềm không ai thấy.
+     * văn bản đã gửi duyệt/công bố thì owner, người cùng đơn vị, người đang là approver, và ADMIN đều thấy;
+     * công văn đến đang xử lý thì chỉ người đăng ký, Manager của đơn vị, người được giao và ADMIN. Văn bản đã xóa mềm không ai thấy.
      */
     private static Specification<Document> visibleTo(Caller c) {
         return (root, query, cb) -> {
             var mine = cb.equal(root.get("ownerId"), c.id());
-            var sent = cb.notEqual(root.get("status"), DocumentStatus.DRAFT);
-            var allowed = c.isAdmin() ? sent : cb.and(sent, cb.or(
-                    cb.equal(root.get("departmentId"), c.departmentId()),
-                    cb.equal(root.get("currentApproverId"), c.id())));
+            var notDraft = cb.notEqual(root.get("status"), DocumentStatus.DRAFT);
+            var processing = root.get("status").in(DocumentStatus.incomingProcessing());
+            var sameDepartment = cb.equal(root.get("departmentId"), c.departmentId());
+            var allowed = c.isAdmin() ? notDraft : cb.or(
+                    cb.and(notDraft, cb.not(processing),
+                            cb.or(sameDepartment, cb.equal(root.get("currentApproverId"), c.id()))),
+                    cb.and(processing, cb.or(cb.equal(root.get("assigneeId"), c.id()),
+                            "MANAGER".equals(c.role()) ? sameDepartment : cb.disjunction())));
             return cb.and(cb.isNull(root.get("deletedAt")), cb.or(mine, allowed));
         };
     }
@@ -131,29 +168,67 @@ public class DocumentService {
         return (root, query, cb) -> value == null ? cb.conjunction() : cb.equal(root.get(field), value);
     }
 
+    /** Công văn đến chưa hoàn thành và đã qua hạn. */
+    static Specification<Document> overdue() {
+        return (root, query, cb) -> cb.and(
+                root.get("status").in(DocumentStatus.NEW, DocumentStatus.ASSIGNED, DocumentStatus.PROCESSING),
+                cb.lessThan(root.<Instant>get("dueAt"), Instant.now()));
+    }
+
+    /** Ngày của văn bản: ngày ban hành, chưa có thì ngày đến, chưa có nữa thì ngày tạo (theo giờ VN). */
+    private static Specification<Document> datedBetween(LocalDate from, LocalDate to) {
+        return (root, query, cb) -> {
+            if (from == null && to == null) {
+                return cb.conjunction();
+            }
+            LocalDate first = from == null ? LocalDate.of(1900, 1, 1) : from;
+            LocalDate last = to == null ? LocalDate.of(9999, 12, 30) : to;
+            var issued = root.<LocalDate>get("issueDate");
+            var received = root.<LocalDate>get("receivedDate");
+            var created = root.<Instant>get("createdAt");
+            return cb.or(
+                    cb.and(cb.isNotNull(issued), cb.between(issued, first, last)),
+                    cb.and(cb.isNull(issued), cb.isNotNull(received), cb.between(received, first, last)),
+                    cb.and(cb.isNull(issued), cb.isNull(received),
+                            cb.greaterThanOrEqualTo(created, first.atStartOfDay(ZONE).toInstant()),
+                            cb.lessThan(created, last.plusDays(1).atStartOfDay(ZONE).toInstant())));
+        };
+    }
+
     private static Specification<Document> matchesKeyword(String keyword) {
         return (root, query, cb) -> {
             if (keyword == null || keyword.isBlank()) {
                 return cb.conjunction();
             }
-            // ponytail: upgrade LIKE scan on ocr_text to PostgreSQL GIN tsvector/pg_trgm index when corpus exceeds ~50k attachments
-            String pattern = "%" + escapeLike(keyword.trim().toLowerCase(Locale.ROOT)) + "%";
+            // ponytail: quét LIKE; thêm index pg_trgm trên cột đã bỏ dấu khi kho vượt ~50k tệp
+            String pattern = "%" + escapeLike(fold(keyword.trim())) + "%";
             Subquery<Long> ocrSub = query.subquery(Long.class);
             Root<Attachment> attRoot = ocrSub.from(Attachment.class);
             ocrSub.select(attRoot.get("id")).where(
                     cb.equal(attRoot.get("documentId"), root.get("id")),
                     cb.isTrue(attRoot.get("isCurrent")),
                     cb.equal(attRoot.get("ocrStatus"), OcrStatus.DONE),
-                    cb.isNotNull(attRoot.get("ocrText")),
-                    cb.like(cb.lower(attRoot.get("ocrText")), pattern, '\\'));
-            return cb.or(
-                    cb.like(cb.lower(root.get("summary")), pattern, '\\'),
-                    cb.and(cb.isNotNull(root.get("docNumber")),
-                            cb.like(cb.lower(root.get("docNumber")), pattern, '\\')),
-                    cb.and(cb.isNotNull(root.get("incomingNumber")),
-                            cb.like(cb.lower(root.get("incomingNumber")), pattern, '\\')),
-                    cb.exists(ocrSub));
+                    cb.like(attRoot.get("ocrSearch"), pattern, '\\'));
+            var matches = new ArrayList<Predicate>();
+            for (String field : List.of("summary", "docNumber", "incomingNumber", "originalNumber", "sender")) {
+                matches.add(cb.like(folded(cb, root.get(field)), pattern, '\\'));
+            }
+            matches.add(cb.exists(ocrSub));
+            return cb.or(matches.toArray(Predicate[]::new));
         };
+    }
+
+    /** Chữ thường, bỏ dấu tiếng Việt, ngay trong câu truy vấn (translate() có ở cả PostgreSQL và H2). Chữ OCR dài thì dùng cột ocr_search. */
+    private static Expression<String> folded(CriteriaBuilder cb, Expression<String> value) {
+        return cb.function("translate", String.class, cb.lower(value), cb.literal(ACCENTED), cb.literal(PLAIN));
+    }
+
+    private static String fold(String text) {
+        String lower = Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        for (int i = 0; i < ACCENTED.length(); i++) {
+            lower = lower.replace(ACCENTED.charAt(i), PLAIN.charAt(i));
+        }
+        return lower;
     }
 
     public static String escapeLike(String raw) {
@@ -172,6 +247,43 @@ public class DocumentService {
 
     public Document requireEditableDraft(Caller caller, long id) {
         return findEditableDraft(caller, id);
+    }
+
+    /**
+     * Mọi thao tác ghi trên văn bản có sẵn phải đi qua đây (gọi trong transaction): khóa dòng trước rồi mới đọc trạng thái.
+     * Không khóa thì một lần sửa chạy song song với trình duyệt/công bố sẽ ghi đè trạng thái và số hiệu.
+     */
+    Document lockVisible(Caller caller, long id) {
+        documents.lockById(id);
+        return findVisible(caller, id);
+    }
+
+    /** Như requireEditableDraft nhưng khóa dòng; chỉ gọi trong transaction. */
+    Document lockEditableDraft(Caller caller, long id) {
+        documents.lockById(id);
+        return findEditableDraft(caller, id);
+    }
+
+    /**
+     * Chạy một thao tác ghi trong transaction rồi gửi lại embed. US31: chờ khóa quá lâu (lock_timeout) thì rollback,
+     * văn bản giữ nguyên trạng thái và người gọi được báo thử lại.
+     */
+    DocumentResponse inTransaction(Supplier<DocumentResponse> work) {
+        DocumentResponse done;
+        try {
+            done = tx.execute(s -> work.get());
+        } catch (DataAccessException e) {
+            if (!isLockTimeout(e)) throw e;
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The document or number counter is busy, please try again", e);
+        }
+        republishEmbeddings(done.id()); // sau commit: ai-service phải bỏ quyền xem cũ, nhất là khi thu hồi
+        return done;
+    }
+
+    /** Qua JPA thì Spring dịch được; qua JdbcTemplate (bộ đếm) lỗi lock_timeout của PostgreSQL không được dịch, phải xét SQLState. */
+    private static boolean isLockTimeout(DataAccessException e) {
+        return e instanceof PessimisticLockingFailureException
+                || (e.getMostSpecificCause() instanceof SQLException sql && "55P03".equals(sql.getSQLState()));
     }
 
     /** Không thấy được thì 404 (không lộ văn bản có tồn tại hay không). */
@@ -252,8 +364,14 @@ public class DocumentService {
 
     /** Ghi một dòng history; to_status là trạng thái sau thao tác (bản thảo vẫn là DRAFT, xóa mềm không đổi trạng thái). */
     private void record(Document d, HistoryAction action, DocumentStatus from, Caller actor) {
+        record(d, action, from, actor, null, null, d.getDocNumber());
+    }
+
+    void record(Document d, HistoryAction action, DocumentStatus from, Caller actor,
+                Integer stepOrder, String comment, String docNumberSnapshot) {
         histories.save(DocumentHistory.builder().documentId(d.getId()).action(action)
-                .fromStatus(from).toStatus(d.getStatus()).actorId(actor.id()).build());
+                .fromStatus(from).toStatus(d.getStatus()).actorId(actor.id())
+                .stepOrder(stepOrder).comment(comment).docNumberSnapshot(docNumberSnapshot).build());
     }
 
     private static ResponseStatusException badRequest(String message) {
