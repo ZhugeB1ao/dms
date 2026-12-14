@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Công văn đến: đăng ký (cấp số đến) → giao → nhận → hoàn thành; chưa hoàn thành thì Manager giao lại được. Thứ tự kiểm tra như quy trình duyệt:
+ * Công văn đến: đăng ký (cấp số đến) → giao → nhận → hoàn thành; chưa hoàn thành thì Manager hoặc Admin giao lại được. Thứ tự kiểm tra như quy trình duyệt:
  * xem được (404) → đúng người (403) → đúng trạng thái (409) → dữ liệu (400).
  */
 @Service
@@ -59,7 +59,6 @@ public class IncomingService {
 
     /** Đẩy tệp lên kho trước rồi mới mở transaction, để không giữ khóa bộ đếm trong lúc tải tệp. */
     public DocumentResponse register(Caller caller, String registration, MultipartFile file) {
-        if (!"MANAGER".equals(caller.role())) throw error(HttpStatus.FORBIDDEN, "Only a Manager can register incoming documents");
         RegisterIncomingRequest req = parts.read("registration", registration, RegisterIncomingRequest.class);
         requireActive(CatalogClient.Type.DOC_TYPE, req.documentTypeId());
         requireActive(CatalogClient.Type.URGENCY, req.urgencyId());
@@ -186,9 +185,10 @@ public class IncomingService {
         if (d.getRegisterNumber() == null) throw error(HttpStatus.CONFLICT, "Not a registered incoming document");
     }
 
+    /** US26: Manager của đơn vị tiếp nhận, Admin cũng được. */
     private static void requireDepartmentManager(Caller caller, Document d) {
-        if (!"MANAGER".equals(caller.role()) || caller.departmentId() != d.getDepartmentId()) {
-            throw error(HttpStatus.FORBIDDEN, "Only a Manager of the document's department can assign it");
+        if (!caller.isAdmin() && (!"MANAGER".equals(caller.role()) || caller.departmentId() != d.getDepartmentId())) {
+            throw error(HttpStatus.FORBIDDEN, "Only an Admin, or a Manager of the document's department, can assign it");
         }
     }
 

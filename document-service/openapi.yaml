@@ -31,8 +31,8 @@ tags:
 - name: Incoming
   description: |-
     Công văn đến: NEW --assign--> ASSIGNED --accept--> PROCESSING --complete--> COMPLETED (sai thứ tự trả 409).
-    Manager của đơn vị đăng ký và giao; chỉ người được giao nhận và hoàn thành. Người xem được: Manager của đơn vị,
-    người được giao, người đăng ký và ADMIN.
+    Ai cũng đăng ký được, văn bản thuộc đơn vị người đăng ký. Manager của đơn vị hoặc ADMIN giao; chỉ người được giao
+    nhận và hoàn thành. Người xem được: Manager của đơn vị, người được giao, người đăng ký và ADMIN.
 - name: Templates
   description: "Mẫu văn bản: Admin thêm, sửa, ngưng dùng; người dùng tạo Bản thảo\
     \ từ mẫu (mẫu gốc không đổi)"
@@ -1098,14 +1098,15 @@ paths:
           description: "Thiếu người nhận, hướng dẫn, kết quả hoặc hạn trước ngày nhậ\
             n"
         "403":
-          description: Không phải Manager của đơn vị (giao) hoặc người được giao
+          description: "Không phải Manager của đơn vị hoặc Admin (giao), hoặc khô\
+            ng phải người được giao"
         "409":
           description: Sai thứ tự trạng thái
   /api/documents/incoming/register:
     post:
       tags:
       - Incoming
-      summary: "Đăng ký công văn đến và cấp số đến (Manager). multipart: trường registration\
+      summary: "Đăng ký công văn đến và cấp số đến. multipart: trường registration\
         \ (JSON) và file scan tùy chọn"
       operationId: register
       parameters:
@@ -1133,14 +1134,12 @@ paths:
         "400":
           description: "Thiếu trường, danh mục/cơ quan gửi không hoạt động, hạn trư\
             ớc ngày nhận"
-        "403":
-          description: Không phải Manager
   /api/documents/{id}/incoming/assignees:
     get:
       tags:
       - Incoming
       summary: "Nhân viên đang hoạt động của đơn vị, để giao hoặc giao lại công vă\
-        n chưa hoàn thành (Manager của đơn vị)"
+        n chưa hoàn thành (Manager của đơn vị hoặc Admin)"
       operationId: assignees
       parameters:
       - name: id

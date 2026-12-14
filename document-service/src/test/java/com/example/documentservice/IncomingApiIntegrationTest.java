@@ -218,12 +218,15 @@ class IncomingApiIntegrationTest {
     // ── Đăng ký ────────────────────────────────────────────────────────────────
 
     @Test
-    void register_onlyManager() throws Exception {
-        for (User u : new User[]{User.STAFF, User.ADMIN}) {
-            register(u, REGISTRATION, scan()).andExpect(status().isForbidden());
-        }
-        assertThat(documents.count()).isZero();
-        verify(storage, never()).put(anyString(), anyString(), any(), anyLong(), anyString());
+    void register_anyRole_inOwnDepartment_thenItsManagerOrAdminAssigns() throws Exception {
+        long byStaff = id(register(User.STAFF, REGISTRATION, scan()).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.departmentId").value(1)));
+        register(User.ADMIN, REGISTRATION, null).andExpect(status().isCreated()).andExpect(jsonPath("$.departmentId").value(9));
+
+        view(User.STAFF, byStaff).andExpect(status().isOk());
+        transition(User.STAFF, byStaff, assign(User.COLLEAGUE)).andExpect(status().isForbidden()); // đăng ký không kèm quyền giao
+        mvc.perform(as(User.ADMIN, get("/api/documents/{id}/incoming/assignees", byStaff))).andExpect(status().isOk());
+        transition(User.ADMIN, byStaff, assign(User.COLLEAGUE)).andExpect(status().isOk());
     }
 
     @Test
@@ -266,7 +269,6 @@ class IncomingApiIntegrationTest {
         transition(User.MANAGER, id, ACCEPT).andExpect(status().isForbidden());
         transition(User.STAFF, id, assign(User.STAFF)).andExpect(status().isNotFound());
         transition(User.OTHER_MANAGER, id, assign(User.STAFF)).andExpect(status().isNotFound());
-        transition(User.ADMIN, id, assign(User.STAFF)).andExpect(status().isForbidden()); // chỉ Manager được giao việc
 
         transition(User.MANAGER2, id, assign(User.STAFF)).andExpect(status().isOk());
         transition(User.STAFF, id, assign(User.COLLEAGUE)).andExpect(status().isForbidden());
