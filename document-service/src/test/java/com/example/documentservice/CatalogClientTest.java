@@ -36,7 +36,8 @@ class CatalogClientTest {
             // Dạng thật của CategoryResponse (có thêm trường mà client không dùng)
             byte[] body = """
                     [{"id":1,"type":"URGENCY","code":"KHAN","name":"Khẩn","symbol":"K","isActive":true},
-                     {"id":3,"type":"URGENCY","code":"HOA_TOC","name":"Hỏa tốc","symbol":"HT","isActive":true}]
+                     {"id":3,"type":"URGENCY","code":"HOA_TOC","name":"Hỏa tốc","symbol":"HT","isActive":true},
+                     {"id":4,"type":"DOC_TYPE","code":"BB","name":"Biên bản","symbol":null,"isActive":true}]
                     """.getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
             ex.sendResponseHeaders(status, body.length);
@@ -60,6 +61,14 @@ class CatalogClientTest {
         assertThat(lastAuth).isEqualTo("Bearer tok");
         assertThat(lastRoleHeader).isNull();
         assertThat(lastSecretHeader).isNull();
+    }
+
+    @Test
+    void docTypeSymbol_fallsBackToCode_andIsEmptyWhenNotActive() {
+        assertThat(client.docTypeSymbol(3)).contains("HT");
+        assertThat(client.docTypeSymbol(4)).contains("BB");
+        assertThat(client.docTypeSymbol(2)).isEmpty();
+        assertThat(lastQuery).isEqualTo("type=DOC_TYPE");
     }
 
     @Test
