@@ -1,6 +1,7 @@
 package com.example.accountservice.repository;
 
 import com.example.accountservice.entity.User;
+import com.example.accountservice.entity.UserRole;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -8,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
@@ -21,6 +23,9 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 
     @Query("select count(u) > 0 from User u where u.departmentId = :departmentId and u.isActive = true")
     boolean existsActiveByDepartmentId(@Param("departmentId") long departmentId);
+
+    @Query("select u from User u where u.departmentId = :departmentId and u.role = :role and u.isActive = true order by u.username")
+    List<User> findActive(@Param("departmentId") long departmentId, @Param("role") UserRole role);
 
     // Hai lệnh dưới là UPDATE nguyên tử, chỉ đụng đúng các cột này: ghi xong sau khi đã gọi auth-service băm mật khẩu mà không
     // giữ kết nối DB lúc chờ mạng, và không ghi đè thay đổi đồng thời ở cột khác (vd is_active). Trả về số dòng đã cập nhật (0 = không có id).

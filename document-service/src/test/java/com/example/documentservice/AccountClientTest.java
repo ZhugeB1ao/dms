@@ -3,6 +3,8 @@ package com.example.documentservice;
 import com.example.accountservice.grpc.AccountInfo;
 import com.example.accountservice.grpc.AccountInternalServiceGrpc;
 import com.example.accountservice.grpc.GetAccountRequest;
+import com.example.accountservice.grpc.ListActiveAccountsRequest;
+import com.example.accountservice.grpc.ListActiveAccountsResponse;
 import com.example.documentservice.client.AccountClient;
 import io.grpc.Status;
 import io.grpc.inprocess.InProcessChannelBuilder;
@@ -29,6 +31,13 @@ class AccountClientTest {
                 out.onError((r.getId() == 500 ? Status.INTERNAL : Status.NOT_FOUND).asRuntimeException());
             }
         }
+
+        @Override
+        public void listActiveAccounts(ListActiveAccountsRequest r, StreamObserver<ListActiveAccountsResponse> out) {
+            out.onNext(ListActiveAccountsResponse.newBuilder()
+                    .addAccounts(AccountInfo.newBuilder().setId(7).setUsername(r.getRole() + "@" + r.getDepartmentId())).build());
+            out.onCompleted();
+        }
     }
 
     @Test
@@ -41,9 +50,11 @@ class AccountClientTest {
 
             assertThat(client.find(1)).hasValueSatisfying(a -> assertThat(a.getRole()).isEqualTo("MANAGER"));
             assertThat(client.find(2)).isEmpty();
+            assertThat(client.listActive(2, "EMPLOYEE")).extracting(AccountInfo::getUsername).containsExactly("EMPLOYEE@2");
             assertUnavailable(() -> client.find(500));
             server.shutdownNow();
             assertUnavailable(() -> client.find(1));
+            assertUnavailable(() -> client.listActive(2, "EMPLOYEE"));
         } finally {
             channel.shutdownNow();
             server.shutdownNow();

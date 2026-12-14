@@ -1,6 +1,8 @@
 package com.example.accountservice.grpc;
 
 import com.example.accountservice.entity.User;
+import com.example.accountservice.entity.UserRole;
+import com.example.accountservice.repository.UserRepository;
 import com.example.accountservice.service.AccountService;
 import io.grpc.stub.StreamObserver;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +16,7 @@ import net.devh.boot.grpc.server.service.GrpcService;
 @RequiredArgsConstructor
 public class AccountGrpcService extends AccountInternalServiceGrpc.AccountInternalServiceImplBase {
     private final AccountService accounts;
+    private final UserRepository users;
 
     @Override
     public void getCredentials(GetCredentialsRequest req, StreamObserver<Credentials> out) {
@@ -30,6 +33,14 @@ public class AccountGrpcService extends AccountInternalServiceGrpc.AccountIntern
     public void bumpTokenVersion(BumpTokenVersionRequest req, StreamObserver<BumpTokenVersionResponse> out) {
         accounts.bumpTokenVersion(req.getId());
         reply(out, BumpTokenVersionResponse.getDefaultInstance());
+    }
+
+    @Override
+    public void listActiveAccounts(ListActiveAccountsRequest req, StreamObserver<ListActiveAccountsResponse> out) {
+        reply(out, ListActiveAccountsResponse.newBuilder()
+                .addAllAccounts(users.findActive(req.getDepartmentId(), UserRole.valueOf(req.getRole())).stream()
+                        .map(AccountGrpcService::toInfo).toList())
+                .build());
     }
 
     private static <T> void reply(StreamObserver<T> out, T value) {

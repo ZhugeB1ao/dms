@@ -13,6 +13,17 @@ service AccountInternalService {
   rpc GetAccount (GetAccountRequest) returns (AccountInfo);
   // Đăng xuất hoặc phát hiện refresh token bị dùng lại: hủy mọi phiên của người dùng.
   rpc BumpTokenVersion (BumpTokenVersionRequest) returns (BumpTokenVersionResponse);
+  // document-service: tài khoản đang hoạt động của một phòng ban theo vai trò, để chọn người xử lý công văn đến.
+  rpc ListActiveAccounts (ListActiveAccountsRequest) returns (ListActiveAccountsResponse);
+}
+
+message ListActiveAccountsRequest {
+  int64 department_id = 1;
+  string role = 2;
+}
+
+message ListActiveAccountsResponse {
+  repeated AccountInfo accounts = 1;
 }
 
 message GetCredentialsRequest {

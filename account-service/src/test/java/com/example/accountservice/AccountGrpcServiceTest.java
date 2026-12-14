@@ -75,6 +75,23 @@ class AccountGrpcServiceTest {
     }
 
     @Test
+    void listActiveAccounts_onlyActiveOfThatDepartmentAndRole_sortedByUsername() {
+        save("zoe", 4L, UserRole.EMPLOYEE, true);
+        save("amy", 4L, UserRole.EMPLOYEE, true);
+        save("off", 4L, UserRole.EMPLOYEE, false);
+        save("far", 5L, UserRole.EMPLOYEE, true);
+
+        var found = stub.listActiveAccounts(ListActiveAccountsRequest.newBuilder().setDepartmentId(4).setRole("EMPLOYEE").build());
+
+        assertThat(found.getAccountsList()).extracting(AccountInfo::getUsername).containsExactly("amy", "zoe");
+    }
+
+    private void save(String name, long department, UserRole role, boolean active) {
+        users.save(User.builder().username(name).email(name + "@hsu.edu.vn").passwordHash("x")
+                .departmentId(department).role(role).isActive(active).build());
+    }
+
+    @Test
     void getAccount_reflectsLatestStateAndUnknownIsNotFound() {
         assertThat(stub.getAccount(GetAccountRequest.newBuilder().setId(id).build()).getUsername()).isEqualTo("bob");
 
