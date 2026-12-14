@@ -47,7 +47,8 @@ public class AuthGrpcService extends TokenValidationServiceImplBase {
                             .setUserId(user.getId())
                             .setUsername(user.getUsername())
                             .setRole(user.getRole())
-                            .setDepartmentId(user.getDepartmentId());
+                            .setDepartmentId(user.getDepartmentId())
+                            .setMustChangePassword(user.getMustChangePassword());
                 }
             }
         } catch (ResponseStatusException e) {

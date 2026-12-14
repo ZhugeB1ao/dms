@@ -21,4 +21,5 @@ message TokenValidationResponse {
   string role = 4;
   int64 department_id = 5;
   string error_message = 6;
+  bool must_change_password = 7;
 }

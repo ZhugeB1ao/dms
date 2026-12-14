@@ -119,6 +119,7 @@ class AuthFlowIntegrationTest {
         assertThat(v.getUsername()).isEqualTo("bob");
         assertThat(v.getRole()).isEqualTo("USER");
         assertThat(v.getDepartmentId()).isEqualTo(2);
+        assertThat(v.getMustChangePassword()).isTrue(); // gateway dựa vào cờ này để chặn API khác
         assertThat(refreshTokens.count()).isEqualTo(1);
     }
 

@@ -9,6 +9,7 @@ export interface RawUser {
   role?: Role
   roles?: Role[]
   departmentId?: string | number | null
+  mustChangePassword?: boolean
 }
 
 export interface LoginResult {
@@ -31,6 +32,7 @@ export function normalizeUser(raw: RawUser): User {
     ...(raw.email ? { email: raw.email } : {}),
     displayName: raw.displayName || raw.username || raw.email || String(raw.id),
     roles,
+    ...(raw.mustChangePassword ? { mustChangePassword: true } : {}),
     departmentId:
       raw.departmentId !== undefined && raw.departmentId !== null
         ? String(raw.departmentId)
@@ -49,8 +51,6 @@ export const authApi = {
       .then((r) => normalizeUser(r.data)),
   logout: (refreshToken?: string | null) =>
     authHttp.post('/auth/logout', refreshToken ? { refreshToken } : {}),
-  forgot: (values: Record<string, unknown>, signal?: AbortSignal) =>
-    authHttp.post('/auth/forgot-password', values, { signal }),
   change: (values: Record<string, unknown>, signal?: AbortSignal) =>
     api.post('/accounts/me/change-password', values, { signal }),
 }

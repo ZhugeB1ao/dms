@@ -28,7 +28,7 @@ afterEach(() => {
   session.clear()
 })
 
-it('matches auth-service schemas for username login, me, refresh, recovery, errors and logout', async () => {
+it('matches auth-service schemas for username login, me, refresh, errors and logout', async () => {
   const credentials = { username: 'employee', password: 'Demo12345!' }
   valid('LoginRequest', credentials)
   const login = await authHttp.post('/auth/login', credentials)
@@ -39,14 +39,6 @@ it('matches auth-service schemas for username login, me, refresh, recovery, erro
     refreshToken: login.data.refreshToken,
   })
   valid('AuthResult', refreshed.data)
-  valid(
-    'Message',
-    (
-      await authHttp.post('/auth/forgot-password', {
-        email: 'employee@demo.test',
-      })
-    ).data,
-  )
   try {
     await authHttp.post('/auth/login', { ...credentials, password: 'bad' })
   } catch (error) {

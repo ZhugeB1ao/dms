@@ -50,6 +50,9 @@ function Guard({ roles }: { roles: Role[] }) {
         }}
       />
     )
+  // The gateway refuses every other call until the temporary password is replaced.
+  if (auth.user.mustChangePassword && location.pathname !== '/change-password')
+    return <Navigate replace to="/change-password" />
   if (!canAccess(auth.user, roles)) return <Navigate replace to="/403" />
   return <Outlet />
 }
@@ -63,10 +66,6 @@ export default function AppRouter() {
         <Route
           path="login"
           element={<AccountPage key="login" mode="login" />}
-        />
-        <Route
-          path="forgot-password"
-          element={<AccountPage key="forgot" mode="forgot" />}
         />
         {routes.map((route) => (
           <Route key={route.path} element={<Guard roles={route.roles} />}>

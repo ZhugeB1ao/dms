@@ -51,14 +51,49 @@ it('ignores a slow login after leaving the login page', async () => {
     }),
   )
   const user = userEvent.setup()
-  renderPage()
+  function Leave() {
+    const navigate = useNavigate()
+    return <button onClick={() => navigate('/nowhere')}>Leave</button>
+  }
+  render(
+    <MemoryRouter initialEntries={['/login']}>
+      <AuthProvider>
+        <AppRouter />
+        <Leave />
+      </AuthProvider>
+    </MemoryRouter>,
+  )
   await user.type(screen.getByRole('textbox', { name: 'Username' }), 'employee')
   const loginForm = within(screen.getByRole('region', { name: 'Log in' }))
   await user.type(loginForm.getByLabelText('Password'), 'Demo12345!')
   await user.click(loginForm.getByRole('button', { name: 'Log in' }))
-  await user.click(screen.getByRole('link', { name: 'Forgot password?' }))
+  await user.click(screen.getByRole('button', { name: 'Leave' }))
   await new Promise((resolve) => setTimeout(resolve, 200))
   expect(session.token).toBeNull()
+})
+
+it('sends a user with a temporary password to Change password', async () => {
+  server.use(
+    http.get('/api/accounts/me', () =>
+      HttpResponse.json({
+        id: 3,
+        username: 'employee',
+        role: 'EMPLOYEE',
+        departmentId: 1,
+        mustChangePassword: true,
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  renderPage('/documents')
+  await screen.findByRole('heading', { name: 'Log in' })
+  await user.type(screen.getByRole('textbox', { name: 'Username' }), 'employee')
+  const loginForm = within(screen.getByRole('region', { name: 'Log in' }))
+  await user.type(loginForm.getByLabelText('Password'), 'Demo12345!')
+  await user.click(loginForm.getByRole('button', { name: 'Log in' }))
+  expect(
+    await screen.findByRole('heading', { name: 'Change password' }),
+  ).toBeVisible()
 })
 
 it('logs Employee in via username + /auth/me with scoped menu and logs out', async () => {

@@ -850,18 +850,6 @@ export const coreHandlers = [
     }
     return HttpResponse.json({ message: 'Logged out successfully.' })
   }),
-  http.post(`${base}/auth/forgot-password`, async ({ request }) => {
-    const { email } = (await request.json()) as { email?: unknown }
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-      return fail(422, 'VALIDATION', 'Enter a valid email address.')
-    return HttpResponse.json(
-      {
-        message:
-          'If an account exists for this email, your recovery request will be processed.',
-      },
-      { status: 202 },
-    )
-  }),
   ...['/auth/change-password', '/accounts/me/change-password'].map((path) =>
     http.post(`${base}${path}`, async ({ request }) => {
       const user = userFor(request)

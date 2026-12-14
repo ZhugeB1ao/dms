@@ -1,10 +1,12 @@
 package com.example.accountservice;
 
+import com.example.accountservice.client.DepartmentClient;
 import com.example.accountservice.client.PasswordClient;
 import com.example.accountservice.config.GatewayIdentity;
 import com.example.accountservice.entity.User;
 import com.example.accountservice.entity.UserRole;
 import com.example.accountservice.repository.UserRepository;
+import com.example.accountservice.service.AccountService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -29,6 +32,8 @@ class AccountApiIntegrationTest {
     @Autowired UserRepository users;
     // auth-service (băm mật khẩu) được giả: "enc(x)" là hash của mật khẩu x
     @MockitoBean PasswordClient passwords;
+    @MockitoBean DepartmentClient departments;
+    @Autowired AccountService accountService;
 
     long adminId;
 
@@ -36,6 +41,7 @@ class AccountApiIntegrationTest {
     void seed() {
         when(passwords.encode(anyString())).thenAnswer(i -> "enc(" + i.getArgument(0) + ")");
         when(passwords.matches(anyString(), anyString())).thenAnswer(i -> ("enc(" + i.getArgument(0) + ")").equals(i.getArgument(1)));
+        when(departments.isActive(anyLong())).thenReturn(true);
         users.deleteAll();
         adminId = users.save(user("admin", "admin@hsu.edu.vn", 1L, UserRole.ADMIN, true)).getId();
     }
@@ -244,6 +250,46 @@ class AccountApiIntegrationTest {
         mvc.perform(asAdmin(get("/api/accounts")).param("departmentId", "2").param("role", "EMPLOYEE").param("active", "true"))
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].username").value("emp2"));
+    }
+
+    @Test
+    void list_filtersByKeywordInUsernameOrEmail_literally() throws Exception {
+        users.save(user("tran_van", "tv@hsu.edu.vn", 2L, UserRole.EMPLOYEE, true));
+        users.save(user("tranXvan", "other@hsu.edu.vn", 2L, UserRole.EMPLOYEE, true));
+
+        mvc.perform(asAdmin(get("/api/accounts")).param("keyword", "  TRAN_ ")) // "_" là ký tự thường, không phải wildcard
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].username").value("tran_van"));
+        mvc.perform(asAdmin(get("/api/accounts")).param("keyword", "other@"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(asAdmin(get("/api/accounts")).param("keyword", ""))
+                .andExpect(jsonPath("$.totalElements").value(3));
+    }
+
+    @Test
+    void twoAdminsDeactivatingEachOtherAtOnce_alwaysLeaveOne() throws Exception {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            users.deleteAll();
+            long a = users.save(user("a" + attempt, "a@hsu.edu.vn", 1L, UserRole.ADMIN, true)).getId();
+            long b = users.save(user("b" + attempt, "b@hsu.edu.vn", 1L, UserRole.ADMIN, true)).getId();
+            var start = new java.util.concurrent.CyclicBarrier(2);
+            var threads = java.util.List.of(deactivate(start, b, a), deactivate(start, a, b));
+            threads.forEach(Thread::start);
+            for (Thread t : threads) t.join();
+
+            assertThat(users.findAll().stream().filter(User::isActive)).hasSize(1);
+        }
+    }
+
+    private Thread deactivate(java.util.concurrent.CyclicBarrier start, long target, long caller) {
+        return new Thread(() -> {
+            try {
+                start.await();
+                accountService.setActive(target, false, caller);
+            } catch (Exception expectedForTheLoser) {
+                // bị chặn "last active admin"
+            }
+        });
     }
 
     @Test

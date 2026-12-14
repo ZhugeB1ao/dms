@@ -22,18 +22,20 @@ import org.springframework.web.bind.annotation.*;
 public class AccountController {
     private final AccountService accounts;
 
-    @Operation(summary = "Danh sách tài khoản (phân trang, sắp xếp theo id), lọc theo đơn vị / role / trạng thái")
+    @Operation(summary = "Danh sách tài khoản (phân trang, sắp xếp theo id), lọc theo đơn vị / role / trạng thái; keyword tìm trong username và email")
     @GetMapping
     public PageResponse<AccountResponse> list(
             @RequestParam(required = false) Long departmentId,
             @RequestParam(required = false) UserRole role,
             @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return accounts.list(departmentId, role, active, page, size);
+        return accounts.list(departmentId, role, active, keyword, page, size);
     }
 
     @Operation(summary = "Tạo tài khoản với mật khẩu tạm; người dùng bị buộc đổi mật khẩu ở lần đăng nhập đầu")
+    @ApiResponse(responseCode = "400", description = "Đơn vị không tồn tại hoặc đã ngưng dùng", content = @Content)
     @ApiResponse(responseCode = "409", description = "Trùng username hoặc email", content = @Content)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -77,7 +79,7 @@ public class AccountController {
 
     @SelfService
     @Operation(summary = "Tự đổi mật khẩu (mọi role); xóa cờ mustChangePassword")
-    @ApiResponse(responseCode = "400", description = "Sai mật khẩu hiện tại hoặc mật khẩu mới không hợp lệ", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Sai mật khẩu hiện tại, hoặc mật khẩu mới không hợp lệ hay trùng mật khẩu cũ", content = @Content)
     @PostMapping("/me/change-password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@Valid @RequestBody ChangePasswordRequest req,

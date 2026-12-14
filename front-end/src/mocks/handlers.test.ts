@@ -96,17 +96,6 @@ it('changes password, revokes session, rejects old password and accepts new pass
   ).toBe(200)
 })
 
-it('responds neutrally to known and unknown recovery emails', async () => {
-  const known = await authHttp.post('/auth/forgot-password', {
-    email: 'employee@demo.test',
-  })
-  const unknown = await authHttp.post('/auth/forgot-password', {
-    email: 'nobody@example.com',
-  })
-  expect(known.status).toBe(202)
-  expect(unknown.data).toEqual(known.data)
-})
-
 it('cho phép ADMIN quản lý danh mục và chặn MANAGER / EMPLOYEE với 403 Forbidden', async () => {
   await login('manager')
   await expect(api.get('/categories')).rejects.toMatchObject({

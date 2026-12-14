@@ -1,14 +1,22 @@
-import { beforeAll, afterAll, afterEach, expect, it } from 'vitest'
+import { beforeAll, afterAll, afterEach, expect, it, vi } from 'vitest'
 import { http, HttpResponse, delay } from 'msw'
 import { setupServer } from 'msw/node'
 import { env } from '@/config/env.ts'
-import { api, authHttp, backendHttp, session } from '@/shared/api/http.ts'
+import {
+  api,
+  authHttp,
+  backendHttp,
+  refreshSession,
+  session,
+} from '@/shared/api/http.ts'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
 afterEach(() => {
   server.resetHandlers()
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(navigator, 'locks')
   session.clear()
 })
 
@@ -144,4 +152,29 @@ it('auto-refreshes expired JWT on backendHttp for master data endpoints', async 
     'Bearer eyJhbGciOiJIUzI1NiJ9.expired.jwt',
     'Bearer eyJhbGciOiJIUzI1NiJ9.fresh.jwt',
   ])
+})
+
+it('spends the refresh token that is current once this tab holds the lock', async () => {
+  session.set(null, 'old')
+  // While this tab waits for the lock, another tab rotates the shared token.
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: async (_name: string, task: () => Promise<unknown>) => {
+        await Promise.resolve()
+        localStorage.setItem('dms_refresh_token', 'rotated-by-other-tab')
+        return task()
+      },
+    },
+  })
+  const post = vi.spyOn(authHttp, 'post').mockResolvedValue({
+    data: { accessToken: 'access', refreshToken: 'next' },
+  })
+
+  await expect(refreshSession()).resolves.toBe('access')
+
+  expect(post).toHaveBeenCalledWith('/auth/refresh', {
+    refreshToken: 'rotated-by-other-tab',
+  })
+  expect(session.refreshToken).toBe('next')
 })

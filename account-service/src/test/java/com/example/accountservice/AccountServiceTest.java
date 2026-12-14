@@ -1,5 +1,6 @@
 package com.example.accountservice;
 
+import com.example.accountservice.client.DepartmentClient;
 import com.example.accountservice.client.PasswordClient;
 import com.example.accountservice.dto.ChangePasswordRequest;
 import com.example.accountservice.dto.CreateAccountRequest;
@@ -18,6 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -35,11 +38,13 @@ import static org.mockito.Mockito.when;
 class AccountServiceTest {
     @Mock UserRepository users;
     @Mock PasswordClient passwords;
+    @Mock DepartmentClient departments;
     AccountService service;
 
     @BeforeEach
     void setUp() {
-        service = new AccountService(users, passwords);
+        lenient().when(departments.isActive(anyLong())).thenReturn(true);
+        service = new AccountService(users, passwords, departments);
     }
 
     private static CreateAccountRequest createReq() {
@@ -71,6 +76,27 @@ class AccountServiceTest {
         var saved = ArgumentCaptor.forClass(User.class);
         verify(users).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getPasswordHash()).isEqualTo("hash(Temp@1234)"); // hash do auth-service băm, không lưu mật khẩu thô
+    }
+
+    @Test
+    void create_unknownDepartment_400_nothingSaved() {
+        when(departments.isActive(1L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.create(createReq())).satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
+        verify(users, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void update_checksDepartmentOnlyWhenItChanges() {
+        when(users.findById(2L)).thenReturn(Optional.of(existing(2)));
+        when(departments.isActive(anyLong())).thenReturn(false);
+        when(users.updateProfile(2L, "bob@hsu.edu.vn", 1L, "Mới", UserRole.EMPLOYEE)).thenReturn(1);
+
+        assertThatThrownBy(() -> service.update(2, new UpdateAccountRequest("bob@hsu.edu.vn", 9999L, null, UserRole.EMPLOYEE)))
+                .satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
+        // Đơn vị giữ nguyên (dù đã ngưng dùng): vẫn sửa được chức vụ
+        assertThat(service.update(2, new UpdateAccountRequest("bob@hsu.edu.vn", 1L, "Mới", UserRole.EMPLOYEE)).position())
+                .isEqualTo("Mới");
     }
 
     @Test
@@ -148,7 +174,7 @@ class AccountServiceTest {
         assertThatThrownBy(() -> service.update(1L, new UpdateAccountRequest("admin@hsu.edu.vn", 1L, null, UserRole.EMPLOYEE), 1L))
                 .satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
 
-        when(users.countByRoleAndIsActiveTrue(UserRole.ADMIN)).thenReturn(1L);
+        when(users.lockActiveAdmins()).thenReturn(List.of(admin));
         assertThatThrownBy(() -> service.update(1L, new UpdateAccountRequest("admin@hsu.edu.vn", 1L, null, UserRole.EMPLOYEE), 99L))
                 .satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
     }
@@ -198,7 +224,7 @@ class AccountServiceTest {
         var admin = User.builder().id(2L).username("admin2").email("a2@hsu.edu.vn").passwordHash("h")
                 .departmentId(1L).role(UserRole.ADMIN).isActive(true).build();
         when(users.findById(2L)).thenReturn(Optional.of(admin));
-        when(users.countByRoleAndIsActiveTrue(UserRole.ADMIN)).thenReturn(1L);
+        when(users.lockActiveAdmins()).thenReturn(List.of(admin));
 
         assertThatThrownBy(() -> service.setActive(2L, false, 1L)).satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
         verify(users, never()).updateActiveAndBumpTokenVersion(anyLong(), anyBoolean());
@@ -253,6 +279,16 @@ class AccountServiceTest {
                 .satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
         verify(users, never()).updatePassword(anyLong(), any(), anyBoolean(), anyInt());
         verify(passwords, never()).encode(any());
+    }
+
+    @Test
+    void changePassword_sameAsCurrent_400_keepsMustChangeFlag() {
+        when(users.findById(2L)).thenReturn(Optional.of(existing(2)));
+        when(passwords.matches("Old@12345", "hash(Old@12345)")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.changePassword(2, new ChangePasswordRequest("Old@12345", "Old@12345")))
+                .satisfies(t -> assertStatus(t, HttpStatus.BAD_REQUEST));
+        verify(users, never()).updatePassword(anyLong(), any(), anyBoolean(), anyInt());
     }
 
     // ── Cho auth-service ───────────────────────────────────────────────────────
