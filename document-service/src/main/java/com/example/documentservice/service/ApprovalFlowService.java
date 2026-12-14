@@ -1,6 +1,5 @@
 package com.example.documentservice.service;
 
-import com.example.accountservice.grpc.AccountInfo;
 import com.example.documentservice.client.AccountClient;
 import com.example.documentservice.client.CatalogClient;
 import com.example.documentservice.config.Caller;
@@ -56,8 +55,9 @@ public class ApprovalFlowService {
             throw badRequest("Each level needs exactly one of userId or departmentId");
         }
         if (level.userId() != null) {
-            if (accounts.find(level.userId()).filter(AccountInfo::getActive).isEmpty()) {
-                throw badRequest("userId " + level.userId() + " is not an active account");
+            if (accounts.find(level.userId())
+                    .filter(a -> a.getActive() && ("ADMIN".equals(a.getRole()) || "MANAGER".equals(a.getRole()))).isEmpty()) {
+                throw badRequest("userId " + level.userId() + " is not an active Manager or Admin");
             }
         } else if (accounts.listActive(level.departmentId(), "MANAGER").isEmpty()) {
             throw badRequest("departmentId " + level.departmentId() + " has no active Manager");

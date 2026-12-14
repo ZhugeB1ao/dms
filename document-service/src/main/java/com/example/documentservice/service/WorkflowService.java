@@ -59,8 +59,9 @@ public class WorkflowService {
             requireState(d, HistoryAction.SUBMIT);
             List<ApprovalStep> flow = steps.findByDocTypeIdAndDocumentIdIsNullOrderByStepOrder(d.getDocTypeId());
             if (flow.isEmpty()) {
-                if (approver.filter(a -> hasAuthority(a.getRole(), a.getDepartmentId(), d)).isEmpty()) {
-                    throw error(HttpStatus.BAD_REQUEST, "approverId must be an active Admin, or an active Manager of the document's department");
+                if (approver.filter(a -> a.getId() != d.getOwnerId() && hasAuthority(a.getRole(), a.getDepartmentId(), d)).isEmpty()) {
+                    throw error(HttpStatus.BAD_REQUEST,
+                            "approverId must be someone else: an active Admin, or an active Manager of the document's department");
                 }
                 d.setCurrentApproverId(approverId);
             } else {
@@ -90,6 +91,8 @@ public class WorkflowService {
             int level = level(d);
             Optional<ApprovalStep> next = d.getApprovalStep() == null ? Optional.empty() : steps.findByDocumentIdAndStepOrder(id, level + 1);
             boolean publishNow = d.getApprovalStep() != null && next.isEmpty();
+            // Cấp duyệt đổi sau lúc đọc ở ngoài nên chưa lấy ký hiệu: công bố bây giờ sẽ ra số hiệu "…/null"
+            if (publishNow && symbol == null) throw error(HttpStatus.CONFLICT, "Document changed, please try again");
             clearTurn(d);
             next.ifPresent(step -> giveTurn(d, step));
             DocumentResponse approved = move(d, HistoryAction.APPROVE, DocumentStatus.PENDING_PUBLICATION, caller, level, comment);
@@ -167,13 +170,16 @@ public class WorkflowService {
         if (!caller.isAdmin() && !holdsTurn(caller, d)) {
             throw error(HttpStatus.FORBIDDEN, "Only the current approver can do this");
         }
+        // Người soạn không tự duyệt, kể cả Admin; từ chối thì được, để kéo văn bản về
+        if (action == HistoryAction.APPROVE && d.getOwnerId() == caller.id()) {
+            throw error(HttpStatus.FORBIDDEN, "You cannot approve your own document");
+        }
         return d;
     }
 
     private static boolean holdsTurn(Caller caller, Document d) {
-        if (d.getCurrentApproverDepartmentId() != null) {
-            return "MANAGER".equals(caller.role()) && caller.departmentId() == d.getCurrentApproverDepartmentId();
-        }
+        if (!"MANAGER".equals(caller.role())) return false; // người được chỉ định mà bị hạ quyền thì mất lượt
+        if (d.getCurrentApproverDepartmentId() != null) return caller.departmentId() == d.getCurrentApproverDepartmentId();
         return d.getCurrentApproverId() == caller.id();
     }
 

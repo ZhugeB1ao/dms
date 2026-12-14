@@ -897,7 +897,7 @@ paths:
       responses:
         "400":
           description: "approverId không phải ADMIN hoặc MANAGER của đơn vị ban hà\
-            nh đang hoạt động, hoặc body sai"
+            nh đang hoạt động, là chính người trình, hoặc body sai"
         "403":
           description: Không phải chủ sở hữu
         "409":
@@ -1049,8 +1049,8 @@ paths:
               $ref: "#/components/schemas/ApproveRequest"
       responses:
         "403":
-          description: "Không có quyền đơn vị, hoặc không phải người đang giữ lượ\
-            t duyệt"
+          description: "Không có quyền đơn vị, không phải người đang giữ lượt duyệ\
+            t, hoặc là người soạn văn bản"
         "409":
           description: Văn bản không ở trạng thái chờ duyệt
         "503":
@@ -1396,8 +1396,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApprovalFlowResponse"
         "400":
-          description: "Cấp không hợp lệ, người duyệt không hoạt động, đơn vị khô\
-            ng có Manager"
+          description: "Cấp không hợp lệ, người duyệt không phải Manager/Admin đang\
+            \ hoạt động, đơn vị không có Manager"
         "403":
           description: Không phải Admin
     delete:

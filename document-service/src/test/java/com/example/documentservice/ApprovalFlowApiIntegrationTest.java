@@ -3,6 +3,7 @@ package com.example.documentservice;
 import com.example.accountservice.grpc.AccountInfo;
 import com.example.documentservice.client.AccountClient;
 import com.example.documentservice.client.CatalogClient;
+import com.example.documentservice.entity.ApprovalStep;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.entity.DocumentStatus;
@@ -20,6 +21,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
@@ -32,6 +34,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -48,7 +51,7 @@ class ApprovalFlowApiIntegrationTest {
     @Autowired DocumentRepository documents;
     @Autowired DocumentHistoryRepository histories;
     @Autowired AttachmentRepository attachments;
-    @Autowired ApprovalStepRepository steps;
+    @MockitoSpyBean ApprovalStepRepository steps;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CatalogClient catalog;
     @MockitoBean AccountClient accounts;
@@ -59,7 +62,7 @@ class ApprovalFlowApiIntegrationTest {
     private static final String FLOW = "/api/documents/approval-flows/" + TYPE;
 
     enum User {
-        OWNER(10, "EMPLOYEE", 1), MANAGER1(30, "MANAGER", 1), SPECIALIST(50, "EMPLOYEE", 3), MANAGER2(40, "MANAGER", 2),
+        OWNER(10, "EMPLOYEE", 1), MANAGER1(30, "MANAGER", 1), SPECIALIST(50, "MANAGER", 3), MANAGER2(40, "MANAGER", 2),
         ADMIN(1, "ADMIN", 9);
 
         final long id;
@@ -109,8 +112,12 @@ class ApprovalFlowApiIntegrationTest {
     private static final String THREE_LEVELS = "{\"departmentId\":1},{\"userId\":50},{\"departmentId\":2}";
 
     private long draft() {
+        return draft(User.OWNER);
+    }
+
+    private long draft(User owner) {
         return documents.save(Document.builder().direction(DocumentDirection.OUTGOING).docTypeId(TYPE).summary("s").urgencyId(2L)
-                .confidentialityId(3L).departmentId(1L).ownerId(User.OWNER.id).status(DocumentStatus.DRAFT).build()).getId();
+                .confidentialityId(3L).departmentId(1L).ownerId(owner.id).status(DocumentStatus.DRAFT).build()).getId();
     }
 
     private ResultActions act(User u, long id, String action, String body) throws Exception {
@@ -131,7 +138,7 @@ class ApprovalFlowApiIntegrationTest {
     void onlyAdminConfigures_andLevelsMustBeValid() throws Exception {
         configure(User.MANAGER1, THREE_LEVELS).andExpect(status().isForbidden());
         mvc.perform(as(User.MANAGER1, delete(FLOW))).andExpect(status().isForbidden());
-        for (String bad : new String[]{"", "{}", "{\"userId\":50,\"departmentId\":1}", "{\"userId\":999}", "{\"departmentId\":7}", "null"}) {
+        for (String bad : new String[]{"", "{}", "{\"userId\":50,\"departmentId\":1}", "{\"userId\":999}", "{\"userId\":10}", "{\"departmentId\":7}", "null"}) {
             configure(User.ADMIN, bad).andExpect(status().isBadRequest());
         }
         when(catalog.isActive(CatalogClient.Type.DOC_TYPE, TYPE)).thenReturn(false);
@@ -213,6 +220,42 @@ class ApprovalFlowApiIntegrationTest {
         mvc.perform(as(User.ADMIN, delete(FLOW))).andExpect(status().isNoContent());
 
         act(User.MANAGER1, id, "approve", null).andExpect(jsonPath("$.approvalStep").value(2));
+    }
+
+    @Test
+    void ownerHoldingTheTurn_cannotApproveOwnDocument() throws Exception {
+        configure(User.ADMIN, "{\"departmentId\":1}").andExpect(status().isOk());
+        long id = draft(User.MANAGER1);
+        act(User.MANAGER1, id, "submit", "{}").andExpect(status().isOk());
+
+        act(User.MANAGER1, id, "approve", null).andExpect(status().isForbidden());
+        act(User.ADMIN, id, "approve", null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"));
+    }
+
+    @Test
+    void configuredApproverDemotedToEmployee_cannotApprove() throws Exception {
+        configure(User.ADMIN, "{\"userId\":50}").andExpect(status().isOk());
+        long id = draft();
+        submit(id);
+
+        mvc.perform(post("/api/documents/{id}/approve", id)
+                .header("X-User-Id", 50).header("X-User-Role", "EMPLOYEE").header("X-Department-Id", 3))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void levelsShrinkWhileApproving_409_insteadOfPublishingWithoutSymbol() throws Exception {
+        configure(User.ADMIN, "{\"userId\":50}").andExpect(status().isOk());
+        long id = draft();
+        submit(id);
+        // Lúc đọc ngoài transaction còn thấy cấp 2, vào transaction thì không còn (bị từ chối, sửa cấu hình, trình lại xen giữa)
+        doReturn(Optional.of(new ApprovalStep()), Optional.empty()).when(steps).findByDocumentIdAndStepOrder(id, 2);
+
+        act(User.SPECIALIST, id, "approve", null).andExpect(status().isConflict());
+        assertThat(history(id)).containsExactly("SUBMIT:1:10");
+
+        act(User.SPECIALIST, id, "approve", null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.docNumber").value("1/" + YEAR + "/QĐ"));
     }
 
     @Test

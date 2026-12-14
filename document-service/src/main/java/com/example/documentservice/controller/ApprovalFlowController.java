@@ -38,7 +38,7 @@ public class ApprovalFlowController {
 
     @Operation(summary = "Đặt các cấp duyệt (Admin), ghi đè cấu hình cũ. Văn bản đang duyệt dở không bị ảnh hưởng")
     @ApiResponse(responseCode = "200", description = "Cấu hình mới", useReturnTypeSchema = true)
-    @ApiResponse(responseCode = "400", description = "Cấp không hợp lệ, người duyệt không hoạt động, đơn vị không có Manager", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Cấp không hợp lệ, người duyệt không phải Manager/Admin đang hoạt động, đơn vị không có Manager", content = @Content)
     @ApiResponse(responseCode = "403", description = "Không phải Admin", content = @Content)
     @PutMapping
     public ApprovalFlowResponse replace(Caller caller, @PathVariable long docTypeId, @Valid @RequestBody ApprovalFlowRequest request) {

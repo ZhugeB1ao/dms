@@ -255,15 +255,16 @@ class WorkflowApiIntegrationTest {
         Set<String> allowed = Set.of("DRAFT submit", "AWAITING approve", "AWAITING reject", "APPROVED publish", "PUBLISHED revoke");
         for (String state : List.of("DRAFT", "AWAITING", "APPROVED", "PUBLISHED")) {
             for (String action : List.of("submit", "approve", "reject", "publish", "revoke")) {
-                // MANAGER vừa là chủ sở hữu vừa là người duyệt nên đủ quyền cho cả 5 thao tác: chỉ còn trạng thái quyết định
+                // MANAGER đủ quyền cho cả 5 thao tác (chỉ lúc duyệt thì người soạn phải là người khác): chỉ còn trạng thái quyết định
                 DocumentStatus status = switch (state) {
                     case "DRAFT" -> DocumentStatus.DRAFT;
                     case "PUBLISHED" -> DocumentStatus.PUBLISHED;
                     default -> DocumentStatus.PENDING_PUBLICATION;
                 };
-                long id = doc(User.MANAGER, status, state.equals("AWAITING") ? User.MANAGER.id : null, 1).getId();
+                User owner = state.equals("AWAITING") && action.equals("approve") ? User.OWNER : User.MANAGER;
+                long id = doc(owner, status, state.equals("AWAITING") ? User.MANAGER.id : null, 1).getId();
                 String json = switch (action) {
-                    case "submit" -> "{\"approverId\":30}";
+                    case "submit" -> "{\"approverId\":31}";
                     case "reject", "revoke" -> REASON;
                     default -> null;
                 };
@@ -305,6 +306,19 @@ class WorkflowApiIntegrationTest {
         assertThat(histories.count()).isZero();
 
         submit(User.OWNER, id, User.ADMIN).andExpect(status().isOk()); // Admin khác đơn vị vẫn được
+    }
+
+    @Test
+    void ownerCannotBeOwnApprover_butCanStillPullTheDocumentBack() throws Exception {
+        long own = doc(User.MANAGER, DocumentStatus.DRAFT, null, 1).getId();
+        submit(User.MANAGER, own, User.MANAGER).andExpect(status().isBadRequest());
+        assertThat(reload(own).getStatus()).isEqualTo(DocumentStatus.DRAFT);
+        submit(User.MANAGER, own, User.MANAGER2).andExpect(status().isOk());
+
+        // Admin cũng không tự duyệt được văn bản của mình, kể cả khi người duyệt là người khác
+        long byAdmin = doc(User.ADMIN, DocumentStatus.PENDING_PUBLICATION, User.MANAGER.id, 1).getId();
+        act(User.ADMIN, byAdmin, "approve", null).andExpect(status().isForbidden());
+        act(User.ADMIN, byAdmin, "reject", REASON).andExpect(status().isOk());
     }
 
     @Test
