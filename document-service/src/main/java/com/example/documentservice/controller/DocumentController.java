@@ -6,8 +6,11 @@ import com.example.documentservice.dto.DocumentRequest;
 import com.example.documentservice.dto.DocumentResponse;
 import com.example.documentservice.dto.HistoryResponse;
 import com.example.documentservice.dto.PageResponse;
+import com.example.documentservice.dto.PendingApprovalsResponse;
+import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.service.DocumentExportService;
 import com.example.documentservice.service.DocumentService;
+import com.example.documentservice.service.WorkflowService;
 import com.example.documentservice.service.export.ExportFormat;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -35,6 +38,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DocumentController {
     private final DocumentService documents;
+    private final WorkflowService workflow;
     private final DocumentExportService exporter;
 
     @Operation(summary = "Danh sách và tìm kiếm văn bản (phân trang; mặc định mới nhất trước, đổi bằng sort và order); chỉ gồm văn bản người gọi được xem. "
@@ -47,6 +51,19 @@ public class DocumentController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return documents.list(caller, filter, page, size);
+    }
+
+    @Operation(tags = "Workflow", summary = "Chờ tôi duyệt: văn bản người gọi (Admin, Manager) phê duyệt được, trình sau đứng trước")
+    @ApiResponse(responseCode = "200", description = "Một trang của hộp duyệt", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "403", description = "Không phải Admin hoặc Manager", content = @Content)
+    @GetMapping("/pending-approvals")
+    public PendingApprovalsResponse pendingApprovals(
+            Caller caller,
+            @RequestParam(required = false) DocumentDirection direction,
+            @RequestParam(required = false) Long docTypeId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return workflow.pendingApprovals(caller, direction, docTypeId, page, size);
     }
 
     @Operation(summary = "Xuất kết quả tra cứu ra Excel (.xlsx) hoặc PDF (.pdf) theo bộ lọc hiện tại; tối đa 5.000 dòng, chỉ gồm văn bản người gọi được xem")
