@@ -110,6 +110,8 @@ export interface DocumentDetail extends DocumentSummary {
     Lookup
   >
 }
+export type DocumentExportFormat = 'xlsx' | 'pdf'
+export type DocumentExportQuery = Omit<DocumentQuery, 'page' | 'size'>
 export interface DocumentQuery {
   direction: DocumentDirection
   status?: string

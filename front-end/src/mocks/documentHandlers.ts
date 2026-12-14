@@ -225,6 +225,51 @@ export function createDocumentHandlers(
       lookups,
     }
   }
+  function filterDocuments(user: Actor, q: URLSearchParams) {
+    const direction = q.get('direction')
+    const rawDocTypeId = q.get('documentTypeId') ?? q.get('docTypeId')
+    const docTypeId = rawDocTypeId === null ? null : Number(rawDocTypeId)
+    const rawDeptId = q.get('departmentId')
+    const deptId = rawDeptId === null ? null : Number(rawDeptId)
+    if (
+      (direction !== null &&
+        !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(direction)) ||
+      (docTypeId !== null &&
+        (!Number.isSafeInteger(docTypeId) || docTypeId <= 0)) ||
+      (deptId !== null && (!Number.isSafeInteger(deptId) || deptId <= 0))
+    ) {
+      return { error: failure(400, 'Invalid document query.') }
+    }
+    const keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
+    const rows = documentStore.documents
+      .filter(
+        (d) =>
+          visible(user, d) &&
+          (!direction || d.direction === direction) &&
+          (!q.get('status') || d.status === q.get('status')) &&
+          ((direction ?? d.direction) !== 'INCOMING' ||
+            q.get('overdueOnly') !== 'true' ||
+            isIncomingOverdue(d)) &&
+          (deptId === null || d.departmentId === deptId) &&
+          (docTypeId === null || d.documentTypeId === docTypeId) &&
+          (!keyword ||
+            d.summary.toLowerCase().includes(keyword) ||
+            (d.documentNumber ?? '').toLowerCase().includes(keyword) ||
+            (d.incoming?.originalNumber ?? '')
+              .toLowerCase()
+              .includes(keyword) ||
+            (documentStore.attachments.get(d.id) ?? []).some(
+              (att) =>
+                att.isCurrent &&
+                att.ocrStatus === 'DONE' &&
+                (documentStore.ocrTexts.get(att.id) ?? '')
+                  .toLowerCase()
+                  .includes(keyword),
+            )),
+      )
+      .sort((a, b) => b.id - a.id)
+    return { rows }
+  }
   return [
     http.get(`${base}/documents`, ({ request }) => {
       const user = getUser(request)
@@ -232,57 +277,55 @@ export function createDocumentHandlers(
       const q = new URL(request.url).searchParams
       // No `direction` = the OCR page's flat `GET /documents`, not this feature.
       if (!q.has('direction')) return passthrough()
-      const direction = q.get('direction'),
-        page = Number(q.get('page') ?? 0),
-        size = Number(q.get('size') ?? 10),
-        keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
+      const page = Number(q.get('page') ?? 0),
+        size = Number(q.get('size') ?? 10)
       if (
-        !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(direction ?? '') ||
         !Number.isSafeInteger(page) ||
         page < 0 ||
-        ![10, 20, 50].includes(size) ||
-        ['departmentId', 'documentTypeId'].some(
-          (k) =>
-            q.has(k) &&
-            (!Number.isSafeInteger(Number(q.get(k))) || Number(q.get(k)) <= 0),
-        )
+        ![10, 20, 50].includes(size)
       )
         return failure(400, 'Invalid document query.')
-      const rows = documentStore.documents
-        .filter(
-          (d) =>
-            visible(user, d) &&
-            d.direction === direction &&
-            (!q.get('status') || d.status === q.get('status')) &&
-            (direction !== 'INCOMING' ||
-              q.get('overdueOnly') !== 'true' ||
-              isIncomingOverdue(d)) &&
-            (!q.get('departmentId') ||
-              d.departmentId === Number(q.get('departmentId'))) &&
-            (!q.get('documentTypeId') ||
-              d.documentTypeId === Number(q.get('documentTypeId'))) &&
-            (!keyword ||
-              d.summary.toLowerCase().includes(keyword) ||
-              (d.documentNumber ?? '').toLowerCase().includes(keyword) ||
-              (d.incoming?.originalNumber ?? '')
-                .toLowerCase()
-                .includes(keyword) ||
-              (documentStore.attachments.get(d.id) ?? []).some(
-                (att) =>
-                  att.isCurrent &&
-                  att.ocrStatus === 'DONE' &&
-                  (documentStore.ocrTexts.get(att.id) ?? '')
-                    .toLowerCase()
-                    .includes(keyword),
-              )),
-        )
-        .sort((a, b) => b.id - a.id)
+      const filtered = filterDocuments(user, q)
+      if ('error' in filtered) return filtered.error
+      const { rows } = filtered
       return HttpResponse.json({
         content: rows.slice(page * size, (page + 1) * size),
         totalElements: rows.length,
         totalPages: Math.ceil(rows.length / size),
         page,
         size,
+      })
+    }),
+    http.get(`${base}/documents/export`, ({ request }) => {
+      const user = getUser(request)
+      if (!user) return failure(401, 'Please log in again.')
+      const q = new URL(request.url).searchParams
+      const format = q.get('format')?.trim().toLowerCase()
+      if (format !== 'xlsx' && format !== 'pdf') {
+        return failure(400, 'Unsupported export format. Allowed: xlsx, pdf')
+      }
+      const filtered = filterDocuments(user, q)
+      if ('error' in filtered) return filtered.error
+      if (filtered.rows.length > 5000) {
+        return failure(
+          400,
+          'Export exceeds the 5,000-row limit. Please narrow your filters and try again.',
+        )
+      }
+      const bytes =
+        format === 'xlsx'
+          ? new Uint8Array([0x50, 0x4b, 0x03, 0x04])
+          : new TextEncoder().encode('%PDF-1.4\n%%EOF')
+      const contentType =
+        format === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf'
+      return new HttpResponse(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Disposition': `attachment; filename="danh-sach-van-ban.${format}"`,
+        },
       })
     }),
     http.get(`${base}/documents/ocr-attachments`, ({ request }) => {
