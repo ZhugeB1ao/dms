@@ -294,12 +294,18 @@ ensure_python_venv() {
     if command -v uv >/dev/null 2>&1; then
       uv venv --python 3.12 "$dir/.venv"
       uv pip install --python "$dir/.venv/bin/python" -r "$dir/requirements.txt"
+      if [ "$name" = "ai-service" ] && [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "x86_64" ]; then
+        uv pip install --python "$dir/.venv/bin/python" "transformers>=4.44,<5" "sentence-transformers>=3.0,<5" "numpy<2"
+      fi
     else
       local py="python3"
       command -v python3.12 >/dev/null 2>&1 && py="python3.12"
       "$py" -m venv "$dir/.venv"
       "$dir/.venv/bin/pip" install --upgrade pip >/dev/null
       "$dir/.venv/bin/pip" install -r "$dir/requirements.txt"
+      if [ "$name" = "ai-service" ] && [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "x86_64" ]; then
+        "$dir/.venv/bin/pip" install "transformers>=4.44,<5" "sentence-transformers>=3.0,<5" "numpy<2"
+      fi
     fi
   fi
 }
