@@ -1,3 +1,4 @@
+import { env } from '@/config/env.ts'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { Link, Navigate, useLocation } from 'react-router'
@@ -135,46 +136,53 @@ export default function AccountPage({ mode }: { mode: AccountPageMode }) {
           )}
         </>
       )}
-      <form
-        ref={formRef}
-        onSubmit={submit}
-        noValidate
-        className="mt-7 flex flex-col gap-5"
-      >
-        {fields.map(([name, label, type]) => (
-          <div key={name}>
-            <label className="field-label" htmlFor={name}>
-              {label}
-            </label>
-            <input
-              id={name}
-              name={name}
-              type={type}
-              required
-              minLength={name === 'newPassword' ? 8 : undefined}
-              maxLength={
-                type === 'password' ? 128 : name === 'username' ? 50 : 254
-              }
-              autoComplete={getAutoComplete(name, type)}
-              autoCapitalize={name === 'username' ? 'none' : undefined}
-              spellCheck={false}
-              aria-invalid={Boolean(errors[name])}
-              aria-describedby={errors[name] ? `${name}-error` : undefined}
-            />
-            {errors[name] ? (
-              <p className="field-error" id={`${name}-error`} role="alert">
-                {errors[name]}
-              </p>
-            ) : null}
-          </div>
-        ))}
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Processing…' : title}
-        </Button>
-        <p role="status" className="text-sm text-muted">
-          {message}
+      {mode === 'forgot' && !env.mockEnabled ? (
+        <p className="my-6 text-sm leading-relaxed">
+          Contact your administrator to reset your password. Give them your
+          username or work email so they can locate your account.
         </p>
-      </form>
+      ) : (
+        <form
+          ref={formRef}
+          onSubmit={submit}
+          noValidate
+          className="mt-7 flex flex-col gap-5"
+        >
+          {fields.map(([name, label, type]) => (
+            <div key={name}>
+              <label className="field-label" htmlFor={name}>
+                {label}
+              </label>
+              <input
+                id={name}
+                name={name}
+                type={type}
+                required
+                minLength={name === 'newPassword' ? 8 : undefined}
+                maxLength={
+                  type === 'password' ? 128 : name === 'username' ? 50 : 254
+                }
+                autoComplete={getAutoComplete(name, type)}
+                autoCapitalize={name === 'username' ? 'none' : undefined}
+                spellCheck={false}
+                aria-invalid={Boolean(errors[name])}
+                aria-describedby={errors[name] ? `${name}-error` : undefined}
+              />
+              {errors[name] ? (
+                <p className="field-error" id={`${name}-error`} role="alert">
+                  {errors[name]}
+                </p>
+              ) : null}
+            </div>
+          ))}
+          <Button type="submit" disabled={pending}>
+            {pending ? 'Processing…' : title}
+          </Button>
+          <p role="status" className="text-sm text-muted">
+            {message}
+          </p>
+        </form>
+      )}
       {mode === 'login' ? (
         <Link className="text-link" to="/forgot-password">
           Forgot password?

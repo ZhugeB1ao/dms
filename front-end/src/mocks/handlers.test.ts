@@ -1,6 +1,7 @@
 import { beforeAll, afterAll, afterEach, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
-import { handlers, resetMock } from '@/mocks/handlers.ts'
+import { http, HttpResponse } from 'msw'
+import { browserHandlers, resetMock } from '@/mocks/handlers.ts'
 import { api, authHttp, session } from '@/shared/api/http.ts'
 import { authApi } from '@/features/auth/api/authApi.ts'
 import type { CategoryItem } from '@/features/categories/api/categoryApi.ts'
@@ -11,7 +12,14 @@ import {
 } from '@/features/departments/api/departmentApi.ts'
 import type { OrganizationItem } from '@/features/organizations/api/organizationApi.ts'
 
-const server = setupServer(...handlers)
+const server = setupServer(
+  ...browserHandlers,
+  http.all('/api/*', () => {
+    forwardedRequests++
+    return HttpResponse.json({})
+  }),
+)
+let forwardedRequests = 0
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
 afterEach(() => {
@@ -274,4 +282,12 @@ it('quản lý cơ quan ngoài: thêm, sửa, chặn trùng tên (409) và ngưn
     `/organizations/${created.data.id}/deactivate`,
   )
   expect(deactivated.data.isActive).toBe(false)
+})
+
+it('blocks an unhandled document request in mock mode', async () => {
+  forwardedRequests = 0
+  await expect(api.get('/documents/1/missing-handler')).rejects.toMatchObject({
+    response: { status: 501 },
+  })
+  expect(forwardedRequests).toBe(0)
 })

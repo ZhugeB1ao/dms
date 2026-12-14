@@ -124,7 +124,11 @@ export default function DocumentWorkflowActions({
       onNotice(success[command.action])
       setDialog(null)
       // Drafts are private: whoever sends one back can no longer read it.
-      if (fresh?.status === 'DRAFT' && String(fresh.createdBy) !== user?.id)
+      if (
+        fresh?.status === 'DRAFT' &&
+        String(fresh.createdBy) !== user?.id &&
+        (command.action === 'reject' || fresh.version === undefined)
+      )
         onUnavailable('The document went back to its author.')
       else if (fresh) onDocumentChanged(fresh)
       else {
@@ -135,9 +139,26 @@ export default function DocumentWorkflowActions({
     } catch (caught) {
       if (controller.signal.aborted) return
       const failure = documentError(caught)
-      setError(failure.message)
+      const submitting = command?.action === 'submit'
+      const invalidFlow =
+        submitting && failure.status === 400 && command.reviewerId == null
+      setError(
+        invalidFlow &&
+          /approval level has nobody|no eligible approver/i.test(
+            failure.message,
+          )
+          ? 'An approval level has no eligible approver. Ask an Admin to update the approval flow.'
+          : invalidFlow
+            ? 'The approval flow may have changed. Reload the document and check the flow before submitting again.'
+            : failure.status === 503
+              ? 'Service unavailable. Reload the document before trying again.'
+              : failure.message,
+      )
       setFields(failure.fields)
       if (
+        invalidFlow ||
+        failure.status === 503 ||
+        failure.status === undefined ||
         failure.status === 409 ||
         failure.status === 403 ||
         failure.status === 404
@@ -165,6 +186,8 @@ export default function DocumentWorkflowActions({
       const reviewerId = Number(input.get('reviewerId'))
       if (reviewerId > 0)
         void perform({ action: dialog, reviewerId, version: doc.version })
+      else if (input.get('configuredApproval') === 'true')
+        void perform({ action: dialog, version: doc.version })
       else {
         setFields({ reviewerId: 'Choose a reviewer.' })
         ;(
@@ -173,9 +196,14 @@ export default function DocumentWorkflowActions({
       }
     } else if (dialog === 'reject' || dialog === 'recall') {
       const reason = String(input.get('reason') ?? '').trim()
-      if (reason) void perform({ action: dialog, reason, version: doc.version })
+      if (reason && reason.length <= 1000)
+        void perform({ action: dialog, reason, version: doc.version })
       else {
-        setFields({ reason: 'Enter a reason.' })
+        setFields({
+          reason: reason
+            ? 'Enter at most 1,000 characters.'
+            : 'Enter a reason.',
+        })
         ;(
           form.elements.namedItem('reason') as HTMLTextAreaElement | null
         )?.focus()
@@ -243,6 +271,7 @@ export default function DocumentWorkflowActions({
         <SubmitForApprovalDialog
           {...form}
           documentId={doc.id}
+          documentTypeId={doc.documentTypeId}
           reviewerError={fields.reviewerId}
         />
       )}

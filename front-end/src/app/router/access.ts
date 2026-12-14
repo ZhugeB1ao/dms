@@ -6,6 +6,8 @@ const docRoles: Role[] = ['ADMIN', ...staff]
 export const routes: RouteConfig[] = [
   { path: '/dashboard', label: 'Overview', roles: ['ADMIN', ...staff] },
   { path: '/documents', label: 'Documents', roles: docRoles },
+  { path: '/templates', label: 'Templates', roles: docRoles },
+  { path: '/search', label: 'Search', roles: docRoles, showInSidebar: false },
   {
     path: '/documents/incoming',
     label: 'Incoming correspondence',
@@ -39,6 +41,7 @@ export const routes: RouteConfig[] = [
     roles: ['ADMIN', 'MANAGER'],
     showInSidebar: false,
   },
+  { path: '/admin/approval-flows', label: 'Approval flows', roles: ['ADMIN'] },
   { path: '/admin/users', label: 'Users', roles: ['ADMIN'] },
   {
     path: '/profile',

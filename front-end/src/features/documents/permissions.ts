@@ -1,4 +1,5 @@
 import type { User } from '@/shared/types/domain.ts'
+import { env } from '@/config/env.ts'
 import type {
   DocumentDetail,
   DocumentSummary,
@@ -7,8 +8,15 @@ import type {
 } from '@/features/documents/types.ts'
 
 type DocumentScope = Pick<
-  DocumentSummary,
-  'departmentId' | 'createdBy' | 'assigneeIds' | 'status' | 'incoming'
+  DocumentDetail,
+  | 'departmentId'
+  | 'createdBy'
+  | 'assigneeIds'
+  | 'status'
+  | 'incoming'
+  | 'approvalStep'
+  | 'reviewerId'
+  | 'reviewerDepartmentId'
 >
 export function canViewDocument(
   user: User | null,
@@ -17,6 +25,9 @@ export function canViewDocument(
   if (!user) return false
   return (
     user.roles.includes('ADMIN') ||
+    (doc.status === 'PENDING_APPROVAL' &&
+      doc.approvalStep != null &&
+      holdsManagerTurn(user, doc)) ||
     (user.roles.includes('MANAGER') &&
       String(doc.departmentId) === user.departmentId) ||
     (user.roles.includes('EMPLOYEE') &&
@@ -27,6 +38,8 @@ export function canViewDocument(
   )
 }
 export function canEditDraft(user: User | null, doc: DocumentScope): boolean {
+  if (!env.mockEnabled)
+    return doc.status === 'DRAFT' && user?.id === String(doc.createdBy)
   return (
     doc.status === 'DRAFT' &&
     Boolean(
@@ -92,27 +105,48 @@ export const workflowSourceStatus: Record<WorkflowCommand['action'], string> = {
   recall: 'PUBLISHED',
 }
 
-// Mirrors WorkflowService in document-service; visibility is enforced there.
 export function hasWorkflowAuthority(
   user: User | null,
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  if (!user) return false
-  const isOwner = String(doc.createdBy) === user.id
-  if (action === 'submit') return isOwner
-  const isAdmin = user.roles.includes('ADMIN')
-  const isManager = user.roles.includes('MANAGER')
-  const ownDepartment = String(doc.departmentId) === user.departmentId
+  if (!user || doc.incoming) return false
+  const mock = doc.version !== undefined
+  if (mock && !canViewDocument(user, doc)) return false
+  if (
+    doc.direction === 'INCOMING' &&
+    action !== 'reject' &&
+    action !== 'recall'
+  )
+    return false
+  const owner = String(doc.createdBy) === user.id
+  if (action === 'submit') return owner
+  const admin = user.roles.includes('ADMIN')
+  const issuingDepartment =
+    user.roles.includes('MANAGER') &&
+    user.departmentId === String(doc.departmentId)
   if (action === 'publish' || action === 'recall')
-    return isAdmin || (isManager && ownDepartment)
-  // approve, reject: the current approver or an Admin; nobody approves their own
-  if (action === 'approve' && isOwner) return false
-  if (isAdmin) return true
-  if (!isManager || (!doc.approvalStep && !ownDepartment)) return false
-  return doc.reviewerDepartmentId
-    ? String(doc.reviewerDepartmentId) === user.departmentId
-    : String(doc.reviewerId) === user.id
+    return admin || issuingDepartment
+  if (action === 'approve' && owner) return false
+  return admin || holdsManagerTurn(user, doc)
+}
+
+export function holdsManagerTurn(
+  user: User,
+  doc: Pick<
+    DocumentDetail,
+    'departmentId' | 'reviewerId' | 'reviewerDepartmentId' | 'approvalStep'
+  >,
+) {
+  if (!user.roles.includes('MANAGER')) return false
+  if (
+    doc.approvalStep == null &&
+    user.departmentId !== String(doc.departmentId)
+  )
+    return false
+  return doc.reviewerDepartmentId != null
+    ? user.departmentId === String(doc.reviewerDepartmentId)
+    : doc.reviewerId != null && user.id === String(doc.reviewerId)
 }
 
 export function canRunWorkflowAction(
@@ -120,10 +154,15 @@ export function canRunWorkflowAction(
   doc: DocumentDetail,
   action: WorkflowCommand['action'],
 ): boolean {
-  return (
-    doc.status === workflowSourceStatus[action] &&
-    hasWorkflowAuthority(user, doc, action)
+  if (!hasWorkflowAuthority(user, doc, action)) return false
+  if (
+    doc.status !== 'PENDING_PUBLICATION' ||
+    action === 'submit' ||
+    action === 'recall'
   )
+    return doc.status === workflowSourceStatus[action]
+  const awaiting = doc.reviewerId != null || doc.reviewerDepartmentId != null
+  return action === 'publish' ? !awaiting : awaiting
 }
 
 const activeOutgoingStatuses = new Set([

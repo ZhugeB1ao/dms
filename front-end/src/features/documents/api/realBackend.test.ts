@@ -57,6 +57,7 @@ const rawIncoming = {
 
 function lookups() {
   server.use(
+    http.get('/api/organizations/active', () => HttpResponse.json([])),
     http.get('/api/categories/active', () =>
       HttpResponse.json([
         { id: 1, name: 'Letter', type: 'DOC_TYPE', isActive: true },
@@ -193,11 +194,15 @@ it('lists pending approvals with the backend filter name', async () => {
       })
     }),
   )
-  const pending = await documentWorkflowApi.pending({
-    page: 0,
-    size: 10,
-    documentTypeId: 1,
-  })
+  const pending = await documentWorkflowApi.pending(
+    {
+      page: 0,
+      size: 10,
+      documentTypeId: 1,
+    },
+    { id: '1', roles: ['ADMIN'] },
+  )
+  expect(query.has('documentTypeId')).toBe(false)
   expect(query.get('docTypeId')).toBe('1')
   expect(pending.content[0]).toMatchObject({
     status: 'PENDING_APPROVAL',

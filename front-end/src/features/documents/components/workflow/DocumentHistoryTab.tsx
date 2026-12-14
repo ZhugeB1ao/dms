@@ -64,6 +64,9 @@ export default function DocumentHistoryTab({
               {new Date(entry.occurredAt).toLocaleString('en-GB')}
             </time>
           </p>
+          {entry.action === 'recall' && entry.docNumberSnapshot && (
+            <p>Recalled number: {entry.docNumberSnapshot}</p>
+          )}
           {entry.note && <p className="mt-1">{entry.note}</p>}
         </li>
       ))}

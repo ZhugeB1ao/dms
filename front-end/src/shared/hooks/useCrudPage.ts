@@ -44,6 +44,8 @@ export function useCrudPage<T extends { id: number }>({
   const [statusFilter, setStatusFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   const [dialogMode, setDialogMode] = useState<'create' | 'edit' | null>(null)
   const [editingItem, setEditingItem] = useState<T | null>(null)
@@ -71,6 +73,7 @@ export function useCrudPage<T extends { id: number }>({
     requestRef.current = controller
     setLoading(true)
     setError('')
+    setLoadFailed(false)
 
     fetchList(statusFilter, controller.signal)
       .then((data) => {
@@ -81,6 +84,7 @@ export function useCrudPage<T extends { id: number }>({
       .catch((err) => {
         if (current === revision.current && !controller.signal.aborted) {
           setError(getApiErrorMessage(err, loadErrorMessage))
+          setLoadFailed(true)
         }
       })
       .finally(() => {
@@ -90,7 +94,7 @@ export function useCrudPage<T extends { id: number }>({
       })
 
     return () => controller.abort()
-  }, [fetchList, statusFilter, loadErrorMessage])
+  }, [fetchList, statusFilter, loadErrorMessage, attempt])
 
   function openCreateModal() {
     setDialogMode('create')
@@ -251,6 +255,8 @@ export function useCrudPage<T extends { id: number }>({
     setStatusFilter,
     loading,
     error,
+    loadFailed,
+    retry: () => setAttempt((n) => n + 1),
     dialogMode,
     editingItem,
     modalErrors,

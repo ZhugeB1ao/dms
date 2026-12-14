@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from 'react'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
+import { env } from '@/config/env.ts'
 import { categoryApi } from '@/features/categories/api/categoryApi.ts'
 import { departmentApi } from '@/features/departments/api/departmentApi.ts'
 import { organizationApi } from '@/features/organizations/api/organizationApi.ts'
@@ -50,6 +51,7 @@ type Props = {
   document: DocumentDetail | null
   direction: DocumentDirection
   initialSummary?: string
+  focusFallback?: () => void
   onClose: () => void
   onSaved: (document: DocumentDetail) => void
   onReloaded: (document: DocumentDetail) => void
@@ -61,17 +63,22 @@ export default function DocumentFormDialog({
   document: initialDocument,
   direction,
   initialSummary,
+  focusFallback,
   onClose,
   onSaved,
   onReloaded,
   onGone,
 }: Props) {
   const { user } = useAuth()
+  const summaryLimit =
+    (initialDocument?.direction ?? direction) === 'INCOMING' ? 1000 : 2000
   const [document, setDocument] = useState(initialDocument)
   const admin = Boolean(user?.roles.includes('ADMIN'))
+  const canChooseDepartment = env.mockEnabled && admin
+  const ownerDepartment = user?.departmentId ? Number(user.departmentId) : ''
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<number | ''>(
     initialDocument?.departmentId ??
-      (!admin && user?.departmentId ? Number(user.departmentId) : ''),
+      (canChooseDepartment ? '' : ownerDepartment),
   )
   const [dossierOverrides, setDossierOverrides] = useState<
     Map<number, DossierOption>
@@ -84,7 +91,7 @@ export default function DocumentFormDialog({
       const [categories, organizations, departments, openDossiers] =
         await Promise.all([
           categoryApi.listActive(undefined, signal),
-          organizationApi.listActive(signal),
+          env.mockEnabled ? organizationApi.listActive(signal) : [],
           departmentApi.listActive(signal),
           admin
             ? Promise.resolve([] as Dossier[])
@@ -165,7 +172,7 @@ export default function DocumentFormDialog({
     Boolean(document) && (error?.status === 409 || error?.status === 404)
   const unavailable =
     !options ||
-    (!admin && !document && !user?.departmentId) ||
+    (!canChooseDepartment && !document && !ownerDepartment) ||
     Boolean(document && !canEditDraft(user, document))
 
   useEffect(() => {
@@ -175,9 +182,11 @@ export default function DocumentFormDialog({
     return () => {
       pending.current?.abort()
       dialog.close()
-      trigger?.focus()
+      if (trigger?.isConnected && trigger !== window.document.body)
+        trigger.focus()
+      else focusFallback?.()
     }
-  }, [])
+  }, [focusFallback])
   // Layout effect: focus moves in the same commit that renders the errors.
   useLayoutEffect(() => {
     if (submitting) return
@@ -205,8 +214,8 @@ export default function DocumentFormDialog({
         errors[element.name] = element.validationMessage
     }
     const summary = String(data.get('summary') ?? '').trim()
-    if (!summary || summary.length > 1000)
-      errors.summary = 'Enter a summary of 1–1000 characters.'
+    if (!summary || summary.length > summaryLimit)
+      errors.summary = `Enter a summary of 1–${summaryLimit} characters.`
     setFields(errors)
     if (Object.keys(errors).length) {
       return
@@ -219,8 +228,10 @@ export default function DocumentFormDialog({
       documentTypeId: Number(data.get('documentTypeId')),
       urgencyId: Number(data.get('urgencyId')),
       confidentialityId: Number(data.get('confidentialityId')),
-      issuingOrganizationId: Number(data.get('issuingOrganizationId')),
-      departmentId: admin
+      issuingOrganizationId: env.mockEnabled
+        ? Number(data.get('issuingOrganizationId'))
+        : undefined,
+      departmentId: canChooseDepartment
         ? Number(data.get('departmentId'))
         : (document?.departmentId ?? Number(user?.departmentId)),
       dossierId: preserveDossier
@@ -333,7 +344,7 @@ export default function DocumentFormDialog({
       ) : (
         !options && <p role="status">Loading options…</p>
       )}
-      {!admin && !document && !user?.departmentId && (
+      {!canChooseDepartment && !document && !ownerDepartment && (
         <p role="alert">
           Your account has no department. Contact an administrator.
         </p>
@@ -353,7 +364,7 @@ export default function DocumentFormDialog({
               id="summary"
               name="summary"
               required
-              maxLength={1000}
+              maxLength={summaryLimit}
               rows={3}
               defaultValue={initialSummary ?? document?.summary ?? ''}
               aria-invalid={Boolean(fields.summary)}
@@ -362,6 +373,21 @@ export default function DocumentFormDialog({
             />
           </FormField>
           {selectFields.map(([field, key, label]) => {
+            if (!env.mockEnabled && key === 'issuingOrganization') return null
+            if (!env.mockEnabled && key === 'department') {
+              const name = options.department.find(
+                (item) => item.id === selectedDepartmentId,
+              )?.name
+              return (
+                <div key={field} className="user-field">
+                  <span className="field-label">{label}</span>
+                  <p>
+                    {name ??
+                      (selectedDepartmentId ? `#${selectedDepartmentId}` : '—')}
+                  </p>
+                </div>
+              )
+            }
             const old = document?.lookups[key]
             const choices =
               old && !options[key].some((o) => o.id === old.id)

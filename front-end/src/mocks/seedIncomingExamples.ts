@@ -1,8 +1,5 @@
-import type {
-  DocumentDetail,
-  StatusHistoryEntry,
-} from '@/features/documents/types.ts'
-import { documentStore } from '@/mocks/documents.ts'
+import type { StatusHistoryEntry } from '@/features/documents/types.ts'
+import { documentStore, type MockDocument } from '@/mocks/documents.ts'
 
 export function seedIncomingExamples() {
   const template = documentStore.documents[0]
@@ -73,7 +70,7 @@ export function seedIncomingExamples() {
         occurredAt: recordedAt,
         note: result,
       })
-    const document: DocumentDetail = {
+    const document: MockDocument = {
       ...template,
       id,
       summary,

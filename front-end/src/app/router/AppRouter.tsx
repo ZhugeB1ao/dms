@@ -1,3 +1,5 @@
+import TemplatesPage from '@/features/documents/pages/TemplatesPage.tsx'
+import ApprovalFlowsPage from '@/features/documents/pages/ApprovalFlowsPage.tsx'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import AccountPage from '@/features/auth/pages/AccountPage.tsx'
@@ -7,10 +9,12 @@ import CategoriesPage from '@/features/categories/pages/CategoriesPage.tsx'
 import DepartmentsPage from '@/features/departments/pages/DepartmentsPage.tsx'
 import OrganizationsPage from '@/features/organizations/pages/OrganizationsPage.tsx'
 import OcrPage from '@/features/ocr/pages/OcrPage.tsx'
+import DashboardPage from '@/features/dashboard/pages/DashboardPage.tsx'
 import DocumentsPage from '@/features/documents/pages/DocumentsPage.tsx'
 import PendingApprovalsPage from '@/features/documents/pages/PendingApprovalsPage.tsx'
 import DocumentDetailPage from '@/features/documents/pages/DocumentDetailPage.tsx'
 import MyTasksPage from '@/features/documents/pages/MyTasksPage.tsx'
+import DocumentSearchPage from '@/features/documents/pages/DocumentSearchPage.tsx'
 import DossiersPage from '@/features/dossiers/pages/DossiersPage.tsx'
 import DossierDetailPage from '@/features/dossiers/pages/DossierDetailPage.tsx'
 import type { DocumentDirection } from '@/features/documents/types.ts'
@@ -100,6 +104,12 @@ export default function AppRouter() {
                         .toUpperCase() as DocumentDirection
                     }
                   />
+                ) : route.path === '/templates' ? (
+                  <TemplatesPage />
+                ) : route.path === '/search' ? (
+                  <DocumentSearchPage />
+                ) : route.path === '/dashboard' ? (
+                  <DashboardPage />
                 ) : route.path === '/tasks' ? (
                   <MyTasksPage />
                 ) : route.path === '/change-password' ? (
@@ -108,6 +118,8 @@ export default function AppRouter() {
                   <DepartmentsPage />
                 ) : route.path === '/admin/organizations' ? (
                   <OrganizationsPage />
+                ) : route.path === '/admin/approval-flows' ? (
+                  <ApprovalFlowsPage />
                 ) : route.path === '/admin/users' ? (
                   <UsersPage />
                 ) : route.path === '/profile' ? (

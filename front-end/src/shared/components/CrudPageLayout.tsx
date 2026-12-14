@@ -47,9 +47,12 @@ export interface CrudToolbarProps {
   statusFilter: string
   onStatusFilterChange: (value: string) => void
   statusOptions?: { value: string; label: string }[]
-  resultCount: number
+  /** Leave undefined while the total is unknown; the count is then hidden. */
+  resultCount?: number
   resultNoun?: [singular: string, plural: string]
   error?: string
+  /** Shows a retry button next to `error`. */
+  onRetry?: () => void
   extraFilters?: ReactNode
   /** Rendered after the status filter, e.g. a "Clear filters" button. */
   actions?: ReactNode
@@ -65,6 +68,7 @@ export function CrudToolbar({
   resultCount,
   resultNoun = ['result', 'results'],
   error,
+  onRetry,
   extraFilters,
   actions,
 }: CrudToolbarProps) {
@@ -104,14 +108,16 @@ export function CrudToolbar({
 
         {actions}
 
-        <span className="text-sm text-[#8e8e8e] ml-2" role="status">
-          {resultCount} {resultCount === 1 ? resultNoun[0] : resultNoun[1]}
-        </span>
+        {resultCount !== undefined && (
+          <span className="text-sm text-[#8e8e8e] ml-2" role="status">
+            {resultCount} {resultCount === 1 ? resultNoun[0] : resultNoun[1]}
+          </span>
+        )}
       </div>
 
       {error && (
         <div className="mb-4 p-4 rounded-xl bg-red-950/40 border border-red-800 text-red-200 text-sm">
-          {error}
+          {error} {onRetry && <Button onClick={onRetry}>Try again</Button>}
         </div>
       )}
     </>

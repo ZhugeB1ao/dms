@@ -14,6 +14,7 @@ import {
   CrudToolbar,
 } from '@/shared/components/CrudPageLayout.tsx'
 import Button from '@/shared/components/Button.tsx'
+import OverviewBackLink from '@/shared/components/OverviewBackLink.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
 import Workspace from '@/pages/Workspace.tsx'
 
@@ -80,6 +81,7 @@ function TaskList() {
 
   return (
     <section className="min-w-0 p-6 sm:p-10">
+      <OverviewBackLink />
       <h1 className="mb-2 mt-3 text-3xl">My tasks</h1>
       <p className="mb-6 text-neutral-400">
         Incoming documents assigned to you.
@@ -88,7 +90,7 @@ function TaskList() {
         statusOptions={statuses}
         statusFilter={status ?? ''}
         onStatusFilterChange={(next) => navigateList(0, size, next)}
-        resultCount={tasks.data?.totalElements ?? 0}
+        resultCount={tasks.data?.totalElements}
         resultNoun={['task', 'tasks']}
       />
       {tasks.loading ? (

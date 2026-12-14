@@ -1,3 +1,4 @@
+import { env } from '@/config/env.ts'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import Header from '@/layouts/AppLayout/Header.tsx'
 import Sidebar from '@/layouts/AppLayout/Sidebar.tsx'
@@ -129,12 +130,14 @@ export default function AppLayout() {
         </dialog>
       )}
       {auth.user && <AiAssistantWidget />}
-      <SignupDemoModal
-        open={authOpen}
-        mode={authMode}
-        onClose={closeAuth}
-        onSwitch={switchAuthMode}
-      />
+      {env.mockEnabled && (
+        <SignupDemoModal
+          open={authOpen}
+          mode={authMode}
+          onClose={closeAuth}
+          onSwitch={switchAuthMode}
+        />
+      )}
     </>
   )
 }

@@ -1,3 +1,5 @@
+import { templatesApi } from '../api/templatesApi.ts'
+import { approvalFlowsApi } from '../api/approvalFlowsApi.ts'
 import { expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -177,6 +179,111 @@ it('keeps the acknowledgement if the reviewer loses read access after deciding',
   expect(screen.getByText('Document approved.')).toBeVisible()
   expect(screen.queryByRole('tab')).toBeNull()
   expect(reads).toBe(2)
+})
+
+it('submits a configured mock draft without choosing a reviewer and displays its current level', async () => {
+  documentStore.approvalFlows.set(1, [{ departmentId: 1 }, { userId: 11 }])
+  const user = userEvent.setup()
+  await renderDocumentRoute('/documents/31', 'employee')
+  await user.click(
+    await screen.findByRole('button', { name: 'Submit for approval' }),
+  )
+  const dialog = within(screen.getByRole('dialog'))
+  await dialog.findByText(/will follow the approval flow/)
+  expect(dialog.queryByRole('combobox')).toBeNull()
+  await user.click(dialog.getByRole('button', { name: 'Submit for approval' }))
+  expect(await screen.findByText('Approval level 1')).toBeVisible()
+  expect(documentStore.documents[30].version).toBe(2)
+})
+
+it('edits a template draft, passes it between two managers, and preserves its number in recall history', async () => {
+  const user = userEvent.setup()
+  const signal = new AbortController().signal
+  const admin = await renderDocumentRoute('/templates')
+  await screen.findByText('No templates available.')
+  await approvalFlowsApi.replace(
+    3,
+    [{ departmentId: 1 }, { userId: 11 }],
+    signal,
+  )
+  await templatesApi.save(
+    undefined,
+    {
+      name: 'Holiday notice',
+      summary: 'Holiday dates',
+      direction: 'INTERNAL',
+      docTypeId: 3,
+      urgencyId: 4,
+      confidentialityId: 7,
+    },
+    new File(['%PDF-1.4 sample'], 'holiday.pdf', { type: 'application/pdf' }),
+    signal,
+  )
+  admin.unmount()
+
+  const employee = await renderDocumentRoute('/templates', 'employee')
+  await user.click(
+    await screen.findByRole('button', { name: 'Use Holiday notice' }),
+  )
+  const editor = within(
+    await screen.findByRole('dialog', { name: 'Edit draft' }),
+  )
+  const summary = await editor.findByDisplayValue('Holiday dates')
+  await user.clear(summary)
+  await user.type(summary, 'Revised holidays')
+  await user.click(editor.getByRole('button', { name: 'Save' }))
+  await screen.findByRole('heading', { name: 'Revised holidays' })
+  await user.click(screen.getByRole('tab', { name: 'Attachments' }))
+  expect(await screen.findByText('holiday.pdf')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Submit for approval' }))
+  const submit = within(screen.getByRole('dialog'))
+  await submit.findByText(/will follow the approval flow/)
+  await user.click(submit.getByRole('button', { name: 'Submit for approval' }))
+  await screen.findByText('Document submitted for approval.')
+  employee.unmount()
+
+  for (const [account, step] of [
+    ['manager', 1],
+    ['staff07', 2],
+  ] as const) {
+    const manager = await renderDocumentRoute('/approvals', account)
+    await user.click(
+      await screen.findByRole('link', { name: 'Review Revised holidays' }),
+    )
+    expect(await screen.findByText('Approval level ' + step)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await screen.findByText('Document approved.')
+    if (step === 1) expect(screen.getByText('Approval level 2')).toBeVisible()
+    else {
+      expect(screen.getByText('Published')).toBeVisible()
+      expect(
+        screen.queryByRole('button', { name: 'Recall document' }),
+      ).toBeNull()
+    }
+    await user.click(
+      screen.getByRole('link', { name: 'Back to pending approvals' }),
+    )
+    await screen.findByText('No pending approvals.')
+    manager.unmount()
+  }
+  const published = documentStore.documents.find(
+    (doc) => doc.summary === 'Revised holidays',
+  )!
+  const number = published.documentNumber
+  expect(number).toMatch(/\/TB$/)
+  await renderDocumentRoute('/documents/' + published.id, 'admin')
+  await user.click(
+    await screen.findByRole('button', { name: 'Recall document' }),
+  )
+  const recall = within(screen.getByRole('dialog'))
+  await user.type(recall.getByLabelText('Reason'), 'Date correction')
+  await user.click(recall.getByRole('button', { name: 'Recall document' }))
+  await screen.findByText('Document recalled.')
+  expect(screen.getByText('Recalled')).toBeVisible()
+  expect(screen.queryByText(number!)).toBeNull()
+  await user.click(screen.getByRole('tab', { name: 'Status history' }))
+  expect(await screen.findByText('Date correction')).toBeVisible()
+  expect(screen.getByText('Recalled number: ' + number)).toBeVisible()
 })
 
 it('tells a reviewer that a rejected draft went back to its author', async () => {

@@ -2,6 +2,7 @@ import Select from '@/shared/components/Select.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import Button from '@/shared/components/Button.tsx'
+import OverviewBackLink from '@/shared/components/OverviewBackLink.tsx'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import {
   departmentApi,
@@ -118,6 +119,7 @@ export default function UsersPage() {
 
   return (
     <section className="p-6 sm:p-10">
+      <OverviewBackLink />
       <CrudHeader
         title="Account management"
         createLabel="+ Create account"
@@ -132,7 +134,7 @@ export default function UsersPage() {
           filter({ active: value ? value === 'true' : undefined })
         }
         statusOptions={statusOptions}
-        resultCount={result?.totalElements ?? 0}
+        resultCount={result?.totalElements}
         resultNoun={['account', 'accounts']}
         extraFilters={
           <>

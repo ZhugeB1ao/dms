@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
+import { enableMockDocumentContract } from '@/test/mockDocumentContract.ts'
 import { handlers, resetMock } from '@/mocks/handlers.ts'
 import { api, authHttp, session } from '@/shared/api/http.ts'
 import { documentsApi } from '@/features/documents/api/documentsApi.ts'
@@ -11,6 +12,7 @@ import { categoryApi } from '@/features/categories/api/categoryApi.ts'
 import { documentStore } from '@/mocks/documents.ts'
 
 const server = setupServer(...handlers)
+enableMockDocumentContract()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
 afterEach(() => {
@@ -326,6 +328,75 @@ it('runs OCR on demand, rejects duplicates/DOCX, and indexes OCR text for search
   const failed = await attachmentsApi.getOcr(doc.id, corrupt.id)
   expect(failed.ocrStatus).toBe('FAILED')
   expect(failed.ocrError).toBeTruthy()
+})
+
+it('searches every direction with permission, stable sorting, paging and OCR snippets', async () => {
+  const template = documentStore.documents[0]
+  const add = (id: number, patch: Partial<typeof template>) =>
+    documentStore.documents.push({ ...template, id, ...patch })
+  // 12 visible hits over the three directions; ids 201 and 202 share a timestamp.
+  for (let i = 0; i < 12; i++)
+    add(200 + i, {
+      direction: (['INCOMING', 'OUTGOING', 'INTERNAL'] as const)[i % 3],
+      summary: `Zeta plan ${i}`,
+      departmentId: 1,
+      createdAt: `2026-12-01T0${Math.min(i, 9)}:00:00Z`,
+    })
+  documentStore.documents.find((d) => d.id === 201)!.createdAt =
+    documentStore.documents.find((d) => d.id === 202)!.createdAt
+  add(300, { summary: 'Zeta hidden', departmentId: 2 })
+  add(301, {
+    summary: 'No match here',
+    departmentId: 1,
+    createdAt: '2026-11-01T00:00:00Z',
+  })
+  documentStore.attachments.set(301, [
+    {
+      id: 900,
+      documentId: 301,
+      fileGroupId: 'g900',
+      fileName: 'scan.pdf',
+      mimeType: 'application/pdf',
+      fileSize: 1,
+      versionNo: 1,
+      isCurrent: true,
+      uploadedBy: 2,
+      uploadedAt: '2026-11-01T00:00:00Z',
+      ocrStatus: 'DONE',
+    },
+  ])
+  documentStore.ocrTexts.set(900, 'Minutes mention the ZETA budget line.')
+
+  await login('manager')
+  const first = await documentsApi.list({ keyword: 'zeta', page: 0, size: 10 })
+  expect(first.totalElements).toBe(13)
+  expect(first.content.map((d) => d.id)).toEqual([
+    211, 210, 209, 208, 207, 206, 205, 204, 203, 202,
+  ])
+  const second = await documentsApi.list({ keyword: 'zeta', page: 1, size: 10 })
+  expect(second.content.map((d) => d.id)).toEqual([201, 200, 301])
+  expect(second.content[2].ocrSnippet).toContain('ZETA budget')
+  expect(second.content[0].ocrSnippet).toBeUndefined()
+
+  const oldest = await documentsApi.list({
+    keyword: 'zeta',
+    sort: 'oldest',
+    page: 0,
+    size: 10,
+  })
+  expect(oldest.content.slice(0, 4).map((d) => d.id)).toEqual([
+    301, 200, 201, 202,
+  ])
+  const incoming = await documentsApi.list({
+    keyword: 'zeta',
+    direction: 'INCOMING',
+    page: 0,
+    size: 10,
+  })
+  expect(incoming.content.every((d) => d.direction === 'INCOMING')).toBe(true)
+  await expect(
+    api.get('/documents?keyword=zeta&sort=random'),
+  ).rejects.toMatchObject({ response: { status: 400 } })
 })
 
 it('exports Excel and PDF through MSW with auth and format checks', async () => {

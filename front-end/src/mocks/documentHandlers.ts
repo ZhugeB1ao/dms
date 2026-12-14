@@ -1,4 +1,5 @@
-import { http, HttpResponse, passthrough } from 'msw'
+import { createTemplateHandlers } from './templateHandlers.ts'
+import { http, HttpResponse } from 'msw'
 import type { Role } from '@/shared/types/domain.ts'
 import type {
   AttachmentOcrResult,
@@ -14,7 +15,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   resolveAttachmentMime,
 } from '@/features/documents/api/attachmentsApi.ts'
-import { documentStore } from '@/mocks/documents.ts'
+import { documentStore, type MockDocument } from '@/mocks/documents.ts'
 import {
   incomingDeadlineInput,
   isIncomingOverdue,
@@ -133,8 +134,9 @@ export function createDocumentHandlers(
     )
       errors.direction = 'Choose a valid direction.'
     const summary = typeof body.summary === 'string' ? body.summary.trim() : ''
-    if (!summary || summary.length > 1000)
-      errors.summary = 'Enter a summary of 1–1000 characters.'
+    const summaryLimit = body.direction === 'INCOMING' ? 1000 : 2000
+    if (!summary || summary.length > summaryLimit)
+      errors.summary = `Enter a summary of 1–${summaryLimit} characters.`
     const c = catalogs()
     const fields = [
       [
@@ -224,22 +226,59 @@ export function createDocumentHandlers(
       lookups,
     }
   }
+  function createDraft(body: Record<string, unknown>, user: Actor) {
+    const fields = validate(body, user)
+    if (fields instanceof Response) return fields
+    const now = new Date().toISOString()
+    const doc: MockDocument = {
+      ...fields,
+      id: documentStore.nextId++,
+      createdBy: user.id,
+      assigneeIds: [],
+      status: 'DRAFT',
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    }
+    documentStore.documents.push(doc)
+    documentStore.histories.set(doc.id, [
+      {
+        id: 1,
+        fromStatus: null,
+        toStatus: 'DRAFT',
+        actorName: `User ${user.id}`,
+        occurredAt: now,
+      },
+    ])
+    return doc
+  }
   function filterDocuments(user: Actor, q: URLSearchParams) {
-    const direction = q.get('direction')
-    const rawDocTypeId = q.get('documentTypeId') ?? q.get('docTypeId')
-    const docTypeId = rawDocTypeId === null ? null : Number(rawDocTypeId)
-    const rawDeptId = q.get('departmentId')
-    const deptId = rawDeptId === null ? null : Number(rawDeptId)
+    const typeId = q.get('docTypeId')
+    if (typeId !== null) q.set('documentTypeId', typeId)
+    const direction = q.get('direction'),
+      sort = q.get('sort') ?? 'newest',
+      keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
     if (
       (direction !== null &&
         !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(direction)) ||
-      (docTypeId !== null &&
-        (!Number.isSafeInteger(docTypeId) || docTypeId <= 0)) ||
-      (deptId !== null && (!Number.isSafeInteger(deptId) || deptId <= 0))
-    ) {
+      !['newest', 'oldest'].includes(sort) ||
+      ['departmentId', 'documentTypeId'].some(
+        (k) =>
+          q.has(k) &&
+          (!Number.isSafeInteger(Number(q.get(k))) || Number(q.get(k)) <= 0),
+      )
+    )
       return { error: failure(400, 'Invalid document query.') }
-    }
-    const keyword = q.get('keyword')?.trim().toLowerCase() ?? ''
+    const matchesFields = (d: DocumentDetail) =>
+      [d.summary, d.documentNumber, d.incoming?.originalNumber].some((value) =>
+        value?.toLowerCase().includes(keyword),
+      )
+    const ocrMatch = (d: DocumentDetail) =>
+      (documentStore.attachments.get(d.id) ?? [])
+        .filter((att) => att.isCurrent && att.ocrStatus === 'DONE')
+        .map((att) => documentStore.ocrTexts.get(att.id) ?? '')
+        .find((text) => text.toLowerCase().includes(keyword))
+    const order = sort === 'oldest' ? 1 : -1
     const rows = documentStore.documents
       .filter(
         (d) =>
@@ -248,40 +287,37 @@ export function createDocumentHandlers(
           (!q.get('status') ||
             d.status === q.get('status') ||
             (q.get('status') === 'PENDING_PUBLICATION' &&
-              (d.status === 'PENDING_APPROVAL' ||
-                d.status === 'READY_TO_PUBLISH'))) &&
-          ((direction ?? d.direction) !== 'INCOMING' ||
+              ['PENDING_APPROVAL', 'READY_TO_PUBLISH'].includes(d.status))) &&
+          (direction !== 'INCOMING' ||
             q.get('overdueOnly') !== 'true' ||
             isIncomingOverdue(d)) &&
-          (deptId === null || d.departmentId === deptId) &&
-          (docTypeId === null || d.documentTypeId === docTypeId) &&
-          (!keyword ||
-            d.summary.toLowerCase().includes(keyword) ||
-            (d.documentNumber ?? '').toLowerCase().includes(keyword) ||
-            (d.incoming?.originalNumber ?? '')
-              .toLowerCase()
-              .includes(keyword) ||
-            (documentStore.attachments.get(d.id) ?? []).some(
-              (att) =>
-                att.isCurrent &&
-                att.ocrStatus === 'DONE' &&
-                (documentStore.ocrTexts.get(att.id) ?? '')
-                  .toLowerCase()
-                  .includes(keyword),
-            )),
+          (!q.get('departmentId') ||
+            d.departmentId === Number(q.get('departmentId'))) &&
+          (!q.get('documentTypeId') ||
+            d.documentTypeId === Number(q.get('documentTypeId'))) &&
+          (!keyword || matchesFields(d) || ocrMatch(d) !== undefined),
       )
-      .sort((a, b) => b.id - a.id)
-    return { rows }
+      .sort(
+        (a, b) =>
+          order *
+          (Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id),
+      )
+    return { rows, keyword, matchesFields, ocrMatch }
   }
   return [
+    ...createTemplateHandlers(
+      base,
+      getUser,
+      () => catalogs().categories,
+      readTemplateParts,
+      createDraft,
+    ),
     http.get(`${base}/documents`, ({ request }) => {
       const user = getUser(request)
       if (!user) return failure(401, 'Please log in again.')
       const q = new URL(request.url).searchParams
-      // No `direction` = the OCR page's flat `GET /documents`, not this feature.
-      if (!q.has('direction')) return passthrough()
-      const page = Number(q.get('page') ?? 0),
-        size = Number(q.get('size') ?? 10)
+      const page = Number(q.get('page') ?? 0)
+      const size = Number(q.get('size') ?? 10)
       if (
         !Number.isSafeInteger(page) ||
         page < 0 ||
@@ -290,9 +326,20 @@ export function createDocumentHandlers(
         return failure(400, 'Invalid document query.')
       const filtered = filterDocuments(user, q)
       if ('error' in filtered) return filtered.error
-      const { rows } = filtered
+      const { rows, keyword, matchesFields, ocrMatch } = filtered
       return HttpResponse.json({
-        content: rows.slice(page * size, (page + 1) * size),
+        content: rows.slice(page * size, (page + 1) * size).map((d) => {
+          if (!keyword || matchesFields(d)) return d
+          const text = ocrMatch(d)!
+          const at = text.toLowerCase().indexOf(keyword)
+          return {
+            ...d,
+            ocrSnippet: text.slice(
+              Math.max(0, at - 40),
+              at + keyword.length + 40,
+            ),
+          }
+        }),
         totalElements: rows.length,
         totalPages: Math.ceil(rows.length / size),
         page,
@@ -499,7 +546,7 @@ export function createDocumentHandlers(
           : null
       if (uploaded instanceof Response) return uploaded
       const now = new Date().toISOString()
-      const doc: DocumentDetail = {
+      const doc: MockDocument = {
         ...fields,
         id: documentStore.nextId++,
         createdBy: user.id,
@@ -559,29 +606,8 @@ export function createDocumentHandlers(
       const body = await request.json().catch(() => null)
       if (!body || typeof body !== 'object' || Array.isArray(body))
         return failure(400, 'Invalid request.')
-      const fields = validate(body as Record<string, unknown>, user)
-      if (fields instanceof Response) return fields
-      const now = new Date().toISOString()
-      const doc: DocumentDetail = {
-        ...fields,
-        id: documentStore.nextId++,
-        createdBy: user.id,
-        assigneeIds: [],
-        status: 'DRAFT',
-        version: 1,
-        createdAt: now,
-        updatedAt: now,
-      }
-      documentStore.documents.push(doc)
-      documentStore.histories.set(doc.id, [
-        {
-          id: 1,
-          fromStatus: null,
-          toStatus: 'DRAFT',
-          actorName: `User ${user.id}`,
-          occurredAt: now,
-        },
-      ])
+      const doc = createDraft(body as Record<string, unknown>, user)
+      if (doc instanceof Response) return doc
       return HttpResponse.json(withDossier(doc), { status: 201 })
     }),
     http.put(`${base}/documents/:id`, async ({ request, params }) => {
@@ -960,4 +986,27 @@ async function readUploadedAttachment(
     fileSize: file.size,
     dataUrl: bytesToDataUrl(buffer, mimeType),
   }
+}
+
+async function readTemplateParts(request: Request) {
+  const data = await request
+    .clone()
+    .formData()
+    .catch(() => null)
+  const part = data
+    ? null
+    : await parseMultipartFile(request.clone(), 'template')
+  const json = part
+    ? new TextDecoder().decode(await part.arrayBuffer())
+    : data?.get('template')
+  const file = data
+    ? data.get('file')
+    : await parseMultipartFile(request.clone())
+  const upload =
+    typeof file === 'string'
+      ? failure(400, 'Invalid attachment.')
+      : file
+        ? await readUploadedAttachment(request, file)
+        : undefined
+  return { json, upload }
 }

@@ -1,3 +1,5 @@
+import { eligibleApprover } from './approvalFlowHandlers.ts'
+import type { ApprovalLevel } from '@/features/documents/api/approvalFlowsApi.ts'
 import { http, HttpResponse } from 'msw'
 import {
   canViewDocument,
@@ -12,14 +14,6 @@ import type {
 } from '@/features/documents/types.ts'
 import type { MockAccount } from '@/mocks/handlers.ts'
 import { documentStore } from '@/mocks/documents.ts'
-
-const nextStatus: Record<WorkflowCommand['action'], string> = {
-  submit: 'PENDING_APPROVAL',
-  approve: 'READY_TO_PUBLISH',
-  reject: 'REJECTED',
-  publish: 'PUBLISHED',
-  recall: 'RECALLED',
-}
 
 const failure = (
   status: number,
@@ -37,6 +31,7 @@ export function createDocumentWorkflowHandlers(
   base: string,
   getActor: (request: Request) => MockAccount | null,
   getAccounts: () => MockAccount[],
+  typeSymbol: (id: number) => string | null | undefined,
 ) {
   function resolve(request: Request, id: string) {
     const actor = getActor(request)
@@ -48,10 +43,21 @@ export function createDocumentWorkflowHandlers(
     return { actor, user, doc }
   }
 
+  function setTurn(doc: DocumentDetail, level?: ApprovalLevel, step?: number) {
+    doc.approvalStep = step
+    doc.reviewerDepartmentId = level?.departmentId ?? undefined
+    doc.reviewerId = level?.userId ?? undefined
+    doc.reviewerName =
+      level?.userId == null
+        ? undefined
+        : getAccounts().find((a) => a.id === level.userId)?.username
+  }
+
   const reviewersFor = (doc: DocumentDetail) =>
     getAccounts().filter(
       (actor) =>
         actor.active &&
+        actor.id !== doc.createdBy &&
         actor.role === 'MANAGER' &&
         actor.departmentId === doc.departmentId,
     )
@@ -60,12 +66,13 @@ export function createDocumentWorkflowHandlers(
     http.get(`${base}/documents/pending-approvals`, ({ request }) => {
       const actor = getActor(request)
       if (!actor) return failure(401, 'Please log in again.')
-      if (actor.role === 'EMPLOYEE') return failure(403, 'Forbidden.')
+      if (actor.role !== 'MANAGER' && actor.role !== 'ADMIN')
+        return failure(403, 'Forbidden.')
       const params = new URL(request.url).searchParams
       const page = Number(params.get('page') ?? 0)
       const size = Number(params.get('size') ?? 10)
       const direction = params.get('direction')
-      const type = params.get('docTypeId')
+      const type = params.get('docTypeId') ?? params.get('documentTypeId')
       if (
         !Number.isSafeInteger(page) ||
         page < 0 ||
@@ -126,66 +133,156 @@ export function createDocumentWorkflowHandlers(
         const action = (
           operation === 'revoke' ? 'recall' : operation
         ) as WorkflowCommand['action']
-        // Other POST routes under a document are handled elsewhere.
-        if (!Object.hasOwn(nextStatus, action)) return
+        if (!Object.hasOwn(workflowSourceStatus, action)) return
         const body = (await request.json().catch(() => null)) as Record<
           string,
           unknown
         > | null
         const result = resolve(request, String(params.id))
         if (result instanceof Response) return result
-        if (!Number.isSafeInteger(body?.version))
+        if (!body || !Number.isSafeInteger(body.version))
           return failure(400, 'Invalid workflow request.')
         const { actor, user, doc } = result
+        if (
+          doc.direction === 'INCOMING' &&
+          action !== 'reject' &&
+          action !== 'recall'
+        )
+          return failure(409, 'Incoming documents do not go through approval.')
+        if (doc.version !== body.version)
+          return failure(409, 'The document changed. Reload before continuing.')
         if (!hasWorkflowAuthority(user, doc, action))
           return failure(403, 'Forbidden.')
-        if (
-          doc.version !== body!.version ||
-          doc.status !== workflowSourceStatus[action]
-        )
+        if (doc.status !== workflowSourceStatus[action])
           return failure(409, 'The document changed. Reload before continuing.')
-        const reason =
-          typeof body!.reason === 'string' ? body!.reason.trim() : ''
-        if ((action === 'reject' || action === 'recall') && !reason)
-          return failure(422, 'A reason is required.', {
-            reason: 'Enter a reason.',
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
+        if (
+          (action === 'reject' || action === 'recall') &&
+          (!reason || reason.length > 1000)
+        )
+          return failure(422, 'Check the reason.', {
+            reason: reason
+              ? 'Enter at most 1,000 characters.'
+              : 'Enter a reason.',
           })
         const now = new Date().toISOString()
-        let note: string | undefined
-        if (action === 'submit') {
-          const reviewer = reviewersFor(doc).find(
-            (candidate) => candidate.id === body!.approverId,
-          )
-          if (!reviewer)
-            return failure(422, 'Choose a reviewer.', {
-              reviewerId: 'Choose an eligible reviewer.',
-            })
-          doc.reviewerId = reviewer.id
-          doc.reviewerName = reviewer.username
-          doc.submittedByName = actor.username
-          doc.submittedAt = now
-          note = `Reviewer: ${reviewer.username}`
-        }
-        if (action === 'publish') {
-          doc.documentNumber = `${documentStore.nextDocumentNumber++}/${now.slice(0, 4)}/CV`
-          note = doc.documentNumber
-        }
-        if (action === 'reject' || action === 'recall') note = reason
-
         const history = documentStore.histories.get(doc.id) ?? []
-        documentStore.histories.set(doc.id, [
-          ...history,
-          {
+        const snapshots = documentStore.approvalSnapshots
+        function record(
+          event: WorkflowCommand['action'],
+          status: string,
+          note?: string,
+          docNumberSnapshot?: string,
+        ) {
+          history.push({
             id: (history.at(-1)?.id ?? 0) + 1,
             fromStatus: doc.status,
-            toStatus: nextStatus[action],
-            action,
+            toStatus: status,
+            action: event,
             actorName: actor.username,
             occurredAt: now,
             note,
-          },
-        ])
-        doc.status = nextStatus[action]
+            docNumberSnapshot,
+          })
+          doc.status = status
+        }
+
+        if (action === 'submit') {
+          const levels = documentStore.approvalFlows.get(doc.documentTypeId)
+          if (levels?.length) {
+            if (
+              !levels.every((level) =>
+                eligibleApprover(level, getAccounts(), doc.createdBy),
+              )
+            )
+              return failure(
+                400,
+                'An approval level has no eligible approver. Ask an Admin to update the approval flow.',
+              )
+            snapshots.set(
+              doc.id,
+              levels.map((level) => ({ ...level })),
+            )
+            setTurn(doc, levels[0], 1)
+          } else {
+            const reviewer = reviewersFor(doc).find(
+              (a) => a.id === body.approverId,
+            )
+            if (!reviewer) {
+              if (body.approverId == null)
+                return failure(
+                  400,
+                  'The approval flow has changed. Reload the document.',
+                )
+              return failure(422, 'Choose a reviewer.', {
+                reviewerId: 'Choose an eligible reviewer.',
+              })
+            }
+            setTurn(doc, { userId: reviewer.id })
+          }
+          doc.submittedByName = actor.username
+          doc.submittedAt = now
+          record(
+            'submit',
+            'PENDING_APPROVAL',
+            doc.reviewerName
+              ? 'Reviewer: ' + doc.reviewerName
+              : 'Department #' + doc.reviewerDepartmentId,
+          )
+        } else if (action === 'reject') {
+          const configured = doc.approvalStep != null
+          snapshots.delete(doc.id)
+          setTurn(doc)
+          record(
+            'reject',
+            configured || doc.direction === 'INCOMING' ? 'DRAFT' : 'REJECTED',
+            reason,
+          )
+        } else if (action === 'recall') {
+          record('recall', 'DRAFT', reason, doc.documentNumber)
+          doc.revoked = true
+          doc.documentNumber = undefined
+          doc.issueDate = undefined
+        } else {
+          const step = doc.approvalStep
+          const snapshot = snapshots.get(doc.id)
+          if (step != null && !snapshot?.[step - 1])
+            return failure(409, 'The approval flow is unavailable.')
+          const next = step == null ? undefined : snapshot?.[step]
+          if (action === 'approve' && step == null) {
+            setTurn(doc)
+            record('approve', 'READY_TO_PUBLISH')
+          } else if (action === 'approve' && next && step != null) {
+            setTurn(doc, next, step + 1)
+            record('approve', 'PENDING_APPROVAL')
+          } else {
+            const symbol = typeSymbol(doc.documentTypeId)
+            if (!symbol)
+              return failure(
+                409,
+                'Document type is inactive or no longer exists.',
+              )
+            if (action === 'approve') {
+              record('approve', 'PENDING_APPROVAL')
+              setTurn(doc)
+              snapshots.delete(doc.id)
+            }
+            // Publishing is atomic with approval of the last configured level.
+            const date = new Date(Date.parse(now) + 7 * 3600000)
+              .toISOString()
+              .slice(0, 10)
+            doc.documentNumber = `${documentStore.nextDocumentNumber++}/${date.slice(0, 4)}/${symbol}`
+            doc.issueDate = date
+            doc.revoked = false
+            record(
+              'publish',
+              'PUBLISHED',
+              doc.documentNumber,
+              doc.documentNumber,
+            )
+          }
+        }
+        documentStore.histories.set(doc.id, history)
         doc.version += 1
         doc.updatedAt = now
         return HttpResponse.json(doc)
