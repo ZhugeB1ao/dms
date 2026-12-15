@@ -9,6 +9,7 @@ import CategoriesPage from '@/features/categories/pages/CategoriesPage.tsx'
 import DepartmentsPage from '@/features/departments/pages/DepartmentsPage.tsx'
 import OrganizationsPage from '@/features/organizations/pages/OrganizationsPage.tsx'
 import OcrPage from '@/features/ocr/pages/OcrPage.tsx'
+import FilesPage from '@/features/files/pages/FilesPage.tsx'
 import DashboardPage from '@/features/dashboard/pages/DashboardPage.tsx'
 import DocumentsPage from '@/features/documents/pages/DocumentsPage.tsx'
 import PendingApprovalsPage from '@/features/documents/pages/PendingApprovalsPage.tsx'
@@ -125,6 +126,8 @@ export default function AppRouter() {
                   <ApprovalFlowsPage />
                 ) : route.path === '/admin/users' ? (
                   <UsersPage />
+                ) : route.path === '/admin/files' ? (
+                  <FilesPage />
                 ) : route.path === '/profile' ? (
                   <ProfilePage />
                 ) : route.path === '/admin/categories' ? (
