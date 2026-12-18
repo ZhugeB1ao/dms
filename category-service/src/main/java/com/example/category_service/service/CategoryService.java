@@ -95,6 +95,16 @@ public class CategoryService {
         return CategoryResponse.fromEntity(category);
     }
 
+    // 5. Kích hoạt lại danh mục đã ngưng dùng
+    @Transactional
+    public CategoryResponse reactivateCategory(Long id) {
+        Category category = categoryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy danh mục với id: " + id));
+
+        category.setActive(true);
+        return CategoryResponse.fromEntity(category);
+    }
+
     /** Ký hiệu in trong số hiệu văn bản: symbol, không có thì dùng mã (giống CatalogClient của document-service). */
     private static String effectiveSymbol(String symbol, String code) {
         return symbol == null || symbol.isBlank() ? code : symbol.trim();

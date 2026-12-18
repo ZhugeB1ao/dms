@@ -52,3 +52,37 @@ it('loại bỏ mục vừa ngưng dùng khỏi danh sách khi đang lọc Activ
     { id: 2, code: 'B', name: 'Item B', isActive: true },
   ])
 })
+
+it('kích hoạt lại mục đã ngưng dùng và cập nhật danh sách', async () => {
+  const inactiveItem: TestItem = {
+    id: 1,
+    code: 'A',
+    name: 'Item A',
+    isActive: false,
+  }
+  const fetchList = vi.fn(async () => [inactiveItem, seedItems[1]])
+  const reactivateItem = vi.fn(async (id: number, signal?: AbortSignal) => {
+    expect(signal).toBeInstanceOf(AbortSignal)
+    return { id, code: 'A', name: 'Item A', isActive: true }
+  })
+
+  const { result } = renderHook(() =>
+    useCrudPage<TestItem>({
+      fetchList,
+      createItem: vi.fn(),
+      updateItem: vi.fn(),
+      deactivateItem: vi.fn(),
+      reactivateItem,
+      loadErrorMessage: 'Load error',
+      deactivateErrorMessage: 'Deactivate error',
+    }),
+  )
+
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  await act(async () => {
+    await result.current.handleReactivate(inactiveItem)
+  })
+
+  expect(reactivateItem).toHaveBeenCalledWith(1, expect.any(AbortSignal))
+  expect(result.current.items[0].isActive).toBe(true)
+})

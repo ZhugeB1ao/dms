@@ -31,8 +31,10 @@ export default function CategoriesPage() {
     createItem: categoryApi.create,
     updateItem: categoryApi.update,
     deactivateItem: categoryApi.deactivate,
+    reactivateItem: categoryApi.reactivate,
     loadErrorMessage: 'Unable to load categories.',
     deactivateErrorMessage: 'Unable to deactivate this category.',
+    reactivateErrorMessage: 'Unable to reactivate this category.',
     conflictField: 'code',
     conflictDefaultMessage: 'This category code already exists.',
   })
@@ -48,7 +50,7 @@ export default function CategoriesPage() {
   })
 
   return (
-    <section className="p-6 sm:p-10">
+    <section className="min-w-0 p-6 sm:p-10">
       <CrudHeader
         title="Categories"
         createLabel="+ Create category"
@@ -141,6 +143,7 @@ export default function CategoriesPage() {
                       isActive={item.isActive}
                       onEdit={() => crud.openEditModal(item)}
                       onDeactivate={() => crud.openDeactivateModal(item)}
+                      onReactivate={() => void crud.handleReactivate(item)}
                     />
                   </td>
                 </tr>

@@ -236,4 +236,17 @@ class OrganizationControllerTest {
                         .content(payload))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("Admin kích hoạt lại cơ quan ngoài -> 200 OK và isActive = true")
+    void reactivateOrganization_AsAdmin_Success() throws Exception {
+        when(organizationService.reactivateOrganization(1L))
+                .thenReturn(new OrganizationResponse(1L, "Sở Tài chính", null, null, true));
+
+        mockMvc.perform(patch("/api/organizations/1/reactivate")
+                        .header("Authorization", "Bearer mock-admin-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1L))
+                .andExpect(jsonPath("$.isActive").value(true));
+    }
 }

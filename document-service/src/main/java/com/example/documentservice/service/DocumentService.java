@@ -40,8 +40,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -71,8 +73,37 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentResponse> list(Caller caller, DocumentFilter f, int page, int size) {
-        return PageResponse.of(documents.findAll(searchSpec(caller, f), PageRequest.of(page, size, sorting(f)))
-                .map(DocumentResponse::from));
+        var result = documents.findAll(searchSpec(caller, f), PageRequest.of(page, size, sorting(f)));
+        Map<Long, String> snippets = ocrSnippets(result.getContent(), f.keyword());
+        return PageResponse.of(result.map(d -> DocumentResponse.from(d, snippets.get(d.getId()))));
+    }
+
+    private Map<Long, String> ocrSnippets(List<Document> pageDocs, String keyword) {
+        if (pageDocs.isEmpty() || keyword == null || keyword.isBlank()) return Map.of();
+        String needle = fold(keyword.trim());
+        List<Long> ids = pageDocs.stream().filter(d -> !matchesMetadata(d, needle)).map(Document::getId).toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<Long, String> snippets = new LinkedHashMap<>();
+        for (Attachment a : attachments.findByDocumentIdInAndIsCurrentTrueAndOcrStatusOrderByIdAsc(ids, OcrStatus.DONE)) {
+            if (snippets.containsKey(a.getDocumentId()) || a.getOcrSearch() == null || a.getOcrText() == null) continue;
+            int at = a.getOcrSearch().indexOf(needle);
+            if (at < 0) continue;
+            String text = a.getOcrText();
+            int start = Math.max(0, Math.min(at - 60, text.length()));
+            int end = Math.min(text.length(), Math.max(start, at + needle.length() + 60));
+            snippets.put(a.getDocumentId(), text.substring(start, end).replaceAll("\\s+", " ").trim());
+        }
+        return snippets;
+    }
+
+    private static boolean matchesMetadata(Document d, String needle) {
+        return containsFolded(d.getSummary(), needle) || containsFolded(d.getDocNumber(), needle)
+                || containsFolded(d.getIncomingNumber(), needle) || containsFolded(d.getOriginalNumber(), needle)
+                || containsFolded(d.getSender(), needle);
+    }
+
+    private static boolean containsFolded(String value, String needle) {
+        return value != null && fold(value).contains(needle);
     }
 
     /** Dùng chung cho danh sách và xuất file, nên cả hai cùng chỉ thấy văn bản người gọi được đọc. */

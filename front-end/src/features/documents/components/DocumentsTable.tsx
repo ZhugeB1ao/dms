@@ -29,7 +29,7 @@ export default function DocumentsTable({
       aria-label="Documents table"
       tabIndex={0}
     >
-      <table className="data-table min-w-225" aria-label="Documents">
+      <table className="data-table min-w-[760px]" aria-label="Documents">
         <thead>
           <tr>
             {[

@@ -50,9 +50,9 @@ spring:
 
   servlet:
     multipart:
-      # -1 = không giới hạn dung lượng file/request upload
-      max-file-size: -1
-      max-request-size: -1
+      # Khớp giới hạn 100MB ở api-gateway và nginx (/api/files)
+      max-file-size: 100MB
+      max-request-size: 100MB
 
   # compose.yaml chứa cả service file-service nên không để Spring Boot tự `docker compose up`
   docker:

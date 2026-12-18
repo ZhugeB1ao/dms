@@ -59,4 +59,9 @@ export const categoryApi = {
     api
       .patch<CategoryItem>(`/categories/${id}/deactivate`, null, { signal })
       .then((r) => r.data),
+
+  reactivate: (id: number, signal?: AbortSignal) =>
+    api
+      .patch<CategoryItem>(`/categories/${id}/reactivate`, null, { signal })
+      .then((r) => r.data),
 }

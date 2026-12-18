@@ -218,4 +218,25 @@ class DepartmentServiceIntegrationTest {
         Department fromDb = departmentRepository.findById(4L).orElseThrow();
         assertFalse(fromDb.isActive());
     }
+
+    @Test
+    @DisplayName("Kích hoạt lại đơn vị: Chặn khi đơn vị cha đang ngưng hoạt động; thành công khi cha đang hoạt động")
+    void reactivateDepartment_Rules() {
+        when(accountGrpcClient.hasActiveUsers(4L)).thenReturn(false);
+        when(accountGrpcClient.hasActiveUsers(3L)).thenReturn(false);
+        departmentService.deactivateDepartment(4L);
+        departmentService.deactivateDepartment(3L);
+
+        BusinessConflictException blocked = assertThrows(
+                BusinessConflictException.class,
+                () -> departmentService.reactivateDepartment(4L)
+        );
+        assertTrue(blocked.getMessage().contains("đơn vị cha đang ngưng hoạt động"));
+
+        DepartmentResponse parentActive = departmentService.reactivateDepartment(3L);
+        assertTrue(parentActive.isActive());
+
+        DepartmentResponse childActive = departmentService.reactivateDepartment(4L);
+        assertTrue(childActive.isActive());
+    }
 }

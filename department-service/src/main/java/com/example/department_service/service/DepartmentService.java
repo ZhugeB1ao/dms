@@ -156,6 +156,23 @@ public class DepartmentService {
         return DepartmentResponse.fromEntity(saved);
     }
 
+    public DepartmentResponse reactivateDepartment(Long id) {
+        Department target = departmentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn vị với ID: " + id));
+
+        if (target.getParentId() != null) {
+            Department parent = departmentRepository.findById(target.getParentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn vị cha với ID: " + target.getParentId()));
+            if (!parent.isActive()) {
+                throw new BusinessConflictException(null, "Không thể kích hoạt lại đơn vị khi đơn vị cha đang ngưng hoạt động");
+            }
+        }
+
+        target.setActive(true);
+        Department saved = departmentRepository.save(target);
+        return DepartmentResponse.fromEntity(saved);
+    }
+
     private DepartmentTreeResponse buildTreeNode(Department d, Map<Long, List<Department>> childrenByParent) {
         List<Department> children = childrenByParent.getOrDefault(d.getId(), Collections.emptyList());
         List<DepartmentTreeResponse> childResponses = children.stream()

@@ -68,4 +68,11 @@ public class CategoryController {
     public ResponseEntity<CategoryResponse> deactivateCategory(@PathVariable Long id) {
         return ResponseEntity.ok(categoryService.deactivateCategory(id));
     }
+
+    // 6. API kích hoạt lại danh mục (is_active = true)
+    // PATCH /api/categories/{id}/reactivate
+    @PatchMapping("/{id}/reactivate")
+    public ResponseEntity<CategoryResponse> reactivateCategory(@PathVariable Long id) {
+        return ResponseEntity.ok(categoryService.reactivateCategory(id));
+    }
 }

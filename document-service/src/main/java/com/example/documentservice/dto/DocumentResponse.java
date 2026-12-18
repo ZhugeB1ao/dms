@@ -3,6 +3,7 @@ package com.example.documentservice.dto;
 import com.example.documentservice.entity.Document;
 import com.example.documentservice.entity.DocumentDirection;
 import com.example.documentservice.entity.DocumentStatus;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -28,7 +29,8 @@ public record DocumentResponse(
         LocalDate receivedDate,
         String sender,
         Instant createdAt,
-        Incoming incoming
+        Incoming incoming,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String ocrSnippet
 ) {
     /** Thông tin xử lý công văn đến đã đăng ký; null với văn bản khác. registeredBy là người đăng ký. */
     public record Incoming(String originalNumber, int registerNumber, int registerYear, Long sendingOrganizationId,
@@ -44,10 +46,15 @@ public record DocumentResponse(
     }
 
     public static DocumentResponse from(Document d) {
+        return from(d, null);
+    }
+
+    public static DocumentResponse from(Document d, String ocrSnippet) {
         return new DocumentResponse(d.getId(), d.getDirection(), d.getDocNumber(), d.getDocTypeId(), d.getSummary(),
                 d.getUrgencyId(), d.getConfidentialityId(), d.getDepartmentId(), d.getOwnerId(), d.getDossierId(),
                 d.getStatus(), d.getCurrentApproverId(), d.getCurrentApproverDepartmentId(), d.getApprovalStep(),
                 d.getIssueDate(), d.isRevoked(),
-                d.getIncomingNumber(), d.getReceivedDate(), d.getSender(), d.getCreatedAt(), Incoming.from(d));
+                d.getIncomingNumber(), d.getReceivedDate(), d.getSender(), d.getCreatedAt(), Incoming.from(d),
+                ocrSnippet);
     }
 }

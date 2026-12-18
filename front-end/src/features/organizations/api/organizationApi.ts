@@ -35,4 +35,11 @@ export const organizationApi = {
         signal,
       })
       .then((r) => r.data),
+
+  reactivate: (id: number, signal?: AbortSignal) =>
+    api
+      .patch<OrganizationItem>(`/organizations/${id}/reactivate`, null, {
+        signal,
+      })
+      .then((r) => r.data),
 }

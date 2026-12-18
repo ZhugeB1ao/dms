@@ -48,4 +48,9 @@ public class DepartmentController {
     public DepartmentResponse deactivateDepartment(@PathVariable Long id) {
         return departmentService.deactivateDepartment(id);
     }
+
+    @PatchMapping("/{id}/reactivate")
+    public DepartmentResponse reactivateDepartment(@PathVariable Long id) {
+        return departmentService.reactivateDepartment(id);
+    }
 }

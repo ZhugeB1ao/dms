@@ -1,3 +1,4 @@
+import { env } from '@/config/env.ts'
 import { documentStore } from '@/mocks/documents.ts'
 import { expect, it } from 'vitest'
 import {
@@ -46,6 +47,13 @@ it('only lets an employee read a registered incoming document when assigned', ()
   expect(canViewDocument(employee, { ...doc, incoming, status: 'NEW' })).toBe(
     false,
   )
+  const wasMock = env.mockEnabled
+  try {
+    env.mockEnabled = false
+    expect(canViewDocument({ id: '9', roles: ['ADMIN'] }, doc)).toBe(false)
+  } finally {
+    env.mockEnabled = wasMock
+  }
   const assignment = {
     employeeId: 3,
     employeeName: 'employee',

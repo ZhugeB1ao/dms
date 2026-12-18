@@ -118,16 +118,24 @@ function DocumentDetailView({ id }: { id: number }) {
   >(undefined)
   const [workflowLocked, setWorkflowLocked] = useState(false)
   const [workflowNotice, setWorkflowNotice] = useState('')
-  const [workflowReadError, setWorkflowReadError] = useState('')
+  const [workflowReadError, setWorkflowReadError] = useState<{
+    message: string
+    retryable: boolean
+  } | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   function reload() {
     setModal(null)
     setWorkflowLocked(false)
-    setWorkflowReadError('')
+    setWorkflowReadError(null)
     setTabRevision((n) => n + 1)
     retry()
   }
+  const markWorkflowUnavailable = useCallback(
+    (message: string, retryable = true) =>
+      setWorkflowReadError({ message, retryable }),
+    [],
+  )
   const focusHeading = useCallback(() => heading.current?.focus(), [])
   const currentReviewer =
     doc &&
@@ -212,7 +220,13 @@ function DocumentDetailView({ id }: { id: number }) {
       )}
       {workflowReadError ? (
         <p role="alert" className="mt-6">
-          {workflowReadError} <Button onClick={reload}>Retry document</Button>
+          {workflowReadError.message}
+          {workflowReadError.retryable && (
+            <>
+              {' '}
+              <Button onClick={reload}>Retry document</Button>
+            </>
+          )}
         </p>
       ) : loading ? (
         <p role="status" className="mt-6">
@@ -266,7 +280,7 @@ function DocumentDetailView({ id }: { id: number }) {
                       setTabRevision((n) => n + 1)
                       if (action === 'complete') setTab('history')
                     }}
-                    onUnavailable={setWorkflowReadError}
+                    onUnavailable={markWorkflowUnavailable}
                     focusHeading={focusHeading}
                   />
                 ) : (
@@ -278,7 +292,7 @@ function DocumentDetailView({ id }: { id: number }) {
                     }}
                     onLockedChange={setWorkflowLocked}
                     onNotice={setWorkflowNotice}
-                    onUnavailable={setWorkflowReadError}
+                    onUnavailable={markWorkflowUnavailable}
                     focusHeading={focusHeading}
                   />
                 )}
@@ -287,7 +301,7 @@ function DocumentDetailView({ id }: { id: number }) {
             <div
               role="tablist"
               aria-label="Document details"
-              className="flex flex-nowrap overflow-x-auto gap-5 mb-6 border-b border-neutral-800"
+              className="flex flex-wrap gap-x-5 gap-y-1 mb-6 border-b border-neutral-800"
             >
               {tabItems.map((item, index) => (
                 <button

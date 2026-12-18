@@ -97,4 +97,9 @@ export const departmentApi = {
     api
       .patch<DepartmentItem>(`/departments/${id}/deactivate`, null, { signal })
       .then((r) => r.data),
+
+  reactivate: (id: number, signal?: AbortSignal) =>
+    api
+      .patch<DepartmentItem>(`/departments/${id}/reactivate`, null, { signal })
+      .then((r) => r.data),
 }

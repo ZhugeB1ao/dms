@@ -477,6 +477,15 @@ export const createMasterDataHandlers = (prefix: string) => [
     target.isActive = false
     return HttpResponse.json(target)
   }),
+  http.patch(`${prefix}/categories/:id/reactivate`, ({ request, params }) => {
+    const check = requireRole(request, 'ADMIN')
+    if (check instanceof Response) return check
+    const id = Number(params.id)
+    const target = categories.find((c) => c.id === id)
+    if (!target) return fail(404, 'NOT_FOUND', 'Category not found.')
+    target.isActive = true
+    return HttpResponse.json(target)
+  }),
   http.get(`${prefix}/departments/active`, ({ request }) => {
     if (!userFor(request)) return unauthorized()
     return HttpResponse.json(departments.filter((d) => d.isActive))
@@ -589,6 +598,25 @@ export const createMasterDataHandlers = (prefix: string) => [
     target.isActive = false
     return HttpResponse.json(target)
   }),
+  http.patch(`${prefix}/departments/:id/reactivate`, ({ request, params }) => {
+    const check = requireRole(request, 'ADMIN')
+    if (check instanceof Response) return check
+    const id = Number(params.id)
+    const target = departments.find((d) => d.id === id)
+    if (!target) return fail(404, 'NOT_FOUND', 'Department not found.')
+    if (
+      target.parentId !== null &&
+      !departments.find((d) => d.id === target.parentId)?.isActive
+    ) {
+      return fail(
+        409,
+        'CONFLICT',
+        'Cannot reactivate this department while its parent department is inactive.',
+      )
+    }
+    target.isActive = true
+    return HttpResponse.json(target)
+  }),
   http.get(`${prefix}/organizations/active`, ({ request }) => {
     if (!userFor(request)) return unauthorized()
     return HttpResponse.json(organizations.filter((o) => o.isActive))
@@ -669,6 +697,18 @@ export const createMasterDataHandlers = (prefix: string) => [
       const target = organizations.find((o) => o.id === id)
       if (!target) return fail(404, 'NOT_FOUND', 'Organization not found.')
       target.isActive = false
+      return HttpResponse.json(target)
+    },
+  ),
+  http.patch(
+    `${prefix}/organizations/:id/reactivate`,
+    ({ request, params }) => {
+      const check = requireRole(request, 'ADMIN')
+      if (check instanceof Response) return check
+      const id = Number(params.id)
+      const target = organizations.find((o) => o.id === id)
+      if (!target) return fail(404, 'NOT_FOUND', 'Organization not found.')
+      target.isActive = true
       return HttpResponse.json(target)
     },
   ),

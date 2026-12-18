@@ -14,8 +14,10 @@ export interface UseCrudPageOptions<T extends { id: number }> {
     signal: AbortSignal,
   ) => Promise<T>
   deactivateItem: (id: number, signal?: AbortSignal) => Promise<T>
+  reactivateItem?: (id: number, signal?: AbortSignal) => Promise<T>
   loadErrorMessage: string
   deactivateErrorMessage: string
+  reactivateErrorMessage?: string
   conflictField?: string
   conflictDefaultMessage?: string
   preparePayload?: (
@@ -33,8 +35,10 @@ export function useCrudPage<T extends { id: number }>({
   createItem,
   updateItem,
   deactivateItem,
+  reactivateItem,
   loadErrorMessage,
   deactivateErrorMessage,
+  reactivateErrorMessage = 'Unable to reactivate this record.',
   conflictField = 'code',
   conflictDefaultMessage = 'This record already exists.',
   preparePayload,
@@ -247,6 +251,29 @@ export function useCrudPage<T extends { id: number }>({
     }
   }
 
+  async function handleReactivate(item: T) {
+    if (!reactivateItem || busy.current) return
+    busy.current = true
+    setSubmitting(true)
+    setError('')
+
+    const controller = new AbortController()
+    requestRef.current = controller
+    try {
+      const updated = await reactivateItem(item.id, controller.signal)
+      if (controller.signal.aborted) return
+      setItems((prev) =>
+        prev.map((row) => (row.id === updated.id ? updated : row)),
+      )
+    } catch (err) {
+      if (controller.signal.aborted) return
+      setError(getApiErrorMessage(err, reactivateErrorMessage))
+    } finally {
+      busy.current = false
+      if (!controller.signal.aborted) setSubmitting(false)
+    }
+  }
+
   return {
     items,
     search,
@@ -275,5 +302,6 @@ export function useCrudPage<T extends { id: number }>({
     closeConfirmModal,
     handleSubmit,
     handleConfirmDeactivate,
+    handleReactivate,
   }
 }

@@ -23,6 +23,12 @@ export function canViewDocument(
   doc: DocumentScope,
 ): boolean {
   if (!user) return false
+  if (
+    !env.mockEnabled &&
+    doc.status === 'DRAFT' &&
+    String(doc.createdBy) !== user.id
+  )
+    return false
   return (
     user.roles.includes('ADMIN') ||
     (doc.status === 'PENDING_APPROVAL' &&

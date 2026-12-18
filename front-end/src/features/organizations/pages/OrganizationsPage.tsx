@@ -22,8 +22,10 @@ export default function OrganizationsPage() {
     createItem: organizationApi.create,
     updateItem: organizationApi.update,
     deactivateItem: organizationApi.deactivate,
+    reactivateItem: organizationApi.reactivate,
     loadErrorMessage: 'Unable to load external organizations.',
     deactivateErrorMessage: 'Unable to deactivate this organization.',
+    reactivateErrorMessage: 'Unable to reactivate this organization.',
     conflictField: 'name',
     conflictDefaultMessage: 'This organization name already exists.',
   })
@@ -39,7 +41,7 @@ export default function OrganizationsPage() {
   })
 
   return (
-    <section className="p-6 sm:p-10">
+    <section className="min-w-0 p-6 sm:p-10">
       <CrudHeader
         title="Organizations"
         createLabel="+ Create organization"
@@ -115,6 +117,7 @@ export default function OrganizationsPage() {
                       isActive={item.isActive}
                       onEdit={() => crud.openEditModal(item)}
                       onDeactivate={() => crud.openDeactivateModal(item)}
+                      onReactivate={() => void crud.handleReactivate(item)}
                     />
                   </td>
                 </tr>

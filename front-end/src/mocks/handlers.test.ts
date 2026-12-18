@@ -179,6 +179,11 @@ it('xử lý thêm mới, trùng mã (409 Conflict), cập nhật và ngưng dù
     params: { type: 'DOC_TYPE' },
   })
   expect(activeRes.data.some((c) => c.id === created.data.id)).toBe(false)
+
+  const reactivated = await api.patch<CategoryItem>(
+    `/categories/${created.data.id}/reactivate`,
+  )
+  expect(reactivated.data.isActive).toBe(true)
 })
 
 it('phân quyền API đơn vị & cơ quan ngoài: chặn MANAGER / EMPLOYEE (403) nhưng mở /active (200)', async () => {
@@ -259,6 +264,11 @@ it('chặn ngưng dùng đơn vị còn tài khoản hoạt động hoặc còn 
     '/departments/4/deactivate',
   )
   expect(deactivated.data.isActive).toBe(false)
+
+  const reactivated = await api.patch<DepartmentItem>(
+    '/departments/4/reactivate',
+  )
+  expect(reactivated.data.isActive).toBe(true)
 })
 
 it('quản lý cơ quan ngoài: thêm, sửa, chặn trùng tên (409) và ngưng dùng', async () => {
@@ -282,6 +292,11 @@ it('quản lý cơ quan ngoài: thêm, sửa, chặn trùng tên (409) và ngưn
     `/organizations/${created.data.id}/deactivate`,
   )
   expect(deactivated.data.isActive).toBe(false)
+
+  const reactivated = await api.patch<OrganizationItem>(
+    `/organizations/${created.data.id}/reactivate`,
+  )
+  expect(reactivated.data.isActive).toBe(true)
 })
 
 it('blocks an unhandled document request in mock mode', async () => {

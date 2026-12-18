@@ -41,7 +41,7 @@ export default function DocumentWorkflowActions({
   onDocumentChanged: (document: DocumentDetail) => void
   onLockedChange: (locked: boolean) => void
   onNotice: (message: string) => void
-  onUnavailable: (message: string) => void
+  onUnavailable: (message: string, retryable?: boolean) => void
   focusHeading: () => void
 }) {
   const { user } = useAuth()
@@ -129,7 +129,7 @@ export default function DocumentWorkflowActions({
         String(fresh.createdBy) !== user?.id &&
         (command.action === 'reject' || fresh.version === undefined)
       )
-        onUnavailable('The document went back to its author.')
+        onUnavailable('The document went back to its author.', false)
       else if (fresh) onDocumentChanged(fresh)
       else {
         lock(true)

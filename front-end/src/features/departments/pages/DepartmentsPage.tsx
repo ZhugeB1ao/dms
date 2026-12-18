@@ -26,8 +26,10 @@ export default function DepartmentsPage() {
     createItem: departmentApi.create,
     updateItem: departmentApi.update,
     deactivateItem: departmentApi.deactivate,
+    reactivateItem: departmentApi.reactivate,
     loadErrorMessage: 'Unable to load departments.',
     deactivateErrorMessage: 'Unable to deactivate this department.',
+    reactivateErrorMessage: 'Unable to reactivate this department.',
     conflictField: 'code',
     conflictDefaultMessage: 'This department code already exists.',
     preparePayload: (rawValues, editingItem, items) => {
@@ -68,7 +70,7 @@ export default function DepartmentsPage() {
   )
 
   return (
-    <section className="p-6 sm:p-10">
+    <section className="min-w-0 p-6 sm:p-10">
       <OverviewBackLink />
       <CrudHeader
         title="Departments"
@@ -161,6 +163,7 @@ export default function DepartmentsPage() {
                       isActive={item.isActive}
                       onEdit={() => crud.openEditModal(item)}
                       onDeactivate={() => crud.openDeactivateModal(item)}
+                      onReactivate={() => void crud.handleReactivate(item)}
                     />
                   </td>
                 </tr>

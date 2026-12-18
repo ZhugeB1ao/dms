@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -55,5 +56,14 @@ class CategoryServiceTest {
                 service.updateCategory(2L, new CategoryRequest(CategoryType.DOC_TYPE, "CV2", "Tên mới", "CV")).name());
         assertThrows(DuplicateResourceException.class,
                 () -> service.updateCategory(2L, new CategoryRequest(CategoryType.FIELD, "CV2", "Tên mới", "CV")));
+    }
+
+    @Test
+    void reactivateCategorySetsActiveTrue() {
+        Category cat = category(1, CategoryType.DOC_TYPE, "CV", "CV");
+        cat.setActive(false);
+        when(repository.findById(1L)).thenReturn(Optional.of(cat));
+
+        assertTrue(service.reactivateCategory(1L).isActive());
     }
 }

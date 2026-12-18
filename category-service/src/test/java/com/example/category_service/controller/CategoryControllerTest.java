@@ -101,6 +101,19 @@ class CategoryControllerTest {
                 .andExpect(jsonPath("$.isActive").value(false));
     }
 
+    @Test
+    @DisplayName("Admin kích hoạt lại danh mục thành công -> Trả về 200 OK và isActive = true")
+    void reactivateCategory_AsAdmin_Success() throws Exception {
+        when(categoryService.reactivateCategory(1L))
+                .thenReturn(new CategoryResponse(1L, CategoryType.DOC_TYPE, "CV", "Công văn", "CV", true));
+
+        mockMvc.perform(patch("/api/categories/1/reactivate")
+                        .header("Authorization", "Bearer mock-admin-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1L))
+                .andExpect(jsonPath("$.isActive").value(true));
+    }
+
     // =========================================================================
     // TIÊU CHÍ 2: TRÙNG MÃ BÁO LỖI 409 CONFLICT RÕ RÀNG
     // =========================================================================

@@ -1,6 +1,7 @@
 package com.example.documentservice.repository;
 
 import com.example.documentservice.entity.Attachment;
+import com.example.documentservice.entity.OcrStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -8,11 +9,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface AttachmentRepository extends JpaRepository<Attachment, Long>, JpaSpecificationExecutor<Attachment> {
     List<Attachment> findByDocumentIdAndIsCurrentTrueOrderByIdDesc(Long documentId);
+
+    List<Attachment> findByDocumentIdInAndIsCurrentTrueAndOcrStatusOrderByIdAsc(Collection<Long> documentIds, OcrStatus ocrStatus);
 
     List<Attachment> findByDocumentIdOrderByIdDesc(Long documentId);
 

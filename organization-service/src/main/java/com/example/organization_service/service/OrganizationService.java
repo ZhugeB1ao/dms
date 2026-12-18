@@ -76,4 +76,13 @@ public class OrganizationService {
         org = organizationRepository.save(org);
         return OrganizationResponse.fromEntity(org);
     }
+
+    public OrganizationResponse reactivateOrganization(Long id) {
+        Organization org = organizationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cơ quan ngoài với ID = " + id));
+
+        org.setActive(true);
+        org = organizationRepository.save(org);
+        return OrganizationResponse.fromEntity(org);
+    }
 }

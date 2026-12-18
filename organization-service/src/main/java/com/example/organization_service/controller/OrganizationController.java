@@ -54,4 +54,11 @@ public class OrganizationController {
     ) {
         return ResponseEntity.ok(organizationService.deactivateOrganization(id));
     }
+
+    @PatchMapping("/{id}/reactivate")
+    public ResponseEntity<OrganizationResponse> reactivateOrganization(
+            @PathVariable Long id
+    ) {
+        return ResponseEntity.ok(organizationService.reactivateOrganization(id));
+    }
 }

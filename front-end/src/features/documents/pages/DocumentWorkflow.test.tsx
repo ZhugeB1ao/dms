@@ -308,5 +308,6 @@ it('tells a reviewer that a rejected draft went back to its author', async () =>
   expect(await screen.findByRole('alert')).toHaveTextContent(
     /back to its author/,
   )
+  expect(screen.queryByRole('button', { name: 'Retry document' })).toBeNull()
   expect(screen.queryByRole('tab')).toBeNull()
 })

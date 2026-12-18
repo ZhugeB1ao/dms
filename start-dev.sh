@@ -171,6 +171,18 @@ run_java_service() {
 # 5. Khởi động 7 dịch vụ Backend Java (chạy trực tiếp trong docs/)
 # ------------------------------------------------------------------------------
 start_backend() {
+  local busy_ports=()
+  for port in 8080 8081 8082 8083 8084 8085 9090 9091 9092; do
+    if is_port_open "$port"; then
+      busy_ports+=("$port")
+    fi
+  done
+  if [ "${#busy_ports[@]}" -gt 0 ]; then
+    echo -e "\n${RED}[LỖI] Cổng backend đang bị chiếm: ${busy_ports[*]}.${NC}"
+    echo -e "${YELLOW}Chạy ./start-dev.sh stop hoặc kiểm tra bằng lsof -i :<cổng> trước khi khởi chạy.${NC}"
+    exit 1
+  fi
+
   trap 'cleanup; exit 130' INT
   trap 'cleanup; exit 143' TERM
   trap cleanup EXIT
@@ -251,8 +263,7 @@ start_backend() {
     "RABBITMQ_PORT=${RABBITMQ_PORT:-5672}" \
     "RABBITMQ_USER=${RABBITMQ_USER:-guest}" \
     "RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}" \
-    "INTERNAL_TOKEN=$internal_token" \
-    "APP_OCR_ENGINE=${APP_OCR_ENGINE:-tesseract}"
+    "INTERNAL_TOKEN=$internal_token"
 
   echo -e "  • Đang chạy ${BOLD}api-gateway${NC} (Port 9090)..."
   run_java_service "gateway" "$DOCS_DIR/api-gateway" \
@@ -336,7 +347,7 @@ start_python_services() {
       if [ -n "${GEMINI_API_KEY:-}" ]; then ocr_engine="gemini"; else ocr_engine="tesseract"; fi
     fi
     echo -e "  • Đang chạy ${BOLD}ocr-worker${NC} (Docker — engine=${GREEN}${ocr_engine}${NC})..."
-    OCR_ENGINE="$ocr_engine" INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d ocr-worker-dev
+    OCR_ENGINE="$ocr_engine" INTERNAL_TOKEN="$internal_token" docker compose -f "$COMPOSE_FILE" --profile ocr up -d --build ocr-worker-dev
   fi
 
   if [ "$RUN_AI" -eq 1 ]; then

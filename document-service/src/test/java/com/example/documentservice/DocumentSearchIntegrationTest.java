@@ -130,6 +130,21 @@ class DocumentSearchIntegrationTest {
     }
 
     @Test
+    void keyword_returnsOcrSnippetOnlyWhenMatchedInAttachmentText() throws Exception {
+        String ocrHit = mvc.perform(get("/api/documents").param("keyword", "nghien cuu")
+                        .header("X-User-Id", 1).header("X-User-Role", "ADMIN").header("X-Department-Id", 9))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String snippet = JsonPath.read(ocrHit, "$.content[0].ocrSnippet");
+        assertThat(snippet).contains("NGHIÊN CỨU");
+
+        String summaryHit = mvc.perform(get("/api/documents").param("keyword", "quyet dinh")
+                        .header("X-User-Id", 1).header("X-User-Role", "ADMIN").header("X-Department-Id", 9))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> noSnippets = JsonPath.read(summaryHit, "$.content[*].ocrSnippet");
+        assertThat(noSnippets).isEmpty();
+    }
+
+    @Test
     void criteriaCombine_withAnd() throws Exception {
         assertThat(search("keyword", "cong van", "direction", "INCOMING", "docTypeId", "2", "urgencyId", "8",
                 "fromDate", "2026-05-20", "toDate", "2026-05-20")).containsExactly(letter);
