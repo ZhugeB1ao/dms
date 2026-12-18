@@ -10,7 +10,6 @@ function renderHeader() {
       <Header
         sidebarOpen
         onToggleSidebar={vi.fn()}
-        onAuth={vi.fn()}
         user={null}
         onLogout={vi.fn()}
       />

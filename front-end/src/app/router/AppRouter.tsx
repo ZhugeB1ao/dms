@@ -1,29 +1,83 @@
-import TemplatesPage from '@/features/documents/pages/TemplatesPage.tsx'
-import ApprovalFlowsPage from '@/features/documents/pages/ApprovalFlowsPage.tsx'
+import { lazy, type ReactNode } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import AccountPage from '@/features/auth/pages/AccountPage.tsx'
-import UsersPage from '@/features/users/pages/UsersPage.tsx'
 import ProfilePage from '@/features/users/pages/ProfilePage.tsx'
-import CategoriesPage from '@/features/categories/pages/CategoriesPage.tsx'
-import DepartmentsPage from '@/features/departments/pages/DepartmentsPage.tsx'
-import OrganizationsPage from '@/features/organizations/pages/OrganizationsPage.tsx'
-import OcrPage from '@/features/ocr/pages/OcrPage.tsx'
 import DashboardPage from '@/features/dashboard/pages/DashboardPage.tsx'
 import DocumentsPage from '@/features/documents/pages/DocumentsPage.tsx'
 import PendingApprovalsPage from '@/features/documents/pages/PendingApprovalsPage.tsx'
 import DocumentDetailPage from '@/features/documents/pages/DocumentDetailPage.tsx'
 import MyTasksPage from '@/features/documents/pages/MyTasksPage.tsx'
-import DocumentSearchPage from '@/features/documents/pages/DocumentSearchPage.tsx'
-import DossiersPage from '@/features/dossiers/pages/DossiersPage.tsx'
-import DossierDetailPage from '@/features/dossiers/pages/DossierDetailPage.tsx'
-import type { DocumentDirection } from '@/features/documents/types.ts'
 import AppLayout from '@/layouts/AppLayout/AppLayout.tsx'
-import Workspace from '@/pages/Workspace.tsx'
 import ForbiddenPage from '@/pages/ForbiddenPage.tsx'
 import NotFoundPage from '@/pages/NotFoundPage.tsx'
 import type { Role } from '@/shared/types/domain.ts'
 import { routes, canAccess } from '@/app/router/access.ts'
+
+const TemplatesPage = lazy(
+  () => import('@/features/documents/pages/TemplatesPage.tsx'),
+)
+const ApprovalFlowsPage = lazy(
+  () => import('@/features/documents/pages/ApprovalFlowsPage.tsx'),
+)
+const UsersPage = lazy(() => import('@/features/users/pages/UsersPage.tsx'))
+const CategoriesPage = lazy(
+  () => import('@/features/categories/pages/CategoriesPage.tsx'),
+)
+const DepartmentsPage = lazy(
+  () => import('@/features/departments/pages/DepartmentsPage.tsx'),
+)
+const OrganizationsPage = lazy(
+  () => import('@/features/organizations/pages/OrganizationsPage.tsx'),
+)
+const OcrPage = lazy(() => import('@/features/ocr/pages/OcrPage.tsx'))
+const DocumentSearchPage = lazy(
+  () => import('@/features/documents/pages/DocumentSearchPage.tsx'),
+)
+const DossiersPage = lazy(
+  () => import('@/features/dossiers/pages/DossiersPage.tsx'),
+)
+const DossierDetailPage = lazy(
+  () => import('@/features/dossiers/pages/DossierDetailPage.tsx'),
+)
+
+const routeElements: Record<string, () => ReactNode> = {
+  '/dashboard': () => <DashboardPage />,
+  '/templates': () => <TemplatesPage />,
+  '/search': () => <DocumentSearchPage />,
+  '/documents/incoming': () => <DocumentsPage direction="INCOMING" />,
+  '/documents/outgoing': () => <DocumentsPage direction="OUTGOING" />,
+  '/documents/internal': () => <DocumentsPage direction="INTERNAL" />,
+  '/documents/pending-approvals': () => <PendingApprovalsPage />,
+  '/records': () => <DossiersPage />,
+  '/ocr': () => <OcrPage />,
+  '/tasks': () => <MyTasksPage />,
+  '/change-password': () => <AccountPage key="change" mode="change" />,
+  '/profile': () => <ProfilePage />,
+  '/admin/approval-flows': () => <ApprovalFlowsPage />,
+  '/admin/users': () => <UsersPage />,
+  '/admin/departments': () => <DepartmentsPage />,
+  '/admin/organizations': () => <OrganizationsPage />,
+  '/admin/categories': () => <CategoriesPage />,
+}
+
+function renderRoute(path: string, search: string, hash: string): ReactNode {
+  if (path === '/documents')
+    return (
+      <Navigate
+        replace
+        to={{ pathname: '/documents/incoming', search, hash }}
+      />
+    )
+  if (path === '/approvals')
+    return (
+      <Navigate
+        replace
+        to={{ pathname: '/documents/pending-approvals', search }}
+      />
+    )
+  return routeElements[path]?.() ?? <NotFoundPage />
+}
 
 function Guard({ roles }: { roles: Role[] }) {
   const auth = useAuth()
@@ -82,64 +136,7 @@ export default function AppRouter() {
           <Route key={route.path} element={<Guard roles={route.roles} />}>
             <Route
               path={route.path}
-              element={
-                route.path === '/documents' ? (
-                  <Navigate
-                    replace
-                    to={{
-                      pathname: '/documents/incoming',
-                      search: location.search,
-                      hash: location.hash,
-                    }}
-                  />
-                ) : route.path === '/approvals' ? (
-                  <Navigate
-                    replace
-                    to={{
-                      pathname: '/documents/pending-approvals',
-                      search: location.search,
-                    }}
-                  />
-                ) : route.path === '/documents/pending-approvals' ? (
-                  <PendingApprovalsPage />
-                ) : route.path.startsWith('/documents/') ? (
-                  <DocumentsPage
-                    direction={
-                      route.path
-                        .split('/')[2]
-                        .toUpperCase() as DocumentDirection
-                    }
-                  />
-                ) : route.path === '/templates' ? (
-                  <TemplatesPage />
-                ) : route.path === '/search' ? (
-                  <DocumentSearchPage />
-                ) : route.path === '/dashboard' ? (
-                  <DashboardPage />
-                ) : route.path === '/tasks' ? (
-                  <MyTasksPage />
-                ) : route.path === '/change-password' ? (
-                  <AccountPage key="change" mode="change" />
-                ) : route.path === '/admin/departments' ? (
-                  <DepartmentsPage />
-                ) : route.path === '/admin/organizations' ? (
-                  <OrganizationsPage />
-                ) : route.path === '/admin/approval-flows' ? (
-                  <ApprovalFlowsPage />
-                ) : route.path === '/admin/users' ? (
-                  <UsersPage />
-                ) : route.path === '/profile' ? (
-                  <ProfilePage />
-                ) : route.path === '/admin/categories' ? (
-                  <CategoriesPage />
-                ) : route.path === '/records' ? (
-                  <DossiersPage />
-                ) : route.path === '/ocr' ? (
-                  <OcrPage />
-                ) : (
-                  <Workspace title={route.label} />
-                )
-              }
+              element={renderRoute(route.path, location.search, location.hash)}
             />
           </Route>
         ))}

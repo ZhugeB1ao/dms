@@ -30,18 +30,6 @@ const renderPage = (path = '/login') =>
     </MemoryRouter>,
   )
 
-it('keeps the signup demo separate and links back to login', async () => {
-  const user = userEvent.setup()
-  renderPage('/')
-  await user.click(screen.getByRole('button', { name: 'Sign up' }))
-  const dialog = await screen.findByRole('dialog', {
-    name: 'Create your account',
-  })
-  expect(within(dialog).getByText(/No account connection yet/)).toBeVisible()
-  await user.click(within(dialog).getByRole('button', { name: 'Log in' }))
-  expect(await screen.findByRole('heading', { name: 'Log in' })).toBeVisible()
-})
-
 it('ignores a slow login after leaving the login page', async () => {
   server.use(
     http.post('/api/auth/login', async () => {
@@ -211,6 +199,8 @@ it('denies unknown roles and external return URLs', () => {
     expect(safeDestination(path, { roles: ['EMPLOYEE'] })).toBe('/dashboard')
   for (const path of ['/records', '/tasks'])
     expect(safeDestination(path, { roles: ['ADMIN'] })).toBe('/dashboard')
+  expect(safeDestination('/tasks', { roles: ['MANAGER'] })).toBe('/dashboard')
+  expect(safeDestination('/tasks', { roles: ['EMPLOYEE'] })).toBe('/tasks')
 })
 
 it.each([
@@ -222,6 +212,8 @@ it.each([
   ['admin', '/admin/departments', 'Departments'],
   ['admin', '/admin/organizations', 'Organizations'],
   ['manager', '/approvals', 'Pending approvals'],
+  ['manager', '/tasks', /403/],
+  ['employee', '/tasks', 'My tasks'],
 ])('guards %s visiting %s', async (username, path, title) => {
   const { data } = await authHttp.post<{
     accessToken: string

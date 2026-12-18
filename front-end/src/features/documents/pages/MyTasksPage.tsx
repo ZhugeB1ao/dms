@@ -16,7 +16,6 @@ import {
 import Button from '@/shared/components/Button.tsx'
 import OverviewBackLink from '@/shared/components/OverviewBackLink.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
-import Workspace from '@/pages/Workspace.tsx'
 
 const statuses = [
   { value: '', label: 'All statuses' },
@@ -27,11 +26,7 @@ const statuses = [
 
 export default function MyTasksPage() {
   const { user } = useAuth()
-  return user?.roles.includes('EMPLOYEE') ? (
-    <TaskList key={user.id} />
-  ) : (
-    <Workspace title="My tasks" />
-  )
+  return <TaskList key={user?.id} />
 }
 
 function TaskList() {

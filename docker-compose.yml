@@ -286,30 +286,6 @@ services:
     volumes:
       - hf_cache:/data/hf
 
-  # SeaweedFS: master + volume + filer + S3 gateway trong một process. file-service gọi qua S3 (8333);
-  # filer (8888) chỉ để duyệt file lúc dev, không có xác thực nên chỉ mở loopback.
-  seaweedfs:
-    profiles: ["ai"]
-    container_name: dms-seaweedfs
-    image: chrislusf/seaweedfs:4.56
-    restart: unless-stopped
-    command: server -dir=/data -volume.max=0 -s3
-    environment:
-      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_ACCESS_KEY:-file_service}
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:-file_service_secret}
-    ports:
-      - "127.0.0.1:8333:8333"   # S3 API
-      - "127.0.0.1:8888:8888"   # Filer UI: http://localhost:8888
-    volumes:
-      - seaweedfs_data:/data
-    healthcheck:
-      # 127.0.0.1 chứ không phải localhost: localhost resolve ra ::1, S3 chỉ nghe IPv4
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8333/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
-
   file-service:
     profiles: ["ai"]
     container_name: dms-file-service
@@ -320,8 +296,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      seaweedfs:
-        condition: service_healthy
+      minio:
+        condition: service_started
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://file-postgres:5432/file_service
       SPRING_DATASOURCE_USERNAME: postgres
@@ -330,9 +306,10 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-guest}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
-      SEAWEEDFS_ENDPOINT: http://seaweedfs:8333
-      SEAWEEDFS_ACCESS_KEY: ${SEAWEEDFS_ACCESS_KEY:-file_service}
-      SEAWEEDFS_SECRET_KEY: ${SEAWEEDFS_SECRET_KEY:-file_service_secret}
+      SEAWEEDFS_ENDPOINT: http://minio:9000
+      SEAWEEDFS_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      SEAWEEDFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      SEAWEEDFS_BUCKET: ${MINIO_BUCKET:-attachments}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}   # /internal/** (ai-service báo kết quả OCR)
       IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY:-hsu-dev-identity-key-2026}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOG_FORMAT:-}
@@ -429,7 +406,6 @@ volumes:
   minio_data:
   qdrant_data:
   hf_cache:
-  seaweedfs_data:
   loki_data:
   alloy_data:
   grafana_data:

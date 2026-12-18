@@ -1,9 +1,6 @@
-import { env } from '@/config/env.ts'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { Suspense, useEffect, useRef, useState, type MouseEvent } from 'react'
 import Header from '@/layouts/AppLayout/Header.tsx'
 import Sidebar from '@/layouts/AppLayout/Sidebar.tsx'
-import SignupDemoModal from '@/features/auth/components/SignupDemoModal.tsx'
-import type { DemoAuthMode } from '@/features/auth/components/SignupDemoForm.tsx'
 import { Outlet, useNavigate } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import { AiAssistantWidget } from '@/features/chat/components/AiAssistantWidget.tsx'
@@ -13,8 +10,6 @@ export default function AppLayout() {
   const auth = useAuth()
   const showNav = Boolean(auth.user && !auth.user.mustChangePassword)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [authMode, setAuthMode] = useState<DemoAuthMode>('login')
-  const [authOpen, setAuthOpen] = useState(false)
   const openSidebarRef = useRef<HTMLButtonElement>(null)
   const closeSidebarRef = useRef<HTMLButtonElement>(null)
   const restoreSidebarFocus = useRef(false)
@@ -44,28 +39,6 @@ export default function AppLayout() {
     else {
       restoreSidebarFocus.current = true
       setSidebarOpen((open) => !open)
-    }
-  }
-
-  function openAuth(mode: DemoAuthMode) {
-    if (mode === 'login') {
-      navigate('/login')
-      return
-    }
-    setAuthMode(mode)
-    setAuthOpen(true)
-  }
-
-  function closeAuth() {
-    setAuthOpen(false)
-  }
-
-  function switchAuthMode(mode: DemoAuthMode) {
-    if (mode === 'login') {
-      closeAuth()
-      navigate('/login')
-    } else {
-      setAuthMode(mode)
     }
   }
 
@@ -105,7 +78,6 @@ export default function AppLayout() {
             toggleRef={openSidebarRef}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={toggleSidebar}
-            onAuth={openAuth}
             user={auth.user}
             onLogout={handleLogout}
           />
@@ -115,7 +87,15 @@ export default function AppLayout() {
             aria-label="Main content"
             tabIndex={-1}
           >
-            <Outlet />
+            <Suspense
+              fallback={
+                <p className="p-8" role="status">
+                  Loading page…
+                </p>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </main>
         </div>
       </div>
@@ -131,14 +111,6 @@ export default function AppLayout() {
         </dialog>
       )}
       {showNav && <AiAssistantWidget />}
-      {env.mockEnabled && (
-        <SignupDemoModal
-          open={authOpen}
-          mode={authMode}
-          onClose={closeAuth}
-          onSwitch={switchAuthMode}
-        />
-      )}
     </>
   )
 }

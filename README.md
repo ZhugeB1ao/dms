@@ -6,7 +6,7 @@
 
 [![CI/CD](https://github.com/ZhugeB1ao/dms/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhugeB1ao/dms/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-6DB33F?logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.x-6DB33F?logo=springboot&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
@@ -140,7 +140,7 @@ Mọi Pull Request và commit lên `main` đều được kiểm tra tự độn
 | **OCR Worker** | `cd ocr-worker && PYTHONPATH=. pytest -v` |
 | **AI Service** | `cd ai-service && PYTHONPATH=. pytest -v -m "not integration and not live"` |
 
-Sau khi toàn bộ job kiểm thử đạt, workflow tự động build và đẩy 11 Docker image lên GitHub Container Registry (`ghcr.io`).
+Sau khi toàn bộ job kiểm thử đạt, workflow tự động build và đẩy 12 Docker image lên GitHub Container Registry (`ghcr.io`).
 
 ---
 
@@ -173,7 +173,7 @@ Sau khi toàn bộ job kiểm thử đạt, workflow tự động build và đ�
 
 | Tài liệu | Nội dung |
 | :--- | :--- |
-| [HOW_TO_RUN.md](./HOW_TO_RUN.md) / [HUONG_DAN_CHAY_DEV.md](./HUONG_DAN_CHAY_DEV.md) | Hướng dẫn khởi chạy dev cục bộ bằng `start-dev.sh` |
+| [HOW_TO_RUN.md](./HOW_TO_RUN.md) | Hướng dẫn khởi chạy dev cục bộ bằng `start-dev.sh` |
 | [HUONG_DAN_DB_CHUNG.md](./HUONG_DAN_DB_CHUNG.md) | Cấu hình và kết nối các database PostgreSQL dùng chung |
 | [HUONG_DAN_DOCKER_CI.md](./HUONG_DAN_DOCKER_CI.md) | Hướng dẫn Docker Compose và quy trình CI/CD |
 | [deploy/staging/README.md](./deploy/staging/README.md) | Triển khai môi trường staging với pull-based CD |

@@ -35,6 +35,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check proto parity
+        if: matrix.service == 'auth-service'
+        working-directory: .
+        run: |
+          diff -u auth-service/src/main/proto/auth.proto api-gateway/src/main/proto/auth.proto
+          diff -u account-service/src/main/proto/account.proto auth-service/src/main/proto/account.proto
+          diff -u account-service/src/main/proto/account.proto document-service/src/main/proto/account.proto
+          diff -u account-service/src/main/proto/password.proto auth-service/src/main/proto/password.proto
+          diff -u account-service/src/main/proto/account_department.proto department-service/src/main/proto/account_department.proto
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

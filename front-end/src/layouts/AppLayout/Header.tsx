@@ -1,17 +1,14 @@
-import { env } from '@/config/env.ts'
 import { useState, type FormEvent, type Ref } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import Button from '@/shared/components/Button.tsx'
 import ThemeToggle from './ThemeToggle.tsx'
 import { PanelIcon, SearchIcon } from '@/shared/components/Icons.tsx'
 import type { User } from '@/shared/types/domain.ts'
-import type { DemoAuthMode } from '@/features/auth/components/SignupDemoForm.tsx'
 
 export interface HeaderProps {
   toggleRef?: Ref<HTMLButtonElement>
   sidebarOpen: boolean
   onToggleSidebar: () => void
-  onAuth: (mode: DemoAuthMode) => void
   user: User | null
   onLogout: () => void
 }
@@ -20,14 +17,9 @@ export default function Header({
   toggleRef,
   sidebarOpen,
   onToggleSidebar,
-  onAuth,
   user,
   onLogout,
 }: HeaderProps) {
-  function handleSignUp() {
-    onAuth('signup')
-  }
-
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
@@ -106,18 +98,10 @@ export default function Header({
       )}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <ThemeToggle />
-        {user ? (
-          <>
-            <Button variant="secondary" onClick={onLogout}>
-              Log out
-            </Button>
-          </>
-        ) : (
-          env.mockEnabled && (
-            <Button variant="secondary" onClick={handleSignUp}>
-              Sign up
-            </Button>
-          )
+        {user && (
+          <Button variant="secondary" onClick={onLogout}>
+            Log out
+          </Button>
         )}
       </div>
     </header>

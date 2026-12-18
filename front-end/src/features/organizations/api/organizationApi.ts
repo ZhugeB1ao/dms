@@ -1,4 +1,4 @@
-import { backendHttp } from '@/shared/api/http.ts'
+import { api } from '@/shared/api/http.ts'
 
 export interface OrganizationItem {
   id: number
@@ -10,27 +10,27 @@ export interface OrganizationItem {
 
 export const organizationApi = {
   list: (signal?: AbortSignal) =>
-    backendHttp
+    api
       .get<OrganizationItem[]>('/organizations', { signal })
       .then((r) => r.data),
 
   listActive: (signal?: AbortSignal) =>
-    backendHttp
+    api
       .get<OrganizationItem[]>('/organizations/active', { signal })
       .then((r) => r.data),
 
   create: (values: Record<string, unknown>, signal?: AbortSignal) =>
-    backendHttp
+    api
       .post<OrganizationItem>('/organizations', values, { signal })
       .then((r) => r.data),
 
   update: (id: number, values: Record<string, unknown>, signal?: AbortSignal) =>
-    backendHttp
+    api
       .put<OrganizationItem>(`/organizations/${id}`, values, { signal })
       .then((r) => r.data),
 
   deactivate: (id: number, signal?: AbortSignal) =>
-    backendHttp
+    api
       .patch<OrganizationItem>(`/organizations/${id}/deactivate`, null, {
         signal,
       })

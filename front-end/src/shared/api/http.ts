@@ -66,7 +66,6 @@ export const authHttp = axios.create({
   timeout: 10000,
 })
 export const api = axios.create({ baseURL: env.apiBaseUrl, timeout: 10000 })
-export const backendHttp = api
 
 export function refreshSession(): Promise<string> {
   if (!refreshPromise) {

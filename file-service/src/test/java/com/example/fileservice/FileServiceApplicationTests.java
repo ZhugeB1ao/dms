@@ -5,7 +5,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 // Nạp context độc lập bằng H2 (không chạm Postgres / RabbitMQ / SeaweedFS thật)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:file_service;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:file_service;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",

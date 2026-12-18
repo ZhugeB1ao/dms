@@ -28,7 +28,7 @@ export const routes: RouteConfig[] = [
   },
   { path: '/records', label: 'Records', roles: staff },
   { path: '/ocr', label: 'OCR & Documents', roles: ['ADMIN', ...staff] },
-  { path: '/tasks', label: 'My tasks', roles: staff },
+  { path: '/tasks', label: 'My tasks', roles: ['EMPLOYEE'] },
   {
     path: '/documents/pending-approvals',
     label: 'Pending approvals',

@@ -1,6 +1,6 @@
 # Docker, cấu hình môi trường và CI
 
-Hướng dẫn chạy toàn bộ hệ thống bằng Docker, cấu hình bằng biến môi trường và quy trình CI. Cách chạy bằng `./start-dev.sh` xem [HUONG_DAN_CHAY_DEV.md](HUONG_DAN_CHAY_DEV.md). Kết nối và làm việc với database xem [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).
+Hướng dẫn chạy toàn bộ hệ thống bằng Docker, cấu hình bằng biến môi trường và quy trình CI. Cách chạy bằng `./start-dev.sh` xem [HOW_TO_RUN.md](HOW_TO_RUN.md). Kết nối và làm việc với database xem [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).
 
 ```
 dms/
@@ -48,7 +48,7 @@ Tài khoản mẫu: `admin` / `Admin@123`, `manager` / `Manager@123`, `employee1
 
 - Mặc định dùng **DB local** (5 container PostgreSQL), không cần cấu hình gì.
 - Mỗi service một database, **không query sang database của service khác**. Cần dữ liệu thì gọi API hoặc gRPC.
-- Bảng được tạo **tự động khi service khởi động**: Flyway (category, department, organization), Hibernate `ddl-auto=update` (auth, account).
+- Bảng được tạo **tự động khi service khởi động**: Flyway (auth, account, category, department, organization, document, file) với Hibernate `ddl-auto=validate`.
 - Muốn dùng **DB dùng chung của nhóm qua Tailscale**: `cp .env.example .env`, điền tài khoản được cấp, chạy bằng `docker compose` (`./start-dev.sh` có nạp `.env` cho API key/secret nhưng các service Java vẫn kết nối DB local). Chi tiết ở [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).
 
 ## Cấu hình

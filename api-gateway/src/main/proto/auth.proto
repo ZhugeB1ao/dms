@@ -5,6 +5,7 @@ package auth;
 option java_multiple_files = true;
 option java_package = "com.example.authservice.grpc";
 
+// Tên service gRPC chuyên biệt cho việc kiểm tra token
 service TokenValidationService {
   rpc ValidateToken (TokenValidationRequest) returns (TokenValidationResponse);
 }

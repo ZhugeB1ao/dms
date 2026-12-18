@@ -2,7 +2,7 @@ import { beforeAll, afterAll, afterEach, expect, it } from 'vitest'
 import { http, HttpResponse, delay } from 'msw'
 import { setupServer } from 'msw/node'
 import { env } from '@/config/env.ts'
-import { api, authHttp, backendHttp, session } from '@/shared/api/http.ts'
+import { api, authHttp, session } from '@/shared/api/http.ts'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -17,7 +17,6 @@ it('uses /api as unified baseURL and disables runtime mocks by default', () => {
   expect(env.mockEnabled).toBe(false)
   expect(api.defaults.baseURL).toBe('/api')
   expect(authHttp.defaults.baseURL).toBe('/api')
-  expect(backendHttp.defaults.baseURL).toBe('/api')
 })
 
 it('shares one refresh with refreshToken body across concurrent 401 requests and rotates tokens', async () => {
@@ -119,7 +118,7 @@ it('discards refresh response after logout', async () => {
   expect(session.refreshToken).toBeNull()
 })
 
-it('auto-refreshes expired JWT on backendHttp for master data endpoints', async () => {
+it('auto-refreshes expired JWT on api for master data endpoints', async () => {
   const capturedHeaders: Array<string | null> = []
   server.use(
     http.post('/api/auth/refresh', () =>
@@ -138,7 +137,7 @@ it('auto-refreshes expired JWT on backendHttp for master data endpoints', async 
   )
 
   session.set('eyJhbGciOiJIUzI1NiJ9.expired.jwt', 'valid-rt')
-  const res = await backendHttp.get('/categories/active')
+  const res = await api.get('/categories/active')
   expect(res.status).toBe(200)
   expect(capturedHeaders).toEqual([
     'Bearer eyJhbGciOiJIUzI1NiJ9.expired.jwt',
