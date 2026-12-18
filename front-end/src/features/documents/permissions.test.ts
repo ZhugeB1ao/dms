@@ -2,6 +2,8 @@ import { env } from '@/config/env.ts'
 import { documentStore } from '@/mocks/documents.ts'
 import { expect, it } from 'vitest'
 import {
+  canRegisterIncoming,
+  canRunIncomingAction,
   canRunWorkflowAction,
   canViewDocument,
   canEditDraft,
@@ -36,17 +38,31 @@ it('denies missing users and unknown roles', () => {
   expect(canViewDocument(null, doc)).toBe(false)
   expect(canEditDraft({ id: '3', roles: [] }, doc)).toBe(false)
 })
-it('only lets an employee read a registered incoming document when assigned', () => {
+it('lets the registrar and current assignee read an incoming document while excluding other employees', () => {
   const employee: User = { id: '3', departmentId: '2', roles: ['EMPLOYEE'] }
+  const colleague: User = { id: '8', departmentId: '2', roles: ['EMPLOYEE'] }
   const incoming = {
     originalNumber: '45/BE',
     receivedDate: '2026-11-30',
     dueAt: '2026-12-04T10:00:00Z',
-    registeredBy: 'former-manager',
+    registeredBy: 'employee',
   }
-  expect(canViewDocument(employee, { ...doc, incoming, status: 'NEW' })).toBe(
-    false,
-  )
+  expect(
+    canViewDocument(employee, {
+      ...doc,
+      createdBy: 3,
+      incoming,
+      status: 'NEW',
+    }),
+  ).toBe(true)
+  expect(
+    canViewDocument(colleague, {
+      ...doc,
+      createdBy: 3,
+      incoming,
+      status: 'NEW',
+    }),
+  ).toBe(false)
   const wasMock = env.mockEnabled
   try {
     env.mockEnabled = false
@@ -63,11 +79,75 @@ it('only lets an employee read a registered incoming document when assigned', ()
   expect(
     canViewDocument(employee, {
       ...doc,
+      createdBy: 2,
       incoming: { ...incoming, assignment },
       status: 'ASSIGNED',
       assigneeIds: [3],
     }),
   ).toBe(true)
+  expect(
+    canViewDocument(employee, {
+      ...doc,
+      createdBy: 2,
+      incoming: {
+        ...incoming,
+        assignment: { ...assignment, employeeId: 8, employeeName: 'colleague' },
+      },
+      status: 'ASSIGNED',
+      assigneeIds: [8],
+    }),
+  ).toBe(false)
+})
+
+it('enforces FE-5 incoming registration and reassignment authority', () => {
+  const admin: User = { id: '1', departmentId: '1', roles: ['ADMIN'] }
+  const managerDept2: User = { id: '5', departmentId: '2', roles: ['MANAGER'] }
+  const employee: User = { id: '3', departmentId: '2', roles: ['EMPLOYEE'] }
+  expect(canRegisterIncoming(admin)).toBe(true)
+  expect(canRegisterIncoming(managerDept2)).toBe(true)
+  expect(canRegisterIncoming(employee)).toBe(true)
+  expect(
+    canRegisterIncoming({ id: '9', departmentId: null, roles: ['ADMIN'] }),
+  ).toBe(false)
+
+  const registered = {
+    ...documentStore.documents[0],
+    direction: 'INCOMING' as const,
+    departmentId: 2,
+    incoming: {
+      originalNumber: '12/CV',
+      receivedDate: '2026-12-01',
+      dueAt: '2026-12-10T10:00:00+07:00',
+      registeredBy: 'employee',
+    },
+  }
+  for (const status of ['NEW', 'ASSIGNED', 'PROCESSING']) {
+    const candidate = { ...registered, status }
+    expect(canRunIncomingAction(admin, candidate, 'assign')).toBe(true)
+    expect(canRunIncomingAction(managerDept2, candidate, 'assign')).toBe(true)
+    expect(
+      canRunIncomingAction(
+        { ...managerDept2, departmentId: '1' },
+        candidate,
+        'assign',
+      ),
+    ).toBe(false)
+    expect(canRunIncomingAction(employee, candidate, 'assign')).toBe(false)
+  }
+  expect(
+    canRunIncomingAction(
+      admin,
+      { ...registered, status: 'COMPLETED' },
+      'assign',
+    ),
+  ).toBe(false)
+  expect(
+    canRunIncomingAction(
+      managerDept2,
+      { ...registered, status: 'COMPLETED' },
+      'assign',
+    ),
+  ).toBe(false)
 })
 it('does not combine Manager authority with Employee assignee scope', () => {
   const user: User = {

@@ -17,17 +17,15 @@ type DocumentScope = Pick<
   | 'approvalStep'
   | 'reviewerId'
   | 'reviewerDepartmentId'
+  | 'version'
 >
 export function canViewDocument(
   user: User | null,
   doc: DocumentScope,
 ): boolean {
   if (!user) return false
-  if (
-    !env.mockEnabled &&
-    doc.status === 'DRAFT' &&
-    String(doc.createdBy) !== user.id
-  )
+  const mock = env.mockEnabled || doc.version !== undefined
+  if (!mock && doc.status === 'DRAFT' && String(doc.createdBy) !== user.id)
     return false
   return (
     user.roles.includes('ADMIN') ||
@@ -38,7 +36,8 @@ export function canViewDocument(
       String(doc.departmentId) === user.departmentId) ||
     (user.roles.includes('EMPLOYEE') &&
       (doc.incoming
-        ? String(doc.incoming.assignment?.employeeId) === user.id
+        ? String(doc.createdBy) === user.id ||
+          String(doc.incoming.assignment?.employeeId) === user.id
         : String(doc.createdBy) === user.id ||
           doc.assigneeIds.some((id) => String(id) === user.id)))
   )
@@ -80,8 +79,11 @@ export function canAddIncomingScan(user: User | null, doc: DocumentScope) {
 }
 
 export function canRegisterIncoming(user: User | null): boolean {
-  return Boolean(user?.roles.includes('MANAGER') && user.departmentId)
+  return Boolean(user && user.departmentId)
 }
+
+export const isIncomingAssignableStatus = (status: string): boolean =>
+  status === 'NEW' || status === 'ASSIGNED' || status === 'PROCESSING'
 
 export function hasIncomingAuthority(
   user: User | null,
@@ -90,9 +92,11 @@ export function hasIncomingAuthority(
 ): boolean {
   if (!user || doc.direction !== 'INCOMING' || !doc.incoming) return false
   if (action === 'assign')
-    return (
-      canRegisterIncoming(user) &&
-      String(doc.departmentId) === user.departmentId
+    return Boolean(
+      user.roles.includes('ADMIN') ||
+      (user.roles.includes('MANAGER') &&
+        user.departmentId &&
+        String(doc.departmentId) === user.departmentId),
     )
   return (
     user.roles.includes('EMPLOYEE') &&
@@ -111,10 +115,11 @@ export function canRunIncomingAction(
   doc: DocumentSummary,
   action: IncomingCommand['action'],
 ) {
-  return (
-    doc.status === incomingSourceStatus[action] &&
-    hasIncomingAuthority(user, doc, action)
-  )
+  const validStatus =
+    action === 'assign'
+      ? isIncomingAssignableStatus(doc.status)
+      : doc.status === incomingSourceStatus[action]
+  return validStatus && hasIncomingAuthority(user, doc, action)
 }
 
 export function canUseApprovalInbox(user: User | null): boolean {

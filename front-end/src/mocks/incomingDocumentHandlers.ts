@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import {
   hasIncomingAuthority,
   incomingSourceStatus,
+  isIncomingAssignableStatus,
 } from '@/features/documents/permissions.ts'
 import { incomingStatuses } from '@/features/documents/types.ts'
 import { incomingDeadlineInput } from '@/features/documents/incomingDeadline.ts'
@@ -110,7 +111,7 @@ export function createIncomingDocumentHandlers(
       ({ request, params }) => {
         const checked = authorize(request, String(params.id), 'assign')
         if (checked instanceof Response) return checked
-        if (checked.doc.status !== incomingSourceStatus.assign)
+        if (!isIncomingAssignableStatus(checked.doc.status))
           return failure(409, 'The document changed. Reload before continuing.')
         return HttpResponse.json(
           available(checked.doc.departmentId).map(({ id, username }) => ({
@@ -131,10 +132,11 @@ export function createIncomingDocumentHandlers(
         const checked = authorize(request, String(params.id), action)
         if (checked instanceof Response) return checked
         const { actor, doc, incoming } = checked
-        if (
-          doc.version !== input.version ||
-          doc.status !== incomingSourceStatus[action]
-        )
+        const validStatus =
+          action === 'assign'
+            ? isIncomingAssignableStatus(doc.status)
+            : doc.status === incomingSourceStatus[action]
+        if (doc.version !== input.version || !validStatus)
           return failure(409, 'The document changed. Reload before continuing.')
         const history = documentStore.histories.get(doc.id) ?? []
         const nextStatus = resultingStatus[action]
@@ -155,13 +157,14 @@ export function createIncomingDocumentHandlers(
             typeof input.instructions === 'string'
               ? input.instructions.trim()
               : ''
-          const dueAt = input.dueAt
+          const dueAt = input.dueAt ?? incoming.dueAt
           const fieldErrors: Record<string, string> = {}
           if (!employee)
             fieldErrors.assigneeId =
               'Choose an active employee in this department.'
-          if (!instructions)
-            fieldErrors.instructions = 'Enter processing instructions.'
+          if (!instructions || instructions.length > 1000)
+            fieldErrors.instructions =
+              'Enter processing instructions (max 1,000 characters).'
           if (
             !isProcessingDeadline(dueAt) ||
             incomingDeadlineInput(dueAt).slice(0, 10) < incoming.receivedDate
@@ -186,10 +189,14 @@ export function createIncomingDocumentHandlers(
         } else if (action === 'complete') {
           const result =
             typeof input.result === 'string' ? input.result.trim() : ''
-          if (!result)
-            return failure(422, 'Enter a processing result.', {
-              result: 'Enter a processing result.',
-            })
+          if (!result || result.length > 1000)
+            return failure(
+              422,
+              'Enter a processing result (max 1,000 characters).',
+              {
+                result: 'Enter a processing result (max 1,000 characters).',
+              },
+            )
           incoming.result = result
           history.push({ ...event, note: result })
         } else {

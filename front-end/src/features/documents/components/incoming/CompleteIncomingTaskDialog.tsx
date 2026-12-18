@@ -19,11 +19,12 @@ export default function CompleteIncomingTaskDialog({
       submitLabel="Save and complete"
       onClose={onClose}
       onConflict={onConflict}
-      validate={(data): Record<string, string> =>
-        String(data.get('result')).trim()
-          ? {}
-          : { result: 'Enter a processing result.' }
-      }
+      validate={(data): Record<string, string> => {
+        const result = String(data.get('result') ?? '').trim()
+        return !result || result.length > 1000
+          ? { result: 'Enter a processing result of 1–1,000 characters.' }
+          : {}
+      }}
       onSave={(data, signal) =>
         onComplete(String(data.get('result')).trim(), signal)
       }
@@ -49,6 +50,7 @@ export default function CompleteIncomingTaskDialog({
               id="result"
               name="result"
               rows={4}
+              maxLength={1000}
               required
               autoFocus
               aria-invalid={Boolean(errors.result)}

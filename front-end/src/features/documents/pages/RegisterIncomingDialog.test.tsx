@@ -27,3 +27,19 @@ it('registers a received file in NEW and returns to the shared list', async () =
   })
   expect(within(row).getByText('New')).toBeInTheDocument()
 })
+
+it('lets an Employee register an incoming document in their department and view it in NEW', async () => {
+  const user = userEvent.setup()
+  await renderDocumentRoute('/documents/incoming', 'employee')
+  await user.click(
+    await screen.findByRole('button', { name: '+ Register incoming' }),
+  )
+  const modal = await fillRegistration(user)
+  expect(modal.getByText(/employee · Employee/)).toBeInTheDocument()
+  await user.click(modal.getByRole('button', { name: 'Register document' }))
+  await screen.findByRole('heading', { name: 'Quarterly enrollment request' })
+  expect(screen.getByText('Incoming document registered.')).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Assign for processing' }),
+  ).toBeNull()
+})

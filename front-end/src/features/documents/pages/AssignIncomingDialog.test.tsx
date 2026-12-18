@@ -38,3 +38,36 @@ it('assigns only to an employee from the responsible department and shows the as
   expect(await screen.findByText('Assigned to employee')).toBeInTheDocument()
   expect(screen.getByText('Collect quarterly figures')).toBeInTheDocument()
 })
+
+it('lets Admin assign across departments and Manager reassign a PROCESSING document', async () => {
+  const doc = documentStore.documents[1]
+  doc.departmentId = 2
+  doc.status = 'PROCESSING'
+  doc.assigneeIds = [4]
+  doc.incoming = {
+    originalNumber: '77/BE',
+    receivedDate: '2026-11-30',
+    dueAt: '2026-12-04T17:00:00+07:00',
+    registeredBy: 'other',
+    assignment: {
+      employeeId: 4,
+      employeeName: 'other',
+      assignedBy: 'staff07',
+      instructions: 'Initial instructions',
+    },
+  }
+  const user = userEvent.setup()
+  await renderDocumentRoute('/documents/2', 'admin')
+  await user.click(await screen.findByRole('button', { name: 'Reassign' }))
+  const modal = within(
+    await screen.findByRole('dialog', { name: 'Reassign processing' }),
+  )
+  await modal.findByRole('option', { name: 'staff03' })
+  expect(modal.queryByRole('option', { name: 'employee' })).toBeNull()
+  await user.selectOptions(modal.getByLabelText('Assignee'), '7')
+  await user.type(modal.getByLabelText('Instructions'), 'Take over task')
+  await user.click(modal.getByRole('button', { name: 'Reassign document' }))
+  await screen.findByText('Document reassigned for processing.')
+  expect(screen.getByText('Assigned')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Reassign' })).toBeVisible()
+})

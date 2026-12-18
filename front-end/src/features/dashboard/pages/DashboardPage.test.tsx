@@ -78,6 +78,9 @@ it('counts Employee tasks by status and opens My tasks', async () => {
   const user = userEvent.setup()
   await renderDocumentRoute('/dashboard', 'employee')
 
+  expect(
+    screen.queryByRole('region', { name: 'Awaiting assignment' }),
+  ).toBeNull()
   const assigned = await card('Assigned')
   expect(await assigned.findByText('2')).toBeVisible()
   const progress = await card('In progress')

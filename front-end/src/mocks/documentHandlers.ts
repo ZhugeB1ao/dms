@@ -134,7 +134,7 @@ export function createDocumentHandlers(
     )
       errors.direction = 'Choose a valid direction.'
     const summary = typeof body.summary === 'string' ? body.summary.trim() : ''
-    const summaryLimit = body.direction === 'INCOMING' ? 1000 : 2000
+    const summaryLimit = 2000
     if (!summary || summary.length > summaryLimit)
       errors.summary = `Enter a summary of 1–${summaryLimit} characters.`
     const c = catalogs()
@@ -474,10 +474,10 @@ export function createDocumentHandlers(
     http.post(`${base}/documents/incoming/register`, async ({ request }) => {
       const user = getUser(request)
       if (!user) return failure(401, 'Please log in again.')
-      if (user.role !== 'MANAGER' || !user.departmentId)
+      if (!user.departmentId)
         return failure(
           403,
-          'Only the responsible department Manager can register incoming documents.',
+          'Assign a department before registering incoming documents.',
         )
 
       const form = await request
@@ -510,7 +510,7 @@ export function createDocumentHandlers(
       const receivedDate = String(registration.receivedDate ?? '')
       const dueAt = registration.dueAt
       const errors: Record<string, string> = {}
-      if (!originalNumber || originalNumber.length > 120)
+      if (!originalNumber || originalNumber.length > 100)
         errors.originalNumber = 'Enter an original document number.'
       if (
         !/^\d{4}-\d{2}-\d{2}$/.test(receivedDate) ||

@@ -14,11 +14,13 @@ import IncomingFormDialog from '@/features/documents/components/incoming/Incomin
 
 export default function AssignIncomingDialog({
   document,
+  reassign = false,
   onClose,
   onConflict,
   onAssign,
 }: {
   document: DocumentDetail & { incoming: IncomingProcessing }
+  reassign?: boolean
   onClose: () => void
   onConflict: (message: string) => void
   onAssign: (
@@ -35,11 +37,17 @@ export default function AssignIncomingDialog({
   )
   return (
     <IncomingFormDialog
-      title="Assign for processing"
-      submitLabel="Assign document"
+      title={reassign ? 'Reassign processing' : 'Assign for processing'}
+      submitLabel={reassign ? 'Reassign document' : 'Assign document'}
       onClose={onClose}
       onConflict={onConflict}
       disabled={!assignees.data?.length}
+      validate={(data): Record<string, string> => {
+        const instructions = String(data.get('instructions') ?? '').trim()
+        return !instructions || instructions.length > 1000
+          ? { instructions: 'Enter instructions of 1–1,000 characters.' }
+          : {}
+      }}
       onSave={(data, signal) =>
         onAssign(
           {
@@ -128,6 +136,7 @@ export default function AssignIncomingDialog({
               id="instructions"
               name="instructions"
               rows={4}
+              maxLength={1000}
               required
               aria-invalid={Boolean(errors.instructions)}
               aria-describedby={

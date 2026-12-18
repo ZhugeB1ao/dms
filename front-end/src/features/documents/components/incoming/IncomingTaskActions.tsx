@@ -45,7 +45,11 @@ export default function IncomingTaskActions({
       input,
       signal,
     )
-    const notice = notices[input.action]
+    const isReassign = document.status !== 'NEW'
+    const notice =
+      input.action === 'assign' && isReassign
+        ? 'Document reassigned for processing.'
+        : notices[input.action]
     let fresh: DocumentDetail
     try {
       fresh = response ?? (await documentsApi.get(document.id, signal))
@@ -86,13 +90,14 @@ export default function IncomingTaskActions({
 
   if (!document.incoming) return null
   const canAssign = canRunIncomingAction(user, document, 'assign')
+  const isReassign = document.status !== 'NEW'
   const canAccept = canRunIncomingAction(user, document, 'accept')
   const canComplete = canRunIncomingAction(user, document, 'complete')
   return (
     <>
       {canAssign && (
         <Button onClick={() => setModal('assign')}>
-          Assign for processing
+          {isReassign ? 'Reassign' : 'Assign for processing'}
         </Button>
       )}
       {canAccept && (
@@ -107,6 +112,7 @@ export default function IncomingTaskActions({
       {canAssign && modal === 'assign' && (
         <AssignIncomingDialog
           document={{ ...document, incoming: document.incoming }}
+          reassign={isReassign}
           onClose={() => setModal(null)}
           onConflict={onUnavailable}
           onAssign={transition}

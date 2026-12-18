@@ -37,9 +37,23 @@ const input = {
 
 it('validates registration, scopes assignment and records one versioned history', async () => {
   await login('employee')
-  await expect(incomingDocumentsApi.register(input)).rejects.toMatchObject({
-    response: { status: 403 },
+  const byEmployee = await incomingDocumentsApi.register(input)
+  expect(byEmployee).toMatchObject({
+    status: 'NEW',
+    createdBy: 3,
+    departmentId: 1,
   })
+  await expect(
+    incomingDocumentsApi.register({
+      ...input,
+      originalNumber: 'x'.repeat(101),
+    }),
+  ).rejects.toMatchObject({ response: { status: 422 } })
+  await expect(
+    incomingDocumentsApi.register({ ...input, summary: 'x'.repeat(2001) }),
+  ).rejects.toMatchObject({ response: { status: 422 } })
+  resetMock()
+
   await login('manager')
   await expect(
     incomingDocumentsApi.register({ ...input, originalNumber: ' ' }),
@@ -86,6 +100,21 @@ it('validates registration, scopes assignment and records one versioned history'
   await expect(
     incomingDocumentsApi.transition(doc.id, { ...command, assigneeId: 4 }),
   ).rejects.toMatchObject({ response: { status: 422 } })
+  await expect(
+    incomingDocumentsApi.transition(doc.id, {
+      ...command,
+      instructions: 'x'.repeat(1001),
+    }),
+  ).rejects.toMatchObject({ response: { status: 422 } })
+  await login('employee')
+  await expect(
+    incomingDocumentsApi.listAssignees(doc.id),
+  ).rejects.toMatchObject({
+    response: { status: 403 },
+  })
+  await expect(
+    incomingDocumentsApi.transition(doc.id, command),
+  ).rejects.toMatchObject({ response: { status: 403 } })
   await login('staff07')
   await expect(
     incomingDocumentsApi.listAssignees(doc.id),
@@ -96,9 +125,9 @@ it('validates registration, scopes assignment and records one versioned history'
     incomingDocumentsApi.transition(doc.id, command),
   ).rejects.toMatchObject({ response: { status: 403 } })
   await login('admin')
-  await expect(
-    incomingDocumentsApi.transition(doc.id, command),
-  ).rejects.toMatchObject({ response: { status: 403 } })
+  expect(await incomingDocumentsApi.listAssignees(doc.id)).toEqual([
+    { id: 3, name: 'employee' },
+  ])
   await login('manager')
   const writes = await Promise.allSettled([
     incomingDocumentsApi.transition(doc.id, command),
@@ -117,6 +146,12 @@ it('validates registration, scopes assignment and records one versioned history'
   expect(
     (await incomingDocumentsApi.listMyTasks({ page: 0, size: 10 })).content,
   ).toEqual([])
+  expect(await documentsApi.get(doc.id)).toMatchObject({ id: doc.id })
+  await expect(
+    incomingDocumentsApi.transition(doc.id, { action: 'accept', version: 2 }),
+  ).rejects.toMatchObject({ response: { status: 403 } })
+
+  await login('staff03')
   for (const read of [
     documentsApi.get,
     documentsApi.attachments,
@@ -160,6 +195,13 @@ it('validates registration, scopes assignment and records one versioned history'
       result: '  ',
     }),
   ).rejects.toMatchObject({ response: { status: 422 } })
+  await expect(
+    incomingDocumentsApi.transition(doc.id, {
+      action: 'complete',
+      version: 3,
+      result: 'x'.repeat(1001),
+    }),
+  ).rejects.toMatchObject({ response: { status: 422 } })
   expect(
     await incomingDocumentsApi.transition(doc.id, {
       action: 'complete',
@@ -167,6 +209,16 @@ it('validates registration, scopes assignment and records one versioned history'
       result: ' Report saved ',
     }),
   ).toMatchObject({ status: 'COMPLETED', incoming: { result: 'Report saved' } })
+  await login('manager')
+  await expect(
+    incomingDocumentsApi.listAssignees(doc.id),
+  ).rejects.toMatchObject({
+    response: { status: 409 },
+  })
+  await expect(
+    incomingDocumentsApi.transition(doc.id, { ...command, version: 4 }),
+  ).rejects.toMatchObject({ response: { status: 409 } })
+  await login('employee')
   expect(
     (await documentsApi.history(doc.id)).map((item) => item.incomingAction),
   ).toEqual(['register', 'assign', 'accept', 'complete'])

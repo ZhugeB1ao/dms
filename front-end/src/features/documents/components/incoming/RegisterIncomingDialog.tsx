@@ -70,6 +70,13 @@ export default function RegisterIncomingDialog({
       validate={(values) => {
         const error = file ? validateClientFile(file) : null
         const errors: Record<string, string> = error ? { file: error } : {}
+        const originalNumber = String(values.get('originalNumber') ?? '').trim()
+        const summary = String(values.get('summary') ?? '').trim()
+        if (!originalNumber || originalNumber.length > 100)
+          errors.originalNumber =
+            'Enter an original number of 1–100 characters.'
+        if (!summary || summary.length > 2000)
+          errors.summary = 'Enter a summary of 1–2,000 characters.'
         if (
           String(values.get('dueAt')).slice(0, 10) <
           String(values.get('receivedDate'))
@@ -147,7 +154,14 @@ export default function RegisterIncomingDialog({
               </div>
               <div>
                 <dt className="text-xs text-neutral-400">Registering as</dt>
-                <dd>{user?.displayName ?? user?.username} · Manager</dd>
+                <dd>
+                  {user?.displayName ?? user?.username} ·{' '}
+                  {user?.roles.includes('ADMIN')
+                    ? 'Admin'
+                    : user?.roles.includes('MANAGER')
+                      ? 'Manager'
+                      : 'Employee'}
+                </dd>
               </div>
             </dl>
             {loading && <p role="status">Loading registration options…</p>}
@@ -173,7 +187,7 @@ export default function RegisterIncomingDialog({
               >
                 <input
                   {...props('originalNumber')}
-                  maxLength={120}
+                  maxLength={100}
                   required
                   autoFocus
                 />
@@ -205,7 +219,7 @@ export default function RegisterIncomingDialog({
               <textarea
                 {...props('summary')}
                 rows={3}
-                maxLength={1000}
+                maxLength={2000}
                 required
               />
             </FormField>

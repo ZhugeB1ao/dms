@@ -6,7 +6,6 @@ import { documentsApi } from '@/features/documents/api/documentsApi.ts'
 import { documentWorkflowApi } from '@/features/documents/api/documentWorkflowApi.ts'
 import { incomingDocumentsApi } from '@/features/documents/api/incomingDocumentsApi.ts'
 import {
-  canRegisterIncoming,
   canUseApprovalInbox,
   incomingSourceStatus,
 } from '@/features/documents/permissions.ts'
@@ -115,7 +114,7 @@ function Overview({ user }: { user: User }) {
             to="/documents/pending-approvals"
           />
         )}
-        {canRegisterIncoming(user) && (
+        {Boolean(user.roles.includes('MANAGER') && departmentId) && (
           <MetricCard
             title="Awaiting assignment"
             accent="text-sky-200"
