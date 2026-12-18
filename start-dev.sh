@@ -86,6 +86,11 @@ check_docker() {
 # ------------------------------------------------------------------------------
 # 3. Khởi động Databases qua Docker
 # ------------------------------------------------------------------------------
+is_port_open() {
+  # Git Bash có /dev/tcp ngay cả khi máy chưa cài netcat.
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
 start_databases() {
   echo -e "\n${BOLD}${CYAN}=== [1/4] KHỞI ĐỘNG CÁC DATABASE & INFRA TRÊN DOCKER ===${NC}"
   docker compose -f "$COMPOSE_FILE" up -d --wait
@@ -101,7 +106,7 @@ start_databases() {
   for port in "${ports[@]}"; do
     local ok=0
     for i in {1..20}; do
-      if nc -z localhost "$port" 2>/dev/null; then
+      if is_port_open "$port"; then
         ok=1
         break
       fi
@@ -119,7 +124,9 @@ start_databases() {
   echo -e "  • document_db:     ${GREEN}localhost:5438${NC}"
   echo -e "  • rabbitmq:        ${GREEN}localhost:5672${NC} (UI :15672)"
   echo -e "  • minio:           ${GREEN}localhost:9000${NC} (console :9001)"
-  [ "$RUN_AI" -eq 1 ] && echo -e "  • qdrant:          ${GREEN}localhost:6333${NC}"
+  if [ "$RUN_AI" -eq 1 ]; then
+    echo -e "  • qdrant:          ${GREEN}localhost:6333${NC}"
+  fi
 }
 
 # ------------------------------------------------------------------------------
@@ -267,7 +274,7 @@ start_backend() {
   for port in "${sv_ports[@]}"; do
     local ok=0
     for i in {1..75}; do
-      if nc -z localhost "$port" 2>/dev/null; then
+      if is_port_open "$port"; then
         ok=1
         break
       fi
@@ -353,7 +360,7 @@ start_python_services() {
     echo -n "Đang đợi ai-service lắng nghe cổng 8000"
     local ok=0
     for i in {1..90}; do
-      if nc -z localhost 8000 2>/dev/null; then
+      if is_port_open 8000; then
         ok=1
         break
       fi
@@ -482,7 +489,7 @@ cmd_status() {
   for item in "${ports[@]}"; do
     local p="${item%%:*}"
     local desc="${item#*:}"
-    if nc -z localhost "$p" 2>/dev/null; then
+    if is_port_open "$p"; then
       printf "  • %-26s Port %-5s: ${GREEN}ĐANG CHẠY${NC}\n" "$desc" "$p"
     else
       printf "  • %-26s Port %-5s: ${RED}ĐÃ TẮT${NC}\n" "$desc" "$p"
