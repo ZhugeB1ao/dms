@@ -117,7 +117,7 @@ function DossierList() {
         onCreate={() => setModal({ kind: 'create' })}
       />
 
-      <search role="search" aria-label="Filter records">
+      <div role="search" aria-label="Filter records">
         <CrudToolbar
           statusFilter={closed === undefined ? '' : String(closed)}
           onStatusFilterChange={(value) => change('closed', value)}
@@ -157,7 +157,7 @@ function DossierList() {
             </Button>
           }
         />
-      </search>
+      </div>
 
       {list.error !== undefined ? (
         <p role="alert">

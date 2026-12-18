@@ -54,14 +54,14 @@ class ApiGatewayApplicationTests {
 	}
 
 	@Test
-	void dossierRoutesAreConfiguredUnderFileServiceRoute() {
-		RouteProperties fileServiceRoute = gatewayMvcProperties.getRoutes().stream()
-				.filter(route -> "file-service".equals(route.getId()))
+	void dossierRoutesAreConfiguredUnderDocumentServiceRoute() {
+		RouteProperties documentServiceRoute = gatewayMvcProperties.getRoutes().stream()
+				.filter(route -> "document-service".equals(route.getId()))
 				.findFirst()
 				.orElseThrow();
 
-		assertThat(fileServiceRoute.getUri()).isEqualTo(URI.create("http://localhost:8085"));
-		assertThat(fileServiceRoute.getPredicates())
+		assertThat(documentServiceRoute.getUri()).isEqualTo(URI.create("http://localhost:8085"));
+		assertThat(documentServiceRoute.getPredicates())
 				.flatMap(predicate -> predicate.getArgs().values())
 				.contains("/api/documents", "/api/documents/**", "/api/dossiers", "/api/dossiers/**");
 

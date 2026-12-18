@@ -1,9 +1,9 @@
-"""Load prompt templates, fixed responses, and regex rule tables from app/texts/."""
+"""Load prompt templates, fixed responses, and regex rule tables from app/text_assets/."""
 import json
 import re
 from pathlib import Path
 
-TEXTS_DIR = Path(__file__).parent / "texts"
+TEXTS_DIR = Path(__file__).parent / "text_assets"
 
 
 def read_text(name: str) -> str:

@@ -42,9 +42,8 @@ For the current source structure, use the section below and the code itself.
 
 - `src/app/`: app setup, routing and route access rules.
 - `src/layouts/AppLayout/`: shared layout, header and sidebar.
-- `src/features/auth/`: mock login pages, auth API and context, plus the separate
-  `SignupDemoModal` and `SignupDemoForm` components.
-- `src/pages/`: shared workspace, 403 and 404 pages.
+- `src/features/auth/`: login, forgot-password and change-password pages, auth API and context.
+- `src/pages/`: shared 403, 404 and error pages.
 - `src/shared/`: reusable components, HTTP client and styles.
 - `src/mocks/`, `src/test/`: fake backend and setup used by tests only.
 - `src/config/`: environment.
@@ -54,9 +53,7 @@ features are implemented. State management uses React Context.
 
 ## DMS frontend foundation
 
-React + JavaScript, Vite, Tailwind, React Router, Axios, Context and MSW.
-This repository includes mock authentication and role navigation. Business pages
-are placeholders; document CRUD and a real backend are not implemented.
+React 19 + TypeScript, Vite, Tailwind CSS v4, React Router, Axios, Context and MSW (tests only).
 
 ```sh
 npm ci
@@ -70,10 +67,9 @@ mock mode; the fake backend in `src/mocks/` only serves the tests.
 
 Admin has system management menus, Manager has department work and approvals,
 Employee has personal/assigned work. Admin does not inherit document permissions.
-Guests are redirected to login; forbidden routes show403; unknown routes show404.
+Guests are redirected to login; forbidden routes show 403; unknown routes show 404.
 
-Login/forgot/change-password pages share a small form component. Signup remains
-the original UI demonstration only and does not create a business account.
+Login/forgot/change-password pages share a small form component.
 
 ```sh
 npm run check
@@ -84,6 +80,6 @@ npm run format
 `check` runs lint (zero warnings), formatting, tests and production build.
 Tests cover concurrent refresh, one-retry limits, failed refresh, stale responses,
 roles, document scope, recovery and password change. See `docs/api/auth-contract.md`
-and `docs/api/openapi-auth.proposal.yaml` for the FE-owned proposal, version0.1.0.
+and `docs/api/openapi-auth.proposal.yaml` for the FE-owned proposal, version 0.1.0.
 The contract is explicitly included in Git because schema tests depend on it;
 other planning documents remain ignored as configured in this repository.

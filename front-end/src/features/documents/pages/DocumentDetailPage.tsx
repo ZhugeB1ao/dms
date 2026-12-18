@@ -534,7 +534,7 @@ function DocumentDetailView({ id }: { id: number }) {
                   onUseOcrSummary={
                     canEditDraft(user, doc) && !workflowLocked
                       ? (text) => {
-                          setOcrSummaryPrefill(text.trim().slice(0, 1000))
+                          setOcrSummaryPrefill(text.trim().slice(0, 2000))
                           setModal('edit')
                         }
                       : undefined

@@ -70,8 +70,7 @@ export default function DocumentFormDialog({
   onGone,
 }: Props) {
   const { user } = useAuth()
-  const summaryLimit =
-    (initialDocument?.direction ?? direction) === 'INCOMING' ? 1000 : 2000
+  const summaryLimit = 2000
   const [document, setDocument] = useState(initialDocument)
   const admin = Boolean(user?.roles.includes('ADMIN'))
   const canChooseDepartment = admin

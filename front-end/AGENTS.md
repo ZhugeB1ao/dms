@@ -74,11 +74,11 @@ Toàn bộ mã nguồn do AI gợi ý phải nhất quán 100% với phong cách
 
 - `src/features/<feature-name>/`: Module hóa theo tính năng nghiệp vụ.
   - `api/`: Các hàm gọi API (ví dụ: `authApi.ts`). Xuất dạng object: `export const authApi = { login: ..., me: ... }`.
-  - `components/`: Component giao diện đặc thù của feature (ví dụ: `SignupDemoModal.tsx`).
+  - `components/`: Component giao diện đặc thù của feature (ví dụ: `DocumentFormDialog.tsx`).
   - `context/`: Context & hook nội bộ feature (ví dụ: `AuthProvider.tsx`, `useAuth.ts`).
   - `pages/`: Các trang nghiệp vụ thuộc feature (ví dụ: `AccountPage.tsx`).
 - `src/layouts/`: Khung giao diện dùng chung (`AppLayout/` chứa `AppLayout.tsx`, `Header.tsx`, `Sidebar.tsx`).
-- `src/pages/`: Các trang dùng chung hệ thống (`Workspace.tsx`, `ForbiddenPage.tsx`, `NotFoundPage.tsx`, `ErrorPage.tsx`).
+- `src/pages/`: Các trang dùng chung hệ thống (`ForbiddenPage.tsx`, `NotFoundPage.tsx`, `ErrorPage.tsx`).
 - `src/shared/`: Tiện ích dùng chung toàn ứng dụng:
   - `api/http.ts`: Quản lý Axios instances (`api`, `authHttp`), singleton `session`, interceptor và hàng đợi `refreshSession()`.
   - `components/`: Primitives tái sử dụng (`Button.tsx`, `Icons.tsx`).

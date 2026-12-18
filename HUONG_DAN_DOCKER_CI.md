@@ -10,11 +10,16 @@ dms/
 ├── category-service/        Thể loại văn bản                (:8080)
 ├── department-service/      Phòng ban                       (:8082)
 ├── organization-service/    Cơ quan ban hành                (:8083)
+├── document-service/        Văn bản, hồ sơ, đính kèm        (:8085)
+├── file-service/            Kho tệp riêng cho AI (profile ai, :8086)
+├── ocr-worker/              Worker OCR OpenCV / Gemini      (AMQP)
+├── ai-service/              Trợ lý AI RAG & giọng nói (profile ai, :8000)
 ├── front-end/               React 19 + Vite + TS            (:3000 Docker, :5173 dev)
+├── nginx/                   Edge reverse proxy              (:3000)
 ├── config/checkstyle/       Luật lint Java dùng chung
 ├── scripts/shared-db/       Script tạo database trên DB dùng chung
 ├── docker-compose.yml       Chạy toàn bộ hệ thống
-├── docker-compose.db.yml    Chỉ chạy 6 PostgreSQL + RabbitMQ (dùng cho start-dev.sh)
+├── docker-compose.db.yml    6 PostgreSQL core + RabbitMQ (+ file-postgres ở profile ai)
 └── .env.example             Mẫu cấu hình DB dùng chung (copy thành .env)
 ```
 
@@ -36,9 +41,9 @@ Mở http://localhost:3000, đăng nhập `admin` / `Admin@123`.
 |---|---|
 | Front-end | http://localhost:3000 |
 | API Gateway | http://localhost:9090/api |
-| auth / account / category / department / organization | `localhost:8081` / `8084` / `8080` / `8082` / `8083` |
+| auth / account / category / department / organization / document | `localhost:8081` / `8084` / `8080` / `8082` / `8083` / `8085` *(thêm `file-service` `:8086`, `ai-service` `:8000` khi bật profile `ai`)* |
 | MinIO console | http://localhost:9001 (`minioadmin` / `minioadmin`) |
-| PostgreSQL | `localhost:5433`–`5437`, user `postgres`, mật khẩu `postgres` (riêng `auth_db`: theo `docker-compose.db.yml`) |
+| PostgreSQL | `localhost:5433`–`5438`, user `postgres`, mật khẩu `postgres` (riêng `auth_db` và `file-postgres` `:5439` chạy PostgreSQL 17 ở profile `ai`: theo `docker-compose.db.yml`) |
 
 Tài khoản mẫu: `admin` / `Admin@123`, `manager` / `Manager@123`, `employee1` / `Employee@123`.
 
@@ -46,7 +51,7 @@ Tài khoản mẫu: `admin` / `Admin@123`, `manager` / `Manager@123`, `employee1
 
 ## Database
 
-- Mặc định dùng **DB local** (5 container PostgreSQL), không cần cấu hình gì.
+- Mặc định dùng **DB local** (6 container PostgreSQL 16 core; thêm `file-postgres` chạy PostgreSQL 17 khi bật profile `ai`), không cần cấu hình gì.
 - Mỗi service một database, **không query sang database của service khác**. Cần dữ liệu thì gọi API hoặc gRPC.
 - Bảng được tạo **tự động khi service khởi động**: Flyway (auth, account, category, department, organization, document, file) với Hibernate `ddl-auto=validate`.
 - Muốn dùng **DB dùng chung của nhóm qua Tailscale**: `cp .env.example .env`, điền tài khoản được cấp, chạy bằng `docker compose` (`./start-dev.sh` có nạp `.env` cho API key/secret nhưng các service Java vẫn kết nối DB local). Chi tiết ở [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).
@@ -82,7 +87,7 @@ GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) chạy tr�
 |---|---|
 | Backend (mỗi service) | Lint (Checkstyle), test (H2, không cần Postgres), build |
 | Frontend | `npm run lint`, `format:check`, `test`, `build` |
-| Docker (7 image) | Build thử Dockerfile; push vào `main` thì đẩy image lên GHCR |
+| Docker (12 image) | Build thử Dockerfile; push vào `main` thì đẩy image lên GHCR |
 | CI passed | Chỉ xanh khi mọi job trên pass |
 
 Chạy lại trên máy trước khi mở PR:

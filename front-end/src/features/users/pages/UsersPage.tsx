@@ -118,7 +118,7 @@ export default function UsersPage() {
   }
 
   return (
-    <section className="p-6 sm:p-10">
+    <section className="min-w-0 p-6 sm:p-10">
       <OverviewBackLink />
       <CrudHeader
         title="Account management"

@@ -171,14 +171,16 @@ run_java_service() {
 # 5. Khởi động 7 dịch vụ Backend Java (chạy trực tiếp trong docs/)
 # ------------------------------------------------------------------------------
 start_backend() {
+  local check_ports=(8080 8081 8082 8083 8084 8085 9090 9091 9092 5173)
+  [ "$RUN_AI" -eq 1 ] && check_ports+=(8000)
   local busy_ports=()
-  for port in 8080 8081 8082 8083 8084 8085 9090 9091 9092; do
+  for port in "${check_ports[@]}"; do
     if is_port_open "$port"; then
       busy_ports+=("$port")
     fi
   done
   if [ "${#busy_ports[@]}" -gt 0 ]; then
-    echo -e "\n${RED}[LỖI] Cổng backend đang bị chiếm: ${busy_ports[*]}.${NC}"
+    echo -e "\n${RED}[LỖI] Cổng đang bị chiếm: ${busy_ports[*]}.${NC}"
     echo -e "${YELLOW}Chạy ./start-dev.sh stop hoặc kiểm tra bằng lsof -i :<cổng> trước khi khởi chạy.${NC}"
     exit 1
   fi

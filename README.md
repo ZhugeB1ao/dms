@@ -4,7 +4,7 @@
 
 **Hệ thống Quản lý Hồ sơ & Công văn kiến trúc Microservices tích hợp OCR bất đồng bộ và Trợ lý AI (RAG + Giọng nói)**
 
-[![CI/CD](https://github.com/ZhugeB1ao/dms/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhugeB1ao/dms/actions/workflows/ci.yml)
+[![CI/CD](https://github.com/ZhugeB1ao/docs/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhugeB1ao/docs/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.x-6DB33F?logo=springboot&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)
@@ -78,8 +78,8 @@ flowchart LR
 | **`nginx`** | Nginx Alpine | `3000` (Edge) | Reverse proxy cho Frontend, API Gateway & MinIO |
 | **`front-end`** | React 19, TypeScript, Tailwind CSS v4, Vite | `5173` *(dev)* | Gọi API qua gateway (`/api`) |
 | **`api-gateway`** | Spring Cloud Gateway WebMVC | `9090` | Xác thực JWT qua gRPC tới `auth-service` |
-| **`auth-service`** | Spring Boot, Spring Security, gRPC | `8081` *(gRPC `9091`)* | `auth_db` (`localhost:5436`) |
-| **`account-service`** | Spring Boot, JPA, gRPC | `8084` *(gRPC `9092`)* | `account_db` (`localhost:5437`) |
+| **`auth-service`** | Spring Boot, Spring Security, Flyway, gRPC | `8081` *(gRPC `9091`)* | `auth_db` (`localhost:5436`) |
+| **`account-service`** | Spring Boot, JPA, Flyway, gRPC | `8084` *(gRPC `9092`)* | `account_db` (`localhost:5437`) |
 | **`category-service`** | Spring Boot, Flyway | `8080` | `category_db` (`localhost:5433`) |
 | **`department-service`** | Spring Boot, Flyway, gRPC client | `8082` | `department_db` (`localhost:5434`) |
 | **`organization-service`** | Spring Boot, Flyway | `8083` | `organization_db` (`localhost:5435`) |
@@ -155,6 +155,7 @@ Sau khi toàn bộ job kiểm thử đạt, workflow tự động build và đ�
 ├── department-service/    # Cây phòng ban nội bộ
 ├── organization-service/  # Cơ quan ban hành & đối tác ngoài
 ├── document-service/      # Văn bản, hồ sơ (dossiers), tệp đính kèm & hàng đợi OCR
+├── file-service/          # Kho tệp riêng & OCR cho trợ lý AI (profile ai, chỉ ADMIN)
 ├── ocr-worker/            # Worker Python tiền xử lý ảnh OpenCV & trích xuất OCR
 ├── ai-service/            # Dịch vụ RAG có lọc ACL & nhận diện/tổng hợp giọng nói
 ├── front-end/             # Ứng dụng web React 19 + TypeScript + Tailwind CSS v4

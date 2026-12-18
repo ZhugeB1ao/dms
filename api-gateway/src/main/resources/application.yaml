@@ -56,7 +56,7 @@ spring:
               - RemoveRequestHeader=Origin
 
           # ── Document Service: quản lý văn bản, hồ sơ & tệp đính kèm (:8085) ────
-          - id: file-service
+          - id: document-service
             uri: ${DOCUMENT_SERVICE_URL:http://localhost:8085}
             predicates:
               - Path=/api/documents, /api/documents/**, /api/dossiers, /api/dossiers/**
@@ -112,7 +112,7 @@ info:
   app:
     name: HSU Chatbot API Gateway
     version: 1.0.0
-    description: API Gateway proxy cho file-service và ai-service
+    description: API Gateway proxy cho các microservice DMS và ai-service
 
 identity:
   # Khóa HMAC gateway dùng để ký danh tính (X-User-Sig); account-service và file-service dùng cùng khóa để kiểm
