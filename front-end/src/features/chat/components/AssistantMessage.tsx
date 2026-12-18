@@ -58,7 +58,7 @@ export function AssistantMessage({
       className="flex flex-col items-start w-full space-y-2 select-text"
     >
       {formattedContent && (
-        <div className="text-[#e2e2e2] text-[14px] leading-relaxed whitespace-pre-wrap break-words">
+        <div className="text-secondary text-[14px] leading-relaxed whitespace-pre-wrap break-words">
           {formattedContent}
         </div>
       )}
@@ -83,12 +83,12 @@ export function AssistantMessage({
                   ? `Open document: ${source.title}${source.score !== undefined ? ` (${(source.score * 100).toFixed(0)}%)` : ''}`
                   : source.title
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#242424] hover:bg-[#303030] border border-white/10 hover:border-[#55b9ff]/50 text-xs text-[#e2e2e2] select-none transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-panel hover:bg-control-hover border border-emphasis/10 hover:border-chat-link/50 text-xs text-secondary select-none transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default"
             >
-              <DocumentIcon className="w-3.5 h-3.5 text-[#55b9ff] shrink-0" />
+              <DocumentIcon className="w-3.5 h-3.5 text-chat-link shrink-0" />
               <span className="truncate max-w-[200px]">{source.title}</span>
               {source.score !== undefined && (
-                <span className="text-[10.5px] text-[#8e8e8e] font-mono">
+                <span className="text-[10.5px] text-hint font-mono">
                   {(source.score * 100).toFixed(0)}%
                 </span>
               )}
@@ -109,16 +109,16 @@ export function AssistantMessage({
                   ? 'Loading audio'
                   : 'Listen'
             }
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-[#adadad] hover:bg-white/5 hover:text-white transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted hover:bg-emphasis/5 hover:text-emphasis transition-colors"
           >
             {ttsStatus === 'playing' ? (
               <>
-                <StopIcon className="w-3.5 h-3.5 text-[#55b9ff]" />
+                <StopIcon className="w-3.5 h-3.5 text-chat-link" />
                 <span>Stop</span>
               </>
             ) : ttsStatus === 'loading' ? (
               <>
-                <SpeakerIcon className="w-3.5 h-3.5 animate-pulse text-[#55b9ff]" />
+                <SpeakerIcon className="w-3.5 h-3.5 animate-pulse text-chat-link" />
                 <span>Loading…</span>
               </>
             ) : (

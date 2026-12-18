@@ -212,7 +212,7 @@ export default function UsersPage() {
         </div>
       ) : (
         <div aria-busy={loading}>
-          <div className="overflow-x-auto rounded-xl border border-[#292929]/80 bg-[#121212]/30">
+          <div className="overflow-x-auto rounded-xl border border-stroke/80 bg-field/30">
             <table className="data-table" aria-label="Accounts table">
               <thead>
                 <tr>
@@ -229,19 +229,13 @@ export default function UsersPage() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="text-center py-10 text-[#8e8e8e]"
-                    >
+                    <td colSpan={6} className="text-center py-10 text-hint">
                       Loading accounts…
                     </td>
                   </tr>
                 ) : !result?.content.length ? (
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="text-center py-10 text-[#8e8e8e]"
-                    >
+                    <td colSpan={6} className="text-center py-10 text-hint">
                       {query.role ||
                       query.active !== undefined ||
                       query.keyword ||
@@ -256,7 +250,7 @@ export default function UsersPage() {
                     return (
                       <tr
                         key={account.id}
-                        className={`cursor-pointer transition-colors hover:bg-[#1e1e1e]/40 ${
+                        className={`cursor-pointer transition-colors hover:bg-row-hover/40 ${
                           !account.active ? 'row-inactive' : ''
                         }`}
                         onClick={(e) => {
@@ -268,7 +262,7 @@ export default function UsersPage() {
                         <td>
                           <button
                             type="button"
-                            className="font-medium text-[#f5f5f5] underline-offset-4 hover:underline"
+                            className="font-medium text-foreground underline-offset-4 hover:underline"
                             aria-label={`View details ${account.username}`}
                             onClick={() =>
                               setDialog({ action: 'view', account })
@@ -276,11 +270,11 @@ export default function UsersPage() {
                           >
                             {account.username}
                           </button>
-                          <span className="block text-xs text-[#a3a3a3] break-all">
+                          <span className="block text-xs text-placeholder break-all">
                             {account.email}
                           </span>
                           {self && (
-                            <span className="block text-xs text-[#8e8e8e]">
+                            <span className="block text-xs text-hint">
                               Your account
                             </span>
                           )}

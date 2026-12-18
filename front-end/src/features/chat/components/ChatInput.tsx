@@ -189,16 +189,16 @@ export function ChatInput({
   return (
     <div className="w-full">
       <div
-        className={`w-full bg-[#212121] rounded-full h-[48px] px-3 flex items-center justify-between border border-transparent transition-colors ${
+        className={`w-full bg-chat-input rounded-full h-[48px] px-3 flex items-center justify-between border border-transparent transition-colors ${
           disabled
             ? 'opacity-70 cursor-not-allowed'
-            : 'focus-within:border-[#383838]'
+            : 'focus-within:border-control-border'
         }`}
       >
         <div className="flex items-center flex-1 gap-2 h-full px-1.5 min-w-0">
           <input
             aria-label="Enter your question"
-            className="w-full !min-h-0 !bg-transparent !border-0 !text-[14px] text-white placeholder:!text-[#858585] focus:outline-none focus:ring-0 !p-0 font-normal leading-normal text-left disabled:cursor-not-allowed"
+            className="w-full !min-h-0 !bg-transparent !border-0 !text-[14px] text-emphasis placeholder:!text-chat-hint focus:outline-none focus:ring-0 !p-0 font-normal leading-normal text-left disabled:cursor-not-allowed"
             placeholder={placeholder}
             type="text"
             value={value}
@@ -222,7 +222,7 @@ export function ChatInput({
             className={`w-[32px] h-[32px] rounded-full flex items-center justify-center transition-colors disabled:opacity-50 ${
               micStatus === 'recording'
                 ? 'bg-red-600 hover:bg-red-500 text-white animate-pulse'
-                : 'bg-[#2c2c2c] hover:bg-[#383838] text-[#dedede] hover:text-white'
+                : 'bg-chat-control hover:bg-chat-hover text-icon hover:text-emphasis'
             }`}
           >
             {micStatus === 'recording' ? (
@@ -244,7 +244,7 @@ export function ChatInput({
         </p>
       )}
       {micStatus === 'transcribing' && (
-        <p role="status" className="mt-1.5 px-2 text-xs text-[#adadad]">
+        <p role="status" className="mt-1.5 px-2 text-xs text-muted">
           Transcribing audio…
         </p>
       )}

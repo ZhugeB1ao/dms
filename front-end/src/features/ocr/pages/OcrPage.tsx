@@ -229,7 +229,7 @@ export default function OcrPage() {
 
         <div className="flex flex-wrap items-center gap-3 mb-6">
           <div className="relative flex-1 min-w-[220px] max-w-[340px]">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8e8e8e] pointer-events-none">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-hint pointer-events-none">
               <SearchIcon />
             </span>
             <input
@@ -238,7 +238,7 @@ export default function OcrPage() {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search document, filename, or OCR text…"
               aria-label="Search scanned attachments"
-              className="!min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-[#121212] !border-[#292929] !text-sm placeholder:!text-[#8e8e8e]"
+              className="!min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-field !border-stroke !text-sm placeholder:!text-hint"
             />
           </div>
 
@@ -263,7 +263,7 @@ export default function OcrPage() {
             </Button>
           )}
 
-          <span className="text-sm text-[#8e8e8e] ml-2" role="status">
+          <span className="text-sm text-hint ml-2" role="status">
             {totalElements} {totalElements === 1 ? 'file' : 'files'}
           </span>
         </div>
@@ -291,7 +291,7 @@ export default function OcrPage() {
             tabIndex={0}
             role="region"
             aria-label="Scanned attachments table"
-            className="overflow-x-auto rounded-xl border border-neutral-800 bg-[#0c0c0c]"
+            className="overflow-x-auto rounded-xl border border-neutral-800 bg-sidebar"
           >
             <table className="data-table">
               <thead>

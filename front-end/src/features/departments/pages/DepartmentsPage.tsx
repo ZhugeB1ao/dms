@@ -89,7 +89,7 @@ export default function DepartmentsPage() {
         onRetry={crud.loadFailed ? crud.retry : undefined}
       />
 
-      <div className="overflow-x-auto rounded-xl border border-[#292929]/80 bg-[#121212]/30">
+      <div className="overflow-x-auto rounded-xl border border-stroke/80 bg-field/30">
         <table className="data-table" aria-label="Departments table">
           <thead>
             <tr>
@@ -105,13 +105,13 @@ export default function DepartmentsPage() {
           <tbody>
             {crud.loading ? (
               <tr>
-                <td colSpan={5} className="text-center py-10 text-[#8e8e8e]">
+                <td colSpan={5} className="text-center py-10 text-hint">
                   Loading departments…
                 </td>
               </tr>
             ) : filtered.length === 0 && !crud.loadFailed ? (
               <tr>
-                <td colSpan={5} className="text-center py-10 text-[#8e8e8e]">
+                <td colSpan={5} className="text-center py-10 text-hint">
                   No departments found.
                 </td>
               </tr>
@@ -119,25 +119,25 @@ export default function DepartmentsPage() {
               filtered.map((item) => (
                 <tr
                   key={item.id}
-                  className={`transition-colors hover:bg-[#1e1e1e]/40 ${
+                  className={`transition-colors hover:bg-row-hover/40 ${
                     !item.isActive ? 'row-inactive' : ''
                   }`}
                 >
-                  <td className="font-medium text-[#f5f5f5]">
+                  <td className="font-medium text-foreground">
                     <div
                       className="flex items-center gap-2"
                       style={{ paddingLeft: `${(item.depth - 1) * 24}px` }}
                     >
                       {item.depth > 1 && (
                         <span
-                          className="text-[#737373] font-mono select-none"
+                          className="text-inactive font-mono select-none"
                           aria-hidden="true"
                         >
                           └─
                         </span>
                       )}
                       <span>{item.name}</span>
-                      <span className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-[#242424] text-[#a3a3a3]">
+                      <span className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-panel text-placeholder">
                         Level {item.depth}
                       </span>
                     </div>
@@ -145,14 +145,14 @@ export default function DepartmentsPage() {
                   <td>
                     <span
                       className={
-                        item.isActive ? 'text-[#f5f5f5]' : 'text-[#737373]'
+                        item.isActive ? 'text-foreground' : 'text-inactive'
                       }
                     >
                       {item.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
                   <td className="font-mono text-xs">{item.code}</td>
-                  <td className="text-xs text-[#a3a3a3]">
+                  <td className="text-xs text-placeholder">
                     {item.parentName || '—'}
                   </td>
                   <td className="text-right">
@@ -261,13 +261,13 @@ export default function DepartmentsPage() {
         description={
           <>
             Are you sure you want to deactivate the department{' '}
-            <strong className="text-white font-mono">
+            <strong className="text-emphasis font-mono">
               {crud.deactivatingItem?.name}
             </strong>{' '}
             (code:{' '}
-            <code className="text-white">{crud.deactivatingItem?.code}</code>)?
-            A deactivated department no longer appears in the dropdowns used to
-            create new records.
+            <code className="text-emphasis">{crud.deactivatingItem?.code}</code>
+            )? A deactivated department no longer appears in the dropdowns used
+            to create new records.
           </>
         }
       />

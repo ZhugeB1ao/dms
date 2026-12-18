@@ -314,7 +314,7 @@ function DocumentList({ direction }: { direction: DocumentDirection }) {
             key={key}
             to={`/documents/${key.toLowerCase()}`}
             aria-current={direction === key ? 'page' : undefined}
-            className={`pb-2 border-b-2 ${direction === key ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400'}`}
+            className={`pb-2 border-b-2 ${direction === key ? 'border-emerald-400 text-emphasis' : 'border-transparent text-neutral-400'}`}
           >
             {label}
           </Link>

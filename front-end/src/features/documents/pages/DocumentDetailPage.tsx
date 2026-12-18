@@ -301,7 +301,7 @@ function DocumentDetailView({ id }: { id: number }) {
                   aria-controls="document-panel"
                   aria-selected={tab === item.id}
                   tabIndex={tab === item.id ? 0 : -1}
-                  className={`shrink-0 whitespace-nowrap py-3 border-b-2 ${tab === item.id ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400'}`}
+                  className={`shrink-0 whitespace-nowrap py-3 border-b-2 ${tab === item.id ? 'border-emerald-400 text-emphasis' : 'border-transparent text-neutral-400'}`}
                   onClick={() => setTab(item.id)}
                   onKeyDown={(event) => {
                     const count = tabItems.length

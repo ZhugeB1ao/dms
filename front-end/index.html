@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Restore the preference before the first paint, including on the login page.
+      try {
+        if (localStorage.getItem('dms.theme') === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#000000'
+        }
+      } catch {
+        // Keep the default light theme if storage is unavailable.
+      }
+    </script>
     <meta
       name="description"
       content="A minimal React application shell with a sidebar and simple account forms."

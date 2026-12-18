@@ -1,12 +1,12 @@
 /* Shared tokens for filters and form fields. Unsupported pickers remain native. */
 :root {
-  --select-surface: #121212;
-  --select-menu: #202020;
-  --select-border: #383838;
-  --select-hover: #343434;
-  --select-selected: #2d2d2d;
-  --select-text: #f0f0f0;
-  --select-muted: #a6a6a6;
+  --select-surface: var(--color-field);
+  --select-menu: var(--color-surface);
+  --select-border: var(--color-control-border);
+  --select-hover: light-dark(#edf2f7, #343434);
+  --select-selected: light-dark(#dbeafe, #2d2d2d);
+  --select-text: light-dark(#18212e, #f0f0f0);
+  --select-muted: light-dark(#526173, #a6a6a6);
 }
 
 select.select-control {
@@ -31,15 +31,15 @@ select.select-control {
     box-shadow 150ms ease;
 }
 select.select-control:hover:not(:disabled) {
-  border-color: #5a5a5a;
+  border-color: light-dark(#64748b, #5a5a5a);
 }
 select.select-control:focus-visible {
-  border-color: #929292;
-  outline: 2px solid #bdbdbd;
+  border-color: light-dark(#2563eb, #929292);
+  outline: 2px solid var(--color-subtle);
   outline-offset: 2px;
 }
 select.select-control[aria-invalid='true'] {
-  border-color: #f5a0a0;
+  border-color: var(--color-invalid);
 }
 select.select-control:disabled {
   opacity: 0.5;
@@ -72,7 +72,7 @@ select.select-control.category-filter-select {
     rotate: 180deg;
   }
   select.select-control:open {
-    border-color: #777;
+    border-color: light-dark(#2563eb, #777);
   }
   select.select-control::picker(select) {
     /* Prefer the default downward placement; flip only if it does not fit. */
@@ -82,17 +82,17 @@ select.select-control.category-filter-select {
     max-block-size: min(320px, 60dvh);
     margin-block: 6px;
     padding: 6px;
-    border: 1px solid #404040;
+    border: 1px solid light-dark(#c5cfdb, #404040);
     border-radius: 14px;
     background: var(--select-menu);
     color: var(--select-text);
     box-shadow:
-      0 12px 36px rgb(0 0 0 / 45%),
-      0 2px 8px rgb(0 0 0 / 25%);
+      0 12px 36px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 45%)),
+      0 2px 8px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 25%));
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: #555 transparent;
+    scrollbar-color: light-dark(#94a3b8, #555) transparent;
     font: inherit;
     font-size: 14px;
   }
@@ -122,10 +122,10 @@ select.select-control.category-filter-select {
   select.select-control option::checkmark {
     order: 1;
     margin-inline-start: auto;
-    color: #dedede;
+    color: var(--color-icon);
   }
   select.select-control option:disabled {
-    color: #848484;
+    color: light-dark(#697586, #848484);
     cursor: not-allowed;
   }
   select.select-control optgroup {

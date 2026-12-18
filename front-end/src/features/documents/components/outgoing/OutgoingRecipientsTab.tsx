@@ -289,7 +289,7 @@ export default function OutgoingRecipientsTab({
         </p>
       ) : (
         <div
-          className="overflow-x-auto rounded-xl border border-stroke/80 bg-[#121212]/30"
+          className="overflow-x-auto rounded-xl border border-stroke/80 bg-field/30"
           role="region"
           aria-label="Recipients table"
           tabIndex={0}

@@ -57,7 +57,7 @@
 }
 .user-field input[aria-invalid='true'],
 .user-field select[aria-invalid='true'] {
-  border-color: #f5a0a0;
+  border-color: var(--color-invalid);
 }
 .user-field :disabled {
   opacity: 0.65;
@@ -65,7 +65,7 @@
 }
 .management-page :focus-visible,
 .user-dialog :focus-visible {
-  outline: 2px solid #e5e5e5;
+  outline: 2px solid light-dark(#1d4ed8, #e5e5e5);
   outline-offset: 3px;
 }
 .management-notice {
@@ -152,12 +152,12 @@
   white-space: nowrap;
 }
 .account-status--active {
-  color: #b7e9c5;
-  background: #13281b;
+  color: light-dark(#116043, #b7e9c5);
+  background: light-dark(#dcfce7, #13281b);
 }
 .account-status--inactive {
-  color: #ddd;
-  background: #262626;
+  color: var(--color-description);
+  background: var(--color-pressed);
 }
 .management-pagination {
   display: flex;
@@ -188,13 +188,13 @@
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
   padding: clamp(20px, 4vw, 32px);
-  border: 1px solid #454545;
+  border: 1px solid var(--color-outline);
   border-radius: 20px;
   background: var(--color-sidebar);
   color: inherit;
 }
 .user-dialog::backdrop {
-  background: rgb(0 0 0 / 75%);
+  background: light-dark(rgb(15 23 42 / 38%), rgb(0 0 0 / 75%));
 }
 .user-dialog h2 {
   margin-bottom: 12px;
@@ -284,12 +284,12 @@
   min-height: 44px;
   padding: 12px;
   border-radius: 8px;
-  color: #bdbdbd;
+  color: var(--color-subtle);
 }
 .sidebar-link:hover,
 .sidebar-link.is-active {
-  background: #242424;
-  color: #fff;
+  background: var(--color-panel);
+  color: var(--color-emphasis);
 }
 .button:disabled {
   cursor: wait;
@@ -302,15 +302,111 @@
   --color-panel: #242424;
   --color-muted: #adadad;
   --color-stroke: #292929;
+  --color-foreground: #f5f5f5;
+  --color-emphasis: #fff;
+  --color-secondary: #e2e2e2;
+  --color-icon: #dedede;
+  --color-hint: #8e8e8e;
+  --color-inactive: #737373;
+  --color-placeholder: #a3a3a3;
+  --color-subtle: #bdbdbd;
+  --color-field: #121212;
+  --color-field-text: #e5e5e5;
+  --color-row-hover: #1e1e1e;
+  --color-control-border: #383838;
+  --color-control-hover: #303030;
+  --color-chat-input: #212121;
+  --color-chat-control: #2c2c2c;
+  --color-chat-hover: #383838;
+  --color-chat-hint: #858585;
+  --color-chat-caption: #9a9a9a;
+  --color-chat-link: #55b9ff;
+  --color-chat-bubble: #1e3c66;
+  --color-chat-action: #1d63d6;
+  --color-chat-action-hover: #256deb;
+  --color-danger: #f87171;
+  --color-invalid: #f5a0a0;
+  --color-surface: #202020;
+  --color-outline: #454545;
+  --color-pressed: #262626;
+  --color-description: #ddd;
   --ease-surface: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-sidebar: 280ms;
   --duration-dialog: 220ms;
 }
 
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #ffffff;
+  --color-sidebar: #f6f7f9;
+  --color-panel: #edf0f4;
+  --color-muted: #505d70;
+  --color-stroke: #cdd5df;
+  --color-foreground: #18212e;
+  --color-emphasis: #0f172a;
+  --color-secondary: #344054;
+  --color-icon: #344054;
+  --color-hint: #556477;
+  --color-inactive: #606e80;
+  --color-placeholder: #59677a;
+  --color-subtle: #475569;
+  --color-field: #f8fafc;
+  --color-field-text: #273548;
+  --color-row-hover: #d8e4f1;
+  --color-control-border: #a2adbd;
+  --color-control-hover: #e2e8f0;
+  --color-chat-input: #edf1f6;
+  --color-chat-control: #dce4ed;
+  --color-chat-hover: #ccd6e3;
+  --color-chat-hint: #526173;
+  --color-chat-caption: #556477;
+  --color-chat-link: #075eaa;
+  --color-chat-bubble: #dbeafe;
+  --color-chat-action-hover: #1959be;
+  --color-danger: #b42318;
+  --color-invalid: #c72f28;
+  --color-surface: #ffffff;
+  --color-outline: #bcc7d4;
+  --color-pressed: #e7edf4;
+  --color-description: #344054;
+
+  /* Existing Tailwind utilities on document views, badges and alerts. */
+  --color-neutral-100: var(--color-emphasis);
+  --color-neutral-200: var(--color-foreground);
+  --color-neutral-300: var(--color-secondary);
+  --color-neutral-400: var(--color-muted);
+  --color-neutral-700: #a2adbd;
+  --color-neutral-800: #d7dee7;
+  --color-neutral-900: #eff3f8;
+  --color-neutral-950: #f8fafc;
+  --color-red-200: #991b1b;
+  --color-red-300: #a11b1b;
+  --color-red-400: #b91c1c;
+  --color-red-500: #b91c1c;
+  --color-red-700: #dc7777;
+  --color-red-800: #e29999;
+  --color-red-950: #fee2e2;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #04704f;
+  --color-emerald-400: #047857;
+  --color-emerald-700: #46a584;
+  --color-emerald-950: #d1fae5;
+  --color-amber-100: #78350f;
+  --color-amber-200: #85410c;
+  --color-amber-300: #92400e;
+  --color-amber-700: #d18b26;
+  --color-amber-950: #fef3c7;
+  --color-sky-200: #075985;
+  --color-sky-950: #e0f2fe;
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-violet-950: #ede9fe;
+}
+
 :root {
   color-scheme: dark;
   font-family: Arial, Helvetica, sans-serif;
-  color: #f5f5f5;
+  color: var(--color-foreground);
   background: var(--color-canvas);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -337,7 +433,7 @@ a {
   outline-offset: 4px;
 }
 :focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid light-dark(#1d4ed8, #fff);
 }
 [hidden] {
   display: none !important;
@@ -427,8 +523,8 @@ a {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: #344c5b;
-  color: #e1edf4;
+  background: light-dark(#dceaf4, #344c5b);
+  color: light-dark(#234664, #e1edf4);
   font-size: 11px;
   font-weight: 600;
 }
@@ -481,32 +577,32 @@ a {
   transform: scale(0.98);
 }
 .button--primary {
-  background: #f5f5f5;
-  color: #101010;
+  background: var(--color-foreground);
+  color: light-dark(#ffffff, #101010);
 }
 .button--primary:hover {
-  background: #dadada;
+  background: light-dark(#344054, #dadada);
 }
 .button--secondary {
-  background: #202020;
-  border-color: #454545;
-  color: #f5f5f5;
+  background: var(--color-surface);
+  border-color: var(--color-outline);
+  color: var(--color-foreground);
 }
 .button--secondary:hover {
-  background: #303030;
-  border-color: #666;
+  background: var(--color-control-hover);
+  border-color: light-dark(#7c8ba1, #666);
 }
 .button--icon {
   width: 44px;
   height: 44px;
   padding: 0;
   border-radius: 10px;
-  color: #dedede;
+  color: var(--color-icon);
   background: transparent;
 }
 .button--icon:hover {
-  background: #252525;
-  color: #fff;
+  background: light-dark(#e7edf4, #252525);
+  color: var(--color-emphasis);
 }
 
 dialog {
@@ -526,7 +622,7 @@ dialog[open] {
   transform: none;
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 65%);
+  background: light-dark(rgb(15 23 42 / 38%), rgb(0 0 0 / 65%));
   opacity: 0;
   overflow: hidden;
   overscroll-behavior: contain;
@@ -542,14 +638,14 @@ dialog[open]::backdrop {
   transform: translateY(12px) scale(0.98);
   margin: auto;
   padding: 0;
-  border: 1px solid #383838;
+  border: 1px solid var(--color-control-border);
   border-radius: 20px;
   width: min(960px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
-  color: #f5f5f5;
+  color: var(--color-foreground);
   background: var(--color-sidebar);
   overflow-y: auto;
-  box-shadow: 0 24px 100px #0008;
+  box-shadow: 0 24px 100px light-dark(#0f172a26, #0008);
 }
 .auth-dialog {
   transform: translateY(12px) scale(0.98);
@@ -559,10 +655,10 @@ dialog[open]::backdrop {
   border-radius: 24px;
   width: min(440px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
-  color: #f5f5f5;
+  color: var(--color-foreground);
   background: var(--color-panel);
   overflow-y: auto;
-  box-shadow: 0 24px 100px #0008;
+  box-shadow: 0 24px 100px light-dark(#0f172a26, #0008);
 }
 .auth-panel {
   position: relative;
@@ -574,7 +670,7 @@ dialog[open]::backdrop {
   right: 10px;
 }
 .modal-eyebrow {
-  color: #b8b8b8;
+  color: light-dark(#516076, #b8b8b8);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 2.5px;
@@ -591,7 +687,7 @@ dialog[open]::backdrop {
   display: block;
   margin-bottom: 8px;
   font-size: 14px;
-  color: #e7e7e7;
+  color: light-dark(#273548, #e7e7e7);
 }
 input,
 select,
@@ -600,9 +696,9 @@ textarea {
   width: 100%;
   min-height: 50px;
   border-radius: 12px;
-  border: 1px solid #555;
-  background: #181818;
-  color: #fff;
+  border: 1px solid light-dark(#94a3b8, #555);
+  background: light-dark(#ffffff, #181818);
+  color: var(--color-emphasis);
   padding: 12px 15px;
   font-size: 16px;
   transition: border-color 150ms;
@@ -612,44 +708,44 @@ textarea {
 }
 input::placeholder,
 textarea::placeholder {
-  color: #a3a3a3;
+  color: var(--color-placeholder);
 }
 input:hover,
 select:hover,
 textarea:hover {
-  border-color: #808080;
+  border-color: light-dark(#64748b, #808080);
 }
 input[aria-invalid='true'],
 select[aria-invalid='true'],
 textarea[aria-invalid='true'] {
-  border-color: #ffa7a7;
+  border-color: light-dark(#c72f28, #ffa7a7);
 }
 .required-label::after {
   content: ' *';
   content: ' *' / ''; /* decorative: the input's `required` already conveys it */
-  color: #f87171;
+  color: var(--color-danger);
 }
 .field-error {
   margin-top: 7px;
-  color: #ffb4b4;
+  color: light-dark(#b42318, #ffb4b4);
   font-size: 13px;
 }
 .text-link {
   display: inline-block;
   min-height: 32px;
   padding: 4px 2px;
-  color: #f5f5f5;
+  color: var(--color-foreground);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 .text-link:hover {
-  color: #ccc;
+  color: light-dark(#475569, #ccc);
 }
 .demo-message {
   border-radius: 10px;
   padding: 12px;
-  background: #303030;
-  color: #ddd;
+  background: var(--color-control-hover);
+  color: var(--color-description);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -662,7 +758,7 @@ textarea[aria-invalid='true'] {
   max-height: none;
   width: min(260px, 85vw);
   max-width: none;
-  color: #f5f5f5;
+  color: var(--color-foreground);
   background: var(--color-sidebar);
 }
 .auth-dialog[open],
@@ -693,8 +789,8 @@ textarea[aria-invalid='true'] {
   transform: translateY(-200%);
   padding: 10px 16px;
   border-radius: 8px;
-  background: #fff;
-  color: #111;
+  background: var(--color-emphasis);
+  color: light-dark(#fff, #111);
 }
 .skip-link:focus {
   transform: translateY(0);
@@ -737,17 +833,17 @@ textarea[aria-invalid='true'] {
   padding: 12px 16px;
   font-size: 13px;
   font-weight: 500;
-  color: #8e8e8e;
-  border-bottom: 1px solid #292929;
+  color: var(--color-hint);
+  border-bottom: 1px solid var(--color-stroke);
 }
 .data-table td {
   padding: 14px 16px;
   font-size: 14px;
-  border-bottom: 1px solid #222;
+  border-bottom: 1px solid light-dark(#dbe2eb, #222);
   vertical-align: middle;
 }
 .data-table tr.row-inactive td {
-  color: #737373;
+  color: var(--color-inactive);
   opacity: 0.65;
 }
 /* Row icon actions: quiet by default so data stays the focus; red only on intent. */
@@ -758,7 +854,7 @@ textarea[aria-invalid='true'] {
   min-height: 0;
   padding: 0;
   border-radius: 8px;
-  color: #a3a3a3;
+  color: var(--color-placeholder);
   background: transparent;
 }
 /* Extends the tap target to 44px tall without changing the layout. */
@@ -768,18 +864,18 @@ textarea[aria-invalid='true'] {
   inset: -4px 0;
 }
 .button.row-action:hover {
-  color: #f5f5f5;
-  background: #262626;
+  color: var(--color-foreground);
+  background: var(--color-pressed);
 }
 .button.row-action--danger:hover,
 .button.row-action--danger:focus-visible {
-  color: #f87171;
+  color: var(--color-danger);
   background: rgb(248 113 113 / 12%);
 }
 .button.row-action:disabled {
   opacity: 0.3;
   cursor: not-allowed;
   background: transparent;
-  color: #a3a3a3;
+  color: var(--color-placeholder);
   transform: none;
 }

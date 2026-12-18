@@ -176,7 +176,7 @@ function PendingApprovalsList({ user }: { user: User }) {
                     return (
                       <tr
                         key={doc.id}
-                        className="cursor-pointer transition-colors hover:bg-[#1e1e1e]/40"
+                        className="cursor-pointer transition-colors hover:bg-row-hover/40"
                         onClick={(event) => {
                           if (!(event.target as Element).closest('a, button'))
                             void navigate(detailPath, { state: reviewState })

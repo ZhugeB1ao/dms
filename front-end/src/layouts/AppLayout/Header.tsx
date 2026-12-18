@@ -2,6 +2,7 @@ import { env } from '@/config/env.ts'
 import { useState, type FormEvent, type Ref } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import Button from '@/shared/components/Button.tsx'
+import ThemeToggle from './ThemeToggle.tsx'
 import { PanelIcon, SearchIcon } from '@/shared/components/Icons.tsx'
 import type { User } from '@/shared/types/domain.ts'
 import type { DemoAuthMode } from '@/features/auth/components/SignupDemoForm.tsx'
@@ -46,7 +47,7 @@ export default function Header({
   }
 
   return (
-    <header className="flex min-h-18 shrink-0 items-center justify-between gap-3 px-3 py-3 sm:px-5">
+    <header className="@container flex min-h-18 shrink-0 flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5">
       {user && (
         <>
           {!sidebarOpen && (
@@ -79,10 +80,10 @@ export default function Header({
           role="search"
           aria-label="Document search"
           onSubmit={handleSearch}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 @max-xl:order-last @max-xl:basis-full"
         >
           <div className="relative min-w-40 max-w-md flex-1">
-            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8e8e8e]">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-hint">
               <SearchIcon />
             </span>
             <input
@@ -91,7 +92,7 @@ export default function Header({
               onChange={(event) => setInput(event.target.value)}
               placeholder="Search documents"
               aria-label="Search documents"
-              className="w-full !min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-[#121212] !border-[#292929] !text-sm placeholder:!text-[#8e8e8e]"
+              className="w-full !min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-field !border-stroke !text-sm placeholder:!text-hint"
             />
           </div>
           <Button type="submit" className="!rounded-full">
@@ -102,7 +103,8 @@ export default function Header({
           </Link>
         </form>
       )}
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <ThemeToggle />
         {user ? (
           <>
             <Button variant="secondary" onClick={onLogout}>

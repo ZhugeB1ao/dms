@@ -83,7 +83,7 @@ export default function CategoriesPage() {
         }
       />
 
-      <div className="overflow-x-auto rounded-xl border border-[#292929]/80 bg-[#121212]/30">
+      <div className="overflow-x-auto rounded-xl border border-stroke/80 bg-field/30">
         <table className="data-table" aria-label="Categories table">
           <thead>
             <tr>
@@ -100,13 +100,13 @@ export default function CategoriesPage() {
           <tbody>
             {crud.loading ? (
               <tr>
-                <td colSpan={6} className="text-center py-10 text-[#8e8e8e]">
+                <td colSpan={6} className="text-center py-10 text-hint">
                   Loading categories…
                 </td>
               </tr>
             ) : filtered.length === 0 && !crud.loadFailed ? (
               <tr>
-                <td colSpan={6} className="text-center py-10 text-[#8e8e8e]">
+                <td colSpan={6} className="text-center py-10 text-hint">
                   No categories found.
                 </td>
               </tr>
@@ -114,25 +114,25 @@ export default function CategoriesPage() {
               filtered.map((item) => (
                 <tr
                   key={item.id}
-                  className={`transition-colors hover:bg-[#1e1e1e]/40 ${
+                  className={`transition-colors hover:bg-row-hover/40 ${
                     !item.isActive ? 'row-inactive' : ''
                   }`}
                 >
-                  <td className="font-medium text-[#f5f5f5]">{item.name}</td>
+                  <td className="font-medium text-foreground">{item.name}</td>
                   <td>
                     <span
                       className={
-                        item.isActive ? 'text-[#f5f5f5]' : 'text-[#737373]'
+                        item.isActive ? 'text-foreground' : 'text-inactive'
                       }
                     >
                       {item.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
                   <td className="font-mono text-xs">{item.code}</td>
-                  <td className="font-mono text-xs text-[#a3a3a3]">
+                  <td className="font-mono text-xs text-placeholder">
                     {item.symbol || '—'}
                   </td>
-                  <td className="text-xs text-[#a3a3a3]">
+                  <td className="text-xs text-placeholder">
                     {CATEGORY_TYPES[item.type] || item.type}
                   </td>
                   <td className="text-right">
@@ -251,12 +251,12 @@ export default function CategoriesPage() {
         description={
           <>
             Are you sure you want to deactivate the category{' '}
-            <strong className="text-white font-mono">
+            <strong className="text-emphasis font-mono">
               {crud.deactivatingItem?.name}
             </strong>{' '}
             (code:{' '}
-            <code className="text-white">{crud.deactivatingItem?.code}</code>)?
-            A deactivated category no longer appears in the dropdowns used to
+            <code className="text-emphasis">{crud.deactivatingItem?.code}</code>
+            )? A deactivated category no longer appears in the dropdowns used to
             create new records.
           </>
         }

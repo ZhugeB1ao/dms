@@ -24,7 +24,7 @@ export default function DocumentsTable({
   const navigate = useNavigate()
   return (
     <div
-      className="overflow-x-auto rounded-xl border border-stroke/80 bg-[#121212]/30"
+      className="overflow-x-auto rounded-xl border border-stroke/80 bg-field/30"
       role="region"
       aria-label="Documents table"
       tabIndex={0}
@@ -52,7 +52,7 @@ export default function DocumentsTable({
           {rows.map((doc) => (
             <tr
               key={doc.id}
-              className="cursor-pointer transition-colors hover:bg-[#1e1e1e]/40"
+              className="cursor-pointer transition-colors hover:bg-row-hover/40"
               onClick={(e) => {
                 if (!(e.target as HTMLElement).closest('a, button'))
                   void navigate(`/documents/${doc.id}`)
@@ -105,7 +105,7 @@ export default function DocumentsTable({
           ))}
           {!rows.length && (
             <tr>
-              <td colSpan={6} className="text-center py-10 text-[#8e8e8e]">
+              <td colSpan={6} className="text-center py-10 text-hint">
                 No documents match these filters.
               </td>
             </tr>

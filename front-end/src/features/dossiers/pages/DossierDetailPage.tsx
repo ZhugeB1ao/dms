@@ -165,7 +165,7 @@ function DossierDetailView({ id }: { id: number }) {
               role="region"
               aria-label="Record documents table"
               tabIndex={0}
-              className="overflow-x-auto rounded-xl border border-[#292929]/80 bg-[#121212]/30"
+              className="overflow-x-auto rounded-xl border border-stroke/80 bg-field/30"
             >
               <table
                 className="data-table min-w-[680px]"
@@ -217,10 +217,7 @@ function DossierDetailView({ id }: { id: number }) {
                   ))}
                   {!documents.length && (
                     <tr>
-                      <td
-                        colSpan={5}
-                        className="text-center py-10 text-[#8e8e8e]"
-                      >
+                      <td colSpan={5} className="text-center py-10 text-hint">
                         No documents attached to this record.
                       </td>
                     </tr>

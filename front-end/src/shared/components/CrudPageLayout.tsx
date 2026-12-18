@@ -77,7 +77,7 @@ export function CrudToolbar({
       <div className="flex flex-wrap items-center gap-3 mb-6">
         {onSearchChange && (
           <div className="relative flex-1 min-w-[220px] max-w-[320px]">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8e8e8e] pointer-events-none">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-hint pointer-events-none">
               <SearchIcon />
             </span>
             <input
@@ -86,7 +86,7 @@ export function CrudToolbar({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search..."
               aria-label={searchAriaLabel}
-              className="!min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-[#121212] !border-[#292929] !text-sm placeholder:!text-[#8e8e8e]"
+              className="!min-h-[38px] !rounded-full !pl-10 !pr-4 !py-1.5 !bg-field !border-stroke !text-sm placeholder:!text-hint"
             />
           </div>
         )}
@@ -109,7 +109,7 @@ export function CrudToolbar({
         {actions}
 
         {resultCount !== undefined && (
-          <span className="text-sm text-[#8e8e8e] ml-2" role="status">
+          <span className="text-sm text-hint ml-2" role="status">
             {resultCount} {resultCount === 1 ? resultNoun[0] : resultNoun[1]}
           </span>
         )}
@@ -348,7 +348,7 @@ export function ConfirmDeactivateDialog({
           </div>
         )}
 
-        <p className="text-sm text-[#bdbdbd] mb-6 leading-relaxed">
+        <p className="text-sm text-subtle mb-6 leading-relaxed">
           {description}
         </p>
 

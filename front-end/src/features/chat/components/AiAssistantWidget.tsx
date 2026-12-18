@@ -276,7 +276,7 @@ export function AiAssistantWidget() {
           type="button"
           aria-label="Open AI Assistant"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#1d63d6] hover:bg-[#256deb] px-4 py-3 text-sm font-semibold text-white shadow-xl transition-colors"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-white/15 bg-chat-action hover:bg-chat-action-hover px-4 py-3 text-sm font-semibold text-white shadow-xl transition-colors"
         >
           <AssistantIcon className="w-5 h-5" />
           <span>AI Assistant</span>
@@ -287,16 +287,16 @@ export function AiAssistantWidget() {
         <section
           role="dialog"
           aria-label="AI Assistant"
-          className={`fixed bottom-5 right-5 z-50 flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c0c0c] text-[#f5f5f5] shadow-2xl transition-all ${
+          className={`fixed bottom-5 right-5 z-50 flex flex-col overflow-hidden rounded-2xl border border-emphasis/15 bg-sidebar text-foreground shadow-2xl transition-all ${
             isExpanded
               ? 'w-[min(760px,calc(100vw-2rem))] h-[min(82dvh,780px)]'
               : 'w-[min(420px,calc(100vw-2rem))] h-[min(600px,calc(100dvh-2.5rem))]'
           }`}
         >
-          <header className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#121212] px-3.5 py-2.5 shrink-0">
+          <header className="flex items-center justify-between gap-2 border-b border-emphasis/10 bg-field px-3.5 py-2.5 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <AssistantIcon className="w-4 h-4 text-[#55b9ff] shrink-0" />
-              <h2 className="text-sm font-semibold text-white truncate">
+              <AssistantIcon className="w-4 h-4 text-chat-link shrink-0" />
+              <h2 className="text-sm font-semibold text-emphasis truncate">
                 AI Assistant
               </h2>
             </div>
@@ -305,7 +305,7 @@ export function AiAssistantWidget() {
               <button
                 type="button"
                 onClick={handleNewSession}
-                className="rounded-lg bg-[#212121] hover:bg-[#2c2c2c] px-2.5 py-1.5 text-xs font-medium text-[#e2e2e2] transition-colors"
+                className="rounded-lg bg-chat-input hover:bg-chat-control px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors"
               >
                 New session
               </button>
@@ -315,7 +315,7 @@ export function AiAssistantWidget() {
                 title={isExpanded ? 'Collapse' : 'Expand'}
                 aria-expanded={isExpanded}
                 onClick={() => setIsExpanded((prev) => !prev)}
-                className="rounded-lg p-1.5 text-[#bdbdbd] hover:bg-white/10 hover:text-white transition-colors"
+                className="rounded-lg p-1.5 text-subtle hover:bg-emphasis/10 hover:text-emphasis transition-colors"
               >
                 {isExpanded ? (
                   <CollapseIcon className="w-4 h-4" />
@@ -328,7 +328,7 @@ export function AiAssistantWidget() {
                 aria-label="Close"
                 title="Close"
                 onClick={handleClose}
-                className="rounded-lg p-1.5 text-[#bdbdbd] hover:bg-white/10 hover:text-white transition-colors"
+                className="rounded-lg p-1.5 text-subtle hover:bg-emphasis/10 hover:text-emphasis transition-colors"
               >
                 <CloseIcon />
               </button>
@@ -353,13 +353,13 @@ export function AiAssistantWidget() {
           )}
           {messages.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center px-5 text-center">
-              <div className="w-10 h-10 rounded-full bg-[#1e3c66]/50 border border-[#55b9ff]/30 flex items-center justify-center text-[#55b9ff] mb-3">
+              <div className="w-10 h-10 rounded-full bg-chat-bubble/50 border border-chat-link/30 flex items-center justify-center text-chat-link mb-3">
                 <AssistantIcon className="w-5 h-5" />
               </div>
-              <p className="text-base font-medium text-white">
+              <p className="text-base font-medium text-emphasis">
                 How can I help with your documents?
               </p>
-              <p className="mt-1.5 text-xs text-[#9a9a9a] max-w-[300px]">
+              <p className="mt-1.5 text-xs text-chat-caption max-w-[300px]">
                 Ask questions across records you are authorized to access, or
                 use voice input. This session stays in memory only.
               </p>
@@ -376,7 +376,7 @@ export function AiAssistantWidget() {
             />
           )}
 
-          <footer className="shrink-0 border-t border-white/10 bg-[#121212] p-3">
+          <footer className="shrink-0 border-t border-emphasis/10 bg-field p-3">
             <ChatInput
               key={sessionId}
               onSend={(text) => void handleSend(text)}
