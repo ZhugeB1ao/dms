@@ -889,3 +889,36 @@ it('keeps submission disabled until a failed flow lookup is retried', async () =
     modal.getByRole('button', { name: 'Submit for approval' }),
   ).toBeEnabled()
 })
+
+it('shows review levels in a departments-style table', async () => {
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({
+        docTypeId: 5,
+        levels: [{ userId: 7 }, { departmentId: 3 }],
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  await renderDocumentRoute('/admin/approval-flows')
+  await user.selectOptions(await screen.findByLabelText('Document type'), '5')
+  const table = await screen.findByRole('table', {
+    name: 'Approval levels table',
+  })
+  expect(
+    within(table)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent),
+  ).toEqual(['Level', 'Approver', 'Actions'])
+  expect(within(table).getAllByRole('row')).toHaveLength(3)
+  expect(screen.getByText('2 levels')).toBeVisible()
+  const remove = within(table).getByRole('button', { name: 'Remove level 2' })
+  expect(remove).toHaveAttribute('title', 'Remove level 2')
+  await user.click(remove)
+  expect(screen.getByText('1 level')).toBeVisible()
+  await user.click(
+    within(table).getByRole('button', { name: 'Remove level 1' }),
+  )
+  expect(within(table).getByText(/No levels selected/)).toBeVisible()
+  expect(screen.getByText('0 levels')).toBeVisible()
+})

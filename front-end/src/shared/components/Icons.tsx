@@ -116,6 +116,22 @@ export function DeleteIcon() {
   )
 }
 
+export function ArrowUpIcon() {
+  return (
+    <RowIcon>
+      <path d="m18 15-6-6-6 6" />
+    </RowIcon>
+  )
+}
+
+export function ArrowDownIcon() {
+  return (
+    <RowIcon>
+      <path d="m6 9 6 6 6-6" />
+    </RowIcon>
+  )
+}
+
 export function KeyIcon() {
   return (
     <RowIcon>

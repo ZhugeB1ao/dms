@@ -60,10 +60,10 @@ export default function TemplatesPage() {
   }
 
   return (
-    <section className="mx-auto w-full max-w-5xl p-6">
+    <section className="min-w-0 p-6 sm:p-10">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl">Templates</h1>
+          <h1 className="mt-3 text-3xl">Templates</h1>
           <p className="mt-2 text-sm text-neutral-400">
             Create a draft with the template’s details and attached file.
           </p>
@@ -96,7 +96,7 @@ export default function TemplatesPage() {
       {notice && <p role="status">{notice}</p>}
       {mutation.error && !target && <p role="alert">{mutation.error}</p>}
       {list.data?.length === 0 && (
-        <p className="rounded-xl border border-white/10 p-6 text-neutral-400">
+        <p className="rounded-xl border border-emphasis/10 p-6 text-neutral-400">
           No templates available.
         </p>
       )}
@@ -110,7 +110,7 @@ export default function TemplatesPage() {
             {group.templates.map((item) => (
               <li
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-neutral-900 p-5"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emphasis/10 bg-neutral-900 p-5"
               >
                 <div className="min-w-0 flex-1 basis-64 break-words">
                   <h3 className="font-medium">
