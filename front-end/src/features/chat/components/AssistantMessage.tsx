@@ -41,6 +41,9 @@ function deduplicateCitations(sources?: SourceCitation[]): SourceCitation[] {
   return [...byKey.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
 }
 
+const scorePercent = (score: number) =>
+  Math.min(100, Math.max(0, Math.round(score * 100)))
+
 export function AssistantMessage({
   message,
   onOpenDocument,
@@ -80,7 +83,7 @@ export function AssistantMessage({
               }}
               title={
                 source.documentId !== undefined
-                  ? `Open document: ${source.title}${source.score !== undefined ? ` (${(source.score * 100).toFixed(0)}%)` : ''}`
+                  ? `Open document: ${source.title}${source.score !== undefined ? ` (${scorePercent(source.score)}%)` : ''}`
                   : source.title
               }
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-panel hover:bg-control-hover border border-emphasis/10 hover:border-chat-link/50 text-xs text-secondary select-none transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default"
@@ -89,7 +92,7 @@ export function AssistantMessage({
               <span className="truncate max-w-[200px]">{source.title}</span>
               {source.score !== undefined && (
                 <span className="text-[10.5px] text-hint font-mono">
-                  {(source.score * 100).toFixed(0)}%
+                  {scorePercent(source.score)}%
                 </span>
               )}
             </button>

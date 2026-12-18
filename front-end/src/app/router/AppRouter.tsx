@@ -49,7 +49,10 @@ function Guard({ roles }: { roles: Role[] }) {
         replace
         to="/login"
         state={{
-          from: location.pathname + location.search + location.hash,
+          ...(auth.sessionNotice !== 'passwordChanged' &&
+          location.pathname !== '/change-password'
+            ? { from: location.pathname + location.search + location.hash }
+            : {}),
           notice: auth.sessionNotice,
         }}
       />

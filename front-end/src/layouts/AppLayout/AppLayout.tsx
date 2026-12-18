@@ -11,6 +11,7 @@ import { AiAssistantWidget } from '@/features/chat/components/AiAssistantWidget.
 export default function AppLayout() {
   const navigate = useNavigate()
   const auth = useAuth()
+  const showNav = Boolean(auth.user && !auth.user.mustChangePassword)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [authMode, setAuthMode] = useState<DemoAuthMode>('login')
   const [authOpen, setAuthOpen] = useState(false)
@@ -90,9 +91,9 @@ export default function AppLayout() {
       <div
         className="app-shell min-h-dvh"
         data-sidebar-open={sidebarOpen}
-        data-authenticated={Boolean(auth.user)}
+        data-authenticated={showNav}
       >
-        {auth.user && (
+        {showNav && (
           <Sidebar
             closeRef={closeSidebarRef}
             collapsed={!sidebarOpen}
@@ -110,7 +111,7 @@ export default function AppLayout() {
           />
           <main
             id="main-content"
-            className="min-h-0 flex-1"
+            className={`min-h-0 flex-1 ${showNav ? 'pb-20' : ''}`}
             aria-label="Main content"
             tabIndex={-1}
           >
@@ -118,7 +119,7 @@ export default function AppLayout() {
           </main>
         </div>
       </div>
-      {auth.user && (
+      {showNav && (
         <dialog
           id="sidebar-dialog"
           ref={mobileSidebarRef}
@@ -129,7 +130,7 @@ export default function AppLayout() {
           <Sidebar mobile onClose={closeMobileSidebar} />
         </dialog>
       )}
-      {auth.user && <AiAssistantWidget />}
+      {showNav && <AiAssistantWidget />}
       {env.mockEnabled && (
         <SignupDemoModal
           open={authOpen}

@@ -187,11 +187,11 @@ export default function AccountPage({ mode }: { mode: AccountPageMode }) {
         <Link className="text-link" to="/forgot-password">
           Forgot password?
         </Link>
-      ) : (
+      ) : mode === 'forgot' ? (
         <Link className="text-link" to="/login">
           Back to log in
         </Link>
-      )}
+      ) : null}
     </section>
   )
 }

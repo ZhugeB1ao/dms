@@ -31,6 +31,7 @@ export default function Header({
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
+  const showNav = Boolean(user && !user.mustChangePassword)
   const keyword = pathname === '/search' ? (params.get('keyword') ?? '') : ''
   const [input, setInput] = useState(keyword)
   const [prevKeyword, setPrevKeyword] = useState(keyword)
@@ -48,7 +49,7 @@ export default function Header({
 
   return (
     <header className="@container flex min-h-18 shrink-0 flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5">
-      {user && (
+      {showNav && (
         <>
           {!sidebarOpen && (
             <Button
@@ -75,7 +76,7 @@ export default function Header({
           </Button>
         </>
       )}
-      {user && (
+      {showNav && (
         <form
           role="search"
           aria-label="Document search"

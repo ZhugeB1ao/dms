@@ -276,6 +276,42 @@ describe('AiAssistantWidget', () => {
     )
   })
 
+  it('clamps citation scores above 1 and below 0 into 0–100%', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.post('/api/ai/ask/stream', () => {
+        const sse = [
+          'data: {"event":"sources","in_scope":true,"sources":[{"document_id":42,"attachment_id":7,"file_name":"high_score.pdf","text":"A","score":2.0},{"document_id":43,"attachment_id":8,"file_name":"negative_score.pdf","text":"B","score":-0.2}]}',
+          'data: {"event":"delta","text":"Answer with citations."}',
+          'data: [DONE]',
+          '',
+        ].join('\n\n')
+        return new HttpResponse(sse, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }),
+    )
+
+    renderWidget('/dashboard')
+    await user.click(screen.getByRole('button', { name: 'Open AI Assistant' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Enter your question' }),
+      'Check scores',
+    )
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(await screen.findByText('Answer with citations.')).toBeVisible()
+
+    const highBtn = screen.getByRole('button', { name: /high_score\.pdf/i })
+    expect(highBtn).toHaveTextContent('100%')
+    expect(highBtn).not.toHaveTextContent('200%')
+
+    const negBtn = screen.getByRole('button', { name: /negative_score\.pdf/i })
+    expect(negBtn).toHaveTextContent('0%')
+    expect(negBtn).not.toHaveTextContent('-20%')
+  })
+
   it('clears messages and rotates session_id on New session without browser storage persistence', async () => {
     const user = userEvent.setup()
     const seenSessionIds: string[] = []

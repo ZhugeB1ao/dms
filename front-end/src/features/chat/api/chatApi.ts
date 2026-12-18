@@ -64,7 +64,7 @@ function mapSource(raw: RawApiSource, index: number): SourceCitation {
     attachmentId: raw.attachment_id,
     description:
       raw.score !== undefined
-        ? `Similarity: ${(raw.score * 100).toFixed(1)}%`
+        ? `Similarity: ${Math.min(100, Math.max(0, raw.score * 100)).toFixed(1)}%`
         : undefined,
     text: raw.text,
     score: raw.score,

@@ -87,8 +87,8 @@ check_docker() {
 # 3. Khởi động Databases qua Docker
 # ------------------------------------------------------------------------------
 is_port_open() {
-  # Git Bash có /dev/tcp ngay cả khi máy chưa cài netcat.
-  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+  # Git Bash có /dev/tcp ngay cả khi máy chưa cài netcat; kiểm cả ::1 vì Vite trên macOS nghe IPv6.
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || (exec 3<>"/dev/tcp/::1/$1") 2>/dev/null
 }
 
 start_databases() {
