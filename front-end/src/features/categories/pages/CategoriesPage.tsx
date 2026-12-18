@@ -199,7 +199,7 @@ export default function CategoriesPage() {
             defaultValue={crud.editingItem?.code || ''}
             required
             maxLength={50}
-            placeholder="VD: QD, CV, KHAN..."
+            placeholder="e.g. QD, CV, KHAN…"
             className="font-mono uppercase"
             aria-invalid={Boolean(crud.modalErrors.code) || undefined}
           />

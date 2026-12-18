@@ -200,7 +200,7 @@ export default function DepartmentsPage() {
             defaultValue={crud.editingItem?.code || ''}
             required
             maxLength={50}
-            placeholder="VD: BGD, P_HCTH, TO_VT..."
+            placeholder="e.g. BGD, P_HCTH, TO_VT…"
             className="font-mono uppercase"
             aria-invalid={Boolean(crud.modalErrors.code) || undefined}
           />

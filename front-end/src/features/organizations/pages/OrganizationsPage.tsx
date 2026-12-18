@@ -174,7 +174,7 @@ export default function OrganizationsPage() {
             type="email"
             defaultValue={crud.editingItem?.email || ''}
             maxLength={255}
-            placeholder="VD: vanthu@donvi.gov.vn"
+            placeholder="e.g. records@organization.gov.vn"
             aria-invalid={Boolean(crud.modalErrors.email) || undefined}
           />
           {crud.modalErrors.email && (

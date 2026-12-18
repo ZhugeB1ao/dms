@@ -470,6 +470,7 @@ export function createDocumentHandlers(
       }
       return HttpResponse.json(withDossier({ ...checked.doc, lookups }))
     }),
+    http.get(`${base}/documents/:id/participants`, () => HttpResponse.json([])),
     http.post(`${base}/documents/incoming/register`, async ({ request }) => {
       const user = getUser(request)
       if (!user) return failure(401, 'Please log in again.')

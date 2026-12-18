@@ -1,3 +1,4 @@
+import { env } from '@/config/env.ts'
 import { expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -88,4 +89,45 @@ it('opens Edit draft prefilled when Use as summary is clicked in OCR result dial
   expect(summaryInput).toHaveValue(
     'Decision No. 101/QD-HSU regarding academic regulation update and scholarship review.',
   )
+})
+
+it('hides Created by on received-only published documents', async () => {
+  const wasMock = env.mockEnabled
+  documentServer.use(
+    http.get('/api/documents/99', () =>
+      HttpResponse.json({
+        id: 99,
+        direction: 'OUTGOING',
+        docNumber: '99/2026/CV',
+        docTypeId: 1,
+        summary: 'Inter-department announcement',
+        urgencyId: 4,
+        confidentialityId: 7,
+        departmentId: 1,
+        ownerId: 3,
+        status: 'PUBLISHED',
+        createdAt: '2026-12-14T00:00:00Z',
+      }),
+    ),
+    http.get('/api/documents/99/history', () => HttpResponse.json([])),
+    http.get('/api/documents/99/attachments', () => HttpResponse.json([])),
+    http.get('/api/documents/99/recipients', () => HttpResponse.json([])),
+    http.get('/api/documents/99/links', () =>
+      HttpResponse.json({ repliesTo: null, repliedBy: [] }),
+    ),
+    http.get('/api/documents/99/participants', () =>
+      HttpResponse.json({}, { status: 404 }),
+    ),
+  )
+  try {
+    env.mockEnabled = false
+    await renderDocumentRoute('/documents/99', 'other')
+    await screen.findByRole('heading', {
+      name: 'Inter-department announcement',
+    })
+    expect(screen.queryByText('Created by')).toBeNull()
+    expect(screen.queryByText('User 3')).toBeNull()
+  } finally {
+    env.mockEnabled = wasMock
+  }
 })

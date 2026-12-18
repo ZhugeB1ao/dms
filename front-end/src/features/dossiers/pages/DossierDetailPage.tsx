@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '@/features/auth/context/useAuth.ts'
 import Button from '@/shared/components/Button.tsx'
+import { ConfirmDeactivateDialog } from '@/shared/components/CrudPageLayout.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
 import { documentDirections } from '@/features/documents/types.ts'
 import DocumentStatusBadge from '@/features/documents/components/DocumentStatusBadge.tsx'
@@ -52,13 +53,33 @@ function DossierDetailView({ id }: { id: number }) {
   const data = loaded ?? previous
 
   const [modal, setModal] = useState<'edit' | 'close' | 'attach' | null>(null)
+  const [confirmDetach, setConfirmDetach] = useState<{
+    id: number
+    summary: string
+  } | null>(null)
   const [detachError, setDetachError] = useState('')
   const [detachingId, setDetachingId] = useState<number | null>(null)
+  const confirmDetachRef = useRef<HTMLDialogElement>(null)
+  const confirmDetachTitleId = useId()
   const detachPending = useRef<AbortController | null>(null)
 
   useEffect(() => () => detachPending.current?.abort(), [])
 
+  function openDetachModal(target: { id: number; summary: string }) {
+    setConfirmDetach(target)
+    setDetachError('')
+    confirmDetachRef.current?.showModal()
+  }
+
+  function closeDetachModal() {
+    confirmDetachRef.current?.close()
+    setConfirmDetach(null)
+    setDetachError('')
+  }
+
   function reload() {
+    confirmDetachRef.current?.close()
+    setConfirmDetach(null)
     setModal(null)
     setDetachError('')
     retry()
@@ -155,12 +176,6 @@ function DossierDetailView({ id }: { id: number }) {
               )}
             </div>
 
-            {detachError && (
-              <p role="alert" className="mb-4 text-sm text-red-300">
-                {detachError}
-              </p>
-            )}
-
             <div
               role="region"
               aria-label="Record documents table"
@@ -206,7 +221,12 @@ function DossierDetailView({ id }: { id: number }) {
                             variant="secondary"
                             disabled={detachingId === doc.id}
                             aria-label={`Detach ${doc.summary}`}
-                            onClick={() => void detach(doc.id)}
+                            onClick={() =>
+                              openDetachModal({
+                                id: doc.id,
+                                summary: doc.summary,
+                              })
+                            }
                             className="!min-h-[34px] !px-3 !py-1 !text-xs"
                           >
                             Detach
@@ -253,6 +273,26 @@ function DossierDetailView({ id }: { id: number }) {
                 onAttached={reload}
               />
             )}
+            <ConfirmDeactivateDialog
+              confirmModalRef={confirmDetachRef}
+              confirmTitleId={confirmDetachTitleId}
+              title="Detach document"
+              confirmLabel="Detach"
+              pendingLabel="Detaching…"
+              errorMessage={detachError}
+              submitting={detachingId !== null}
+              onClose={closeDetachModal}
+              onConfirm={() => confirmDetach && void detach(confirmDetach.id)}
+              description={
+                <>
+                  Remove{' '}
+                  <strong className="text-emphasis">
+                    {confirmDetach?.summary}
+                  </strong>{' '}
+                  from this record? The document itself is not deleted.
+                </>
+              }
+            />
           </>
         )
       )}

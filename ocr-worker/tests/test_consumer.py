@@ -250,3 +250,37 @@ def test_process_uploads_pictures_before_done(monkeypatch, image_status, done_se
     assert uploads[0][1:3] == ({"page": 1}, b"one")
     assert len(uploads) == (2 if image_status == 200 else 1)
     assert any((c[3] or {}).get("status") == "DONE" for c in calls) is done_sent
+
+
+def test_run_forever_logs_missing_queue_once_then_debug(monkeypatch, caplog):
+    attempts = 0
+
+    class FakeChannel:
+        def queue_declare(self, queue, passive=False):
+            raise consumer.pika.exceptions.ChannelClosedByBroker(404, "NOT_FOUND")
+
+    class FakeConn:
+        is_open = True
+
+        def channel(self):
+            return FakeChannel()
+
+        def close(self):
+            pass
+
+    def fake_connect(_params):
+        nonlocal attempts
+        attempts += 1
+        if attempts >= 3:
+            raise KeyboardInterrupt
+        return FakeConn()
+
+    monkeypatch.setattr(consumer.pika, "BlockingConnection", fake_connect)
+    monkeypatch.setattr(consumer.time, "sleep", lambda _s: None)
+    caplog.set_level("DEBUG", logger=consumer.logger.name)
+
+    with pytest.raises(KeyboardInterrupt):
+        consumer.run_forever(queue="file-service.ocr.jobs")
+
+    msgs = [r for r in caplog.records if "is not available" in r.message]
+    assert [r.levelname for r in msgs] == ["INFO", "DEBUG"]

@@ -466,10 +466,14 @@ function DocumentDetailView({ id }: { id: number }) {
                             `Record #${doc.dossierId}`
                           ),
                         ],
-                        [
-                          'Created by',
-                          doc.createdByName ?? `User ${doc.createdBy}`,
-                        ],
+                        ...(!isReceivedOnly(user, doc)
+                          ? [
+                              [
+                                'Created by',
+                                doc.createdByName ?? `User ${doc.createdBy}`,
+                              ] satisfies [string, ReactNode],
+                            ]
+                          : []),
                         [
                           'Created',
                           new Date(doc.createdAt).toLocaleString('en-GB'),

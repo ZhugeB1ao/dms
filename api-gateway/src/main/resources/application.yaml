@@ -115,8 +115,8 @@ info:
     description: API Gateway proxy cho file-service và ai-service
 
 identity:
-  # Khóa HMAC gateway dùng để ký danh tính (X-User-Sig); account-service, file-service, ai-service dùng cùng khóa để kiểm.
-  # Để trống thì gateway không ký: file-service và ai-service từ chối mọi yêu cầu.
+  # Khóa HMAC gateway dùng để ký danh tính (X-User-Sig); account-service và file-service dùng cùng khóa để kiểm
+  # (ai-service kiểm X-Gateway-Secret). Để trống thì gateway không ký: file-service từ chối mọi yêu cầu.
   signing-key: ${IDENTITY_SIGNING_KEY:}
 
 gateway:

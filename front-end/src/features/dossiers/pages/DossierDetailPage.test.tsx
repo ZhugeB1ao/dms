@@ -73,13 +73,9 @@ it('loads record metadata, attached documents linking to /documents/:id, and att
   expect(screen.getByText('2 documents')).toBeVisible()
 })
 
-it('detaches a document and prevents duplicate DELETE requests while pending', async () => {
+it('confirms before detaching a document and prevents duplicate DELETE requests while pending', async () => {
   const user = userEvent.setup()
   await renderDetailRoute('/records/1', 'employee')
-
-  const detachBtn = await screen.findByRole('button', {
-    name: 'Detach Incoming document 7',
-  })
 
   let deletes = 0
   server.use(
@@ -89,14 +85,33 @@ it('detaches a document and prevents duplicate DELETE requests while pending', a
       return new HttpResponse(null, { status: 500 })
     }),
   )
-  fireEvent.click(detachBtn)
-  fireEvent.click(detachBtn)
-  await screen.findByRole('alert')
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Detach Incoming document 7' }),
+  )
+  const cancelDialog = await screen.findByRole('dialog', {
+    name: 'Detach document',
+  })
+  await user.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }))
+  expect(deletes).toBe(0)
+
+  await user.click(
+    screen.getByRole('button', { name: 'Detach Incoming document 7' }),
+  )
+  const confirmDialog = await screen.findByRole('dialog', {
+    name: 'Detach document',
+  })
+  const confirmBtn = within(confirmDialog).getByRole('button', {
+    name: 'Detach',
+  })
+  fireEvent.click(confirmBtn)
+  fireEvent.click(confirmBtn)
+  await within(confirmDialog).findByRole('alert')
   expect(deletes).toBe(1)
 
   server.resetHandlers()
   await user.click(
-    screen.getByRole('button', { name: 'Detach Incoming document 7' }),
+    within(confirmDialog).getByRole('button', { name: 'Detach' }),
   )
   await screen.findByText('No documents attached to this record.')
   expect(screen.getByText('0 documents')).toBeVisible()

@@ -223,6 +223,7 @@ def _work(conn, ch, delivery_tag: int, body: bytes, id_key: str = "attachmentId"
 def run_forever(queue: str | None = None, id_key: str = "attachmentId", handler=None) -> None:
     """Consume OCR jobs continuously from RabbitMQ with reconnect backoff."""
     queue = queue or cfg.OCR_QUEUE
+    missing_queue_logged = False
     while True:
         connection = None
         try:
@@ -242,6 +243,7 @@ def run_forever(queue: str | None = None, id_key: str = "attachmentId", handler=
                 thread.start()
 
             channel.basic_consume(queue=queue, on_message_callback=_on_message, auto_ack=False)
+            missing_queue_logged = False
             logger.info("Listening for OCR jobs on queue %s", queue)
             channel.start_consuming()
         except KeyboardInterrupt:
@@ -249,7 +251,9 @@ def run_forever(queue: str | None = None, id_key: str = "attachmentId", handler=
         except pika.exceptions.ChannelClosedByBroker as exc:
             # The queue is declared by its producer; file-service is optional and may not be running.
             delay = max(cfg.OCR_RETRY_DELAY_S, 30)
-            logger.info("Queue %s is not available (%s); retrying in %ss", queue, exc.reply_text, delay)
+            log = logger.debug if missing_queue_logged else logger.info
+            log("Queue %s is not available (%s); retrying in %ss", queue, exc.reply_text, delay)
+            missing_queue_logged = True
             time.sleep(delay)
         except Exception:
             logger.exception("RabbitMQ consumer error; retrying in %ss", cfg.OCR_RETRY_DELAY_S)

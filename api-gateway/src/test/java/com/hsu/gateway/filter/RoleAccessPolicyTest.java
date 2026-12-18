@@ -20,9 +20,7 @@ class RoleAccessPolicyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "/api/ai/ask", "/api/ai/ask/stream", "/api/ai/ask/voice/stream", "/api/ai/stt", "/api/ai/tts",
-            "/api/ai/call/greeting", "/api/ai/call/turn",
-            "/api/ai/conversations", "/api/ai/conversations/3f2a9c1e-77b0-4d1e-9a61-0a1b2c3d4e5f",
+            "/api/ai/health", "/api/ai/ask", "/api/ai/ask/stream", "/api/ai/stt", "/api/ai/tts",
             // service phía sau tự kiểm role
             "/api/documents", "/api/documents/7/attachments/3/url", "/api/dossiers/42/documents",
             "/api/categories", "/api/departments/tree", "/api/organizations/7",
@@ -35,9 +33,11 @@ class RoleAccessPolicyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // kho tệp và embed
+            // kho tệp và embed / route AI không mở cho role thường
             "/api/files", "/api/files/", "/api/files/upload", "/api/files/7", "/api/files/7/ocr", "/api/files/download/7",
             "/api/ai", "/api/ai/embed", "/api/ai/embed/7",
+            "/api/ai/ask/voice/stream", "/api/ai/call/greeting", "/api/ai/call/turn",
+            "/api/ai/conversations", "/api/ai/conversations/3f2a9c1e-77b0-4d1e-9a61-0a1b2c3d4e5f",
             // lách đường dẫn: dot-segment, mã hóa %, tham số ;, // thừa, dấu / cuối
             "/api/ai/ask/../embed", "/api/ai/ask/%2e%2e/embed", "/api/ai/ask%2f..%2fembed", "/api/ai/ask;x=1",
             "//api/files", "/api/%66iles", "/api/files;x=1", "/api/documents/../files", "/api/ai/conversations/../../files",
