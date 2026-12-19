@@ -207,6 +207,7 @@ it.each([
   ['employee', '/approvals', /403/],
   ['admin', '/approvals', 'Pending approvals'],
   ['employee', '/admin/users', /403/],
+  ['employee', '/admin/files', /403/],
   ['employee', '/admin/departments', /403/],
   ['manager', '/admin/organizations', /403/],
   ['admin', '/admin/departments', 'Departments'],

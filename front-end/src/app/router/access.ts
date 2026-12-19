@@ -43,6 +43,7 @@ export const routes: RouteConfig[] = [
   },
   { path: '/admin/approval-flows', label: 'Approval flows', roles: ['ADMIN'] },
   { path: '/admin/users', label: 'Users', roles: ['ADMIN'] },
+  { path: '/admin/files', label: 'File library', roles: ['ADMIN'] },
   {
     path: '/profile',
     label: 'Personal profile',

@@ -21,6 +21,7 @@ const ApprovalFlowsPage = lazy(
   () => import('@/features/documents/pages/ApprovalFlowsPage.tsx'),
 )
 const UsersPage = lazy(() => import('@/features/users/pages/UsersPage.tsx'))
+const FilesPage = lazy(() => import('@/features/files/pages/FilesPage.tsx'))
 const CategoriesPage = lazy(
   () => import('@/features/categories/pages/CategoriesPage.tsx'),
 )
@@ -56,6 +57,7 @@ const routeElements: Record<string, () => ReactNode> = {
   '/profile': () => <ProfilePage />,
   '/admin/approval-flows': () => <ApprovalFlowsPage />,
   '/admin/users': () => <UsersPage />,
+  '/admin/files': () => <FilesPage />,
   '/admin/departments': () => <DepartmentsPage />,
   '/admin/organizations': () => <OrganizationsPage />,
   '/admin/categories': () => <CategoriesPage />,
