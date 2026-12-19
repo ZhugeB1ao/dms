@@ -19,7 +19,7 @@ function formatAnswer(content: string): string {
 
   return content
     .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/(\S)\s+([–—-]\s+)/g, '$1\n$2')
+    .replace(/([.:;!?])\s+([–—-]\s+)/g, '$1\n$2')
     .replace(/(?:^|\r\n|\r|\n|\s)\*+\s*/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trimStart()

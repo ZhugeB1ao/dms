@@ -23,6 +23,19 @@ function createSessionId(): string {
   return `session-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+const MAX_TTS_CHARS = 4000
+
+function clampTtsText(text: string): string {
+  if (text.length <= MAX_TTS_CHARS) return text
+  const cut = text.slice(0, MAX_TTS_CHARS)
+  const lastBreak = Math.max(
+    cut.lastIndexOf('. '),
+    cut.lastIndexOf('\n'),
+    cut.lastIndexOf(' '),
+  )
+  return (lastBreak > 0 ? cut.slice(0, lastBreak) : cut).trim()
+}
+
 export function AiAssistantWidget() {
   const navigate = useNavigate()
   const [isOpen, setIsOpen] = useState(false)
@@ -214,7 +227,7 @@ export function AiAssistantWidget() {
     }
 
     stopTts()
-    const text = message.content.trim()
+    const text = clampTtsText(message.content.trim())
     if (!text) return
 
     const controller = new AbortController()

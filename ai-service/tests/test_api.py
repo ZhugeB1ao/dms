@@ -375,11 +375,11 @@ def test_stt_silence_and_tts_elevenlabs_fallback_to_google(client, monkeypatch):
     monkeypatch.setattr(cfg, "ELEVENLABS_API_KEY", "el-key")
     monkeypatch.setattr(tts, "_elevenlabs_tts_cooldown_until", 0.0)
 
-    async def broken_el(segment: str, voice_id: str):
+    async def broken_el(segment: str, voice_id: str, lang: str = "vi"):
         raise RuntimeError("el error")
         yield b""
 
-    async def fake_google(text: str):
+    async def fake_google(text: str, lang: str = "vi"):
         yield b"ID3-GOOGLE-FALLBACK"
 
     monkeypatch.setattr(tts, "_stream_elevenlabs_chunks", broken_el)
@@ -421,3 +421,113 @@ def test_missing_qdrant_collection_returns_no_result_not_502(client, monkeypatch
     assert body["in_scope"] is False
     assert body["answer"] == cfg.NO_RESULT_ANSWER
     assert body["sources"] == []
+
+
+def test_tts_elevenlabs_429_sets_cooldown_and_falls_back(client, monkeypatch):
+    import httpx
+
+    tts._TTS_CACHE.clear()
+    monkeypatch.setattr(cfg, "TTS_PROVIDER", "elevenlabs")
+    monkeypatch.setattr(cfg, "ELEVENLABS_API_KEY", "el-key")
+    monkeypatch.setattr(tts, "_elevenlabs_tts_cooldown_until", 0.0)
+
+    req = httpx.Request("POST", "https://api.elevenlabs.io/v1/text-to-speech/v/stream")
+    resp_429 = httpx.Response(429, request=req)
+
+    async def rate_limited_el(segment: str, voice_id: str, lang: str = "vi"):
+        raise httpx.HTTPStatusError("rate limited", request=req, response=resp_429)
+        yield b""
+
+    async def fake_google(text: str, lang: str = "vi"):
+        yield b"ID3-GOOGLE-429-FB"
+
+    monkeypatch.setattr(tts, "_stream_elevenlabs_chunks", rate_limited_el)
+    monkeypatch.setattr(tts, "_fallback_google_tts_chunks", fake_google)
+
+    r_tts = client.post("/tts", headers=gateway_headers(), json={"text": "Xin chào."})
+    assert r_tts.status_code == 200
+    assert r_tts.content == b"ID3-GOOGLE-429-FB"
+    assert tts._elevenlabs_tts_cooldown_until > time.monotonic()
+
+
+def test_tts_lang_detection_and_normalization():
+    assert tts._detect_tts_lang("Xin chào đại học") == "vi"
+    assert tts._detect_tts_lang("The decision is published.") == "en"
+    normalized = tts.normalize_text(
+        "- Xem [tài liệu](https://example.com/a) tại https://hsu.edu.vn/van-ban/9 khi > 95%."
+    )
+    assert "https://" not in normalized
+    assert "tài liệu" in normalized
+    assert "lớn hơn 95 phần trăm" in normalized
+    assert not normalized.startswith("-")
+
+
+def test_tts_unavailable_returns_503_and_non_speakable_returns_204(client, monkeypatch):
+    headers = gateway_headers()
+    r_punct = client.post("/tts", headers=headers, json={"text": "*** ---"})
+    assert r_punct.status_code == 204
+
+    tts._TTS_CACHE.clear()
+    monkeypatch.setattr(cfg, "TTS_PROVIDER", "google")
+    monkeypatch.setattr(cfg, "ELEVENLABS_API_KEY", "")
+
+    async def broken_google(text: str, lang: str = "vi"):
+        raise RuntimeError("google down")
+        yield b""
+
+    monkeypatch.setattr(tts, "_fallback_google_tts_chunks", broken_google)
+    r_503 = client.post("/tts", headers=headers, json={"text": "Xin chào."})
+    assert r_503.status_code == 503
+
+
+def test_ask_stream_skips_storing_empty_hits_and_handles_output_blocked(client, monkeypatch):
+    headers = gateway_headers(user_id=10, role="EMPLOYEE", department_id=1)
+    stored = []
+
+    class FakeSession:
+        def __init__(self):
+            self.history = []
+            self.previous_was_clarify = False
+
+        async def add_turn(self, q, a, intent):
+            stored.append((q, a, intent))
+
+        def release(self):
+            pass
+
+    class FakeStore:
+        async def open(self, key, reset=False):
+            return FakeSession()
+
+    async def fake_store():
+        return FakeStore()
+
+    monkeypatch.setattr(session, "store", fake_store)
+    monkeypatch.setattr(qm, "find_hits", lambda question, caller, **kw: [])
+    r_empty = client.post("/ask/stream", json={"question": "no match"}, headers=headers)
+    assert r_empty.status_code == 200
+    assert stored == []
+
+    # OutputBlocked before any chunk -> clean delta refusal + [DONE]
+    monkeypatch.setattr(qm, "find_hits", lambda question, caller, **kw: [HIT])
+
+    def blocked_start(messages, **kw):
+        raise api.guard.OutputBlocked()
+        yield ""
+
+    monkeypatch.setattr(qm.groq_client, "chat_stream", blocked_start)
+    r_blk0 = client.post("/ask/stream", json={"question": "leak test"}, headers=headers)
+    evts0 = _parse_sse(r_blk0)
+    assert any(isinstance(e, dict) and e.get("event") == "delta" and e.get("text") == cfg.GUARD_REFUSAL_ANSWER for e in evts0)
+    assert not any(isinstance(e, dict) and e.get("event") == "error" for e in evts0)
+    assert evts0[-1] == "[DONE]"
+
+    # OutputBlocked after partial chunk -> event: error
+    def blocked_mid(messages, **kw):
+        yield "partial text "
+        raise api.guard.OutputBlocked()
+
+    monkeypatch.setattr(qm.groq_client, "chat_stream", blocked_mid)
+    r_blk1 = client.post("/ask/stream", json={"question": "leak mid"}, headers=headers)
+    evts1 = _parse_sse(r_blk1)
+    assert any(isinstance(e, dict) and e.get("event") == "error" and e.get("detail") == cfg.GUARD_REFUSAL_ANSWER for e in evts1)

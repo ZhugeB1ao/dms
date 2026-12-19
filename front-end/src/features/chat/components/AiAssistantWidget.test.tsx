@@ -592,4 +592,119 @@ describe('AiAssistantWidget', () => {
     )
     expect(audioInstances).toHaveLength(0)
   })
+
+  it('preserves mid-sentence hyphens and years while breaking inline lists', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.post('/api/ai/ask/stream', () => {
+        const sse = [
+          `data: ${JSON.stringify({ event: 'delta', text: '**Phòng Hành chính - Nhân sự** (2025 - 2026): - Item 1' })}`,
+          'data: [DONE]',
+          '',
+        ].join('\n\n')
+        return new HttpResponse(sse, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }),
+    )
+
+    renderWidget()
+    await user.click(screen.getByRole('button', { name: 'Open AI Assistant' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Enter your question' }),
+      'Check hyphens',
+    )
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    const article = await screen.findByRole('article', {
+      name: 'AI assistant response',
+    })
+    await waitFor(() =>
+      expect(article.textContent).toContain(
+        'Phòng Hành chính - Nhân sự (2025 - 2026):\n- Item 1',
+      ),
+    )
+  })
+
+  it('truncates long answers to <= 4000 chars before sending to TTS', async () => {
+    const user = userEvent.setup()
+    let capturedTtsText = ''
+    const longAnswer = `${'word '.repeat(850)}end.`
+
+    server.use(
+      http.post('/api/ai/ask/stream', () => {
+        const sse = [
+          `data: ${JSON.stringify({ event: 'delta', text: longAnswer })}`,
+          'data: [DONE]',
+          '',
+        ].join('\n\n')
+        return new HttpResponse(sse, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }),
+      http.post('/api/ai/tts', async ({ request }) => {
+        const body = (await request.json()) as { text: string }
+        capturedTtsText = body.text
+        return new HttpResponse(new Uint8Array([1, 2, 3]), {
+          headers: { 'Content-Type': 'audio/mpeg' },
+        })
+      }),
+    )
+
+    renderWidget()
+    await user.click(screen.getByRole('button', { name: 'Open AI Assistant' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Enter your question' }),
+      'Long doc',
+    )
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findByRole('button', { name: 'Listen' })
+    await user.click(screen.getByRole('button', { name: 'Listen' }))
+    await screen.findByRole('button', { name: 'Stop' })
+
+    expect(capturedTtsText.length).toBeGreaterThan(0)
+    expect(capturedTtsText.length).toBeLessThanOrEqual(4000)
+    expect(capturedTtsText.endsWith('word')).toBe(true)
+  })
+
+  it('skips /api/ai/stt when recorded audio blob is empty', async () => {
+    const user = userEvent.setup()
+    let sttCalled = false
+
+    class EmptyMediaRecorder {
+      state: RecordingState = 'inactive'
+      mimeType = 'audio/webm'
+      ondataavailable: ((event: BlobEvent) => void) | null = null
+      onstop: (() => void) | null = null
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        this.onstop?.()
+      }
+    }
+
+    Object.defineProperty(globalThis, 'MediaRecorder', {
+      configurable: true,
+      writable: true,
+      value: EmptyMediaRecorder,
+    })
+    server.use(
+      http.post('/api/ai/stt', () => {
+        sttCalled = true
+        return HttpResponse.json({ text: 'should not happen' })
+      }),
+    )
+
+    renderWidget()
+    await user.click(screen.getByRole('button', { name: 'Open AI Assistant' }))
+    await user.click(screen.getByRole('button', { name: 'Start voice input' }))
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /no audio was recorded/i,
+    )
+    expect(sttCalled).toBe(false)
+  })
 })

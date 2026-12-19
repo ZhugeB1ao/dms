@@ -276,7 +276,7 @@ async def ask_stream(payload: AskRequest, caller: identity.Caller = Depends(_gat
                     if hits
                     else iter([qm.NO_RESULT_ANSWER])
                 )
-            in_scope, intent, store = bool(hits), Intent.RAG, True
+            in_scope, intent, store = bool(hits), Intent.RAG, bool(hits)
     except BaseException:
         _end(t)
         raise
@@ -293,6 +293,10 @@ async def ask_stream(payload: AskRequest, caller: identity.Caller = Depends(_gat
                     parts.append(text)
                     yield _sse({"event": "delta", "text": text})
             except guard.OutputBlocked:
+                if not parts:
+                    yield _sse({"event": "delta", "text": cfg.GUARD_REFUSAL_ANSWER})
+                    yield _sse("[DONE]")
+                    return
                 yield _sse({"event": "error", "detail": cfg.GUARD_REFUSAL_ANSWER})
                 return
             except Exception as e:
@@ -418,6 +422,9 @@ async def text_to_speech(payload: TTSRequest):
                 if chunk:
                     first_chunk = chunk
                     break
+        except tts.TtsUnavailableError as e:
+            await chunk_iter.aclose()
+            raise HTTPException(status_code=503, detail=str(e))
         except BaseException:
             await chunk_iter.aclose()
             raise

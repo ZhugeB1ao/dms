@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import { chatApi } from '@/features/chat/api/chatApi.ts'
 import { SendButton } from '@/features/chat/components/SendButton.tsx'
 import { MicIcon, StopIcon } from '@/shared/components/Icons.tsx'
@@ -44,11 +50,27 @@ export function ChatInput({
   const sttAbortRef = useRef<AbortController | null>(null)
   const unmountedRef = useRef(false)
   const abortedRecordingRef = useRef(false)
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const analyserTimerRef = useRef<number | null>(null)
+  const audioAnalyzedRef = useRef(false)
+  const peakRmsRef = useRef(0)
 
-  const stopStreamTracks = () => {
+  const stopAudioAnalysis = useCallback(() => {
+    if (analyserTimerRef.current !== null) {
+      window.clearInterval(analyserTimerRef.current)
+      analyserTimerRef.current = null
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => undefined)
+      audioCtxRef.current = null
+    }
+  }, [])
+
+  const stopStreamTracks = useCallback(() => {
+    stopAudioAnalysis()
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
-  }
+  }, [stopAudioAnalysis])
 
   useEffect(() => {
     unmountedRef.current = false
@@ -63,7 +85,7 @@ export function ChatInput({
       recorderRef.current = null
       stopStreamTracks()
     }
-  }, [])
+  }, [stopStreamTracks])
 
   const handleSend = () => {
     const trimmed = value.trim()
@@ -144,8 +166,36 @@ export function ChatInput({
       const recorder = new MediaRecorder(stream)
       abortedRecordingRef.current = false
       chunksRef.current = []
+      audioAnalyzedRef.current = false
+      peakRmsRef.current = 0
       streamRef.current = stream
       recorderRef.current = recorder
+
+      if (typeof AudioContext !== 'undefined') {
+        try {
+          const ctx = new AudioContext()
+          const source = ctx.createMediaStreamSource(stream)
+          const analyser = ctx.createAnalyser()
+          analyser.fftSize = 512
+          source.connect(analyser)
+          const samples = new Uint8Array(analyser.fftSize)
+          audioCtxRef.current = ctx
+          audioAnalyzedRef.current = true
+          analyserTimerRef.current = window.setInterval(() => {
+            analyser.getByteTimeDomainData(samples)
+            let sumSq = 0
+            for (let i = 0; i < samples.length; i += 1) {
+              const norm = (samples[i] - 128) / 128
+              sumSq += norm * norm
+            }
+            const rms = Math.sqrt(sumSq / samples.length)
+            if (rms > peakRmsRef.current) peakRmsRef.current = rms
+          }, 100)
+        } catch {
+          stopAudioAnalysis()
+          audioAnalyzedRef.current = false
+        }
+      }
 
       recorder.ondataavailable = (event: BlobEvent) => {
         if (event.data && event.data.size > 0) {
@@ -154,6 +204,8 @@ export function ChatInput({
       }
 
       recorder.onstop = () => {
+        const analyzed = audioAnalyzedRef.current
+        const peakRms = peakRmsRef.current
         stopStreamTracks()
         recorderRef.current = null
         if (unmountedRef.current || abortedRecordingRef.current) {
@@ -164,6 +216,18 @@ export function ChatInput({
         const mimeType = recorder.mimeType || 'audio/webm'
         const audioBlob = new Blob(chunksRef.current, { type: mimeType })
         chunksRef.current = []
+        if (audioBlob.size === 0) {
+          setMicError('No audio was recorded. Please try again.')
+          setMicStatus('idle')
+          return
+        }
+        if (analyzed && peakRms < 0.008) {
+          setMicError(
+            'No speech detected. Please speak closer to the microphone and try again.',
+          )
+          setMicStatus('idle')
+          return
+        }
         void transcribeBlob(audioBlob)
       }
 

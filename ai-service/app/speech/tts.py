@@ -58,6 +58,20 @@ def normalize_text(text: str) -> str:
     return cleaned
 
 
+_VI_DIACRITIC_RE = re.compile(
+    r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
+    re.IGNORECASE,
+)
+
+
+class TtsUnavailableError(RuntimeError):
+    """Raised when all configured TTS providers fail for speakable text."""
+
+
+def _detect_tts_lang(text: str) -> str:
+    return "vi" if _VI_DIACRITIC_RE.search(text or "") else "en"
+
+
 def is_speakable_text(text: str) -> bool:
     return bool(text and re.search(r"[a-zA-Z0-9à-ỹÀ-Ỹ]", text))
 
@@ -134,7 +148,7 @@ def _resolve_elevenlabs_voice_id(voice: str) -> str:
     return voice
 
 
-async def _stream_elevenlabs_chunks(segment: str, voice_id: str) -> AsyncIterator[bytes]:
+async def _stream_elevenlabs_chunks(segment: str, voice_id: str, lang: str = "vi") -> AsyncIterator[bytes]:
     client = _get_http_client()
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream"
     async with client.stream(
@@ -149,7 +163,7 @@ async def _stream_elevenlabs_chunks(segment: str, voice_id: str) -> AsyncIterato
         json={
             "text": segment,
             "model_id": cfg.ELEVENLABS_TTS_MODEL,
-            "language_code": "vi",
+            "language_code": lang,
         },
     ) as resp:
         resp.raise_for_status()
@@ -158,7 +172,7 @@ async def _stream_elevenlabs_chunks(segment: str, voice_id: str) -> AsyncIterato
                 yield chunk
 
 
-async def _fallback_google_tts_chunks(text: str) -> AsyncIterator[bytes]:
+async def _fallback_google_tts_chunks(text: str, lang: str = "vi") -> AsyncIterator[bytes]:
     segments = [s for s in _split_tts_sentences(text, max_chars=180) if is_speakable_text(s)]
     if not segments:
         return
@@ -169,7 +183,7 @@ async def _fallback_google_tts_chunks(text: str) -> AsyncIterator[bytes]:
         async with sem:
             resp = await client.get(
                 "https://translate.googleapis.com/translate_tts",
-                params={"ie": "UTF-8", "tl": "vi", "client": "tw-ob", "q": seg},
+                params={"ie": "UTF-8", "tl": lang, "client": "tw-ob", "q": seg},
             )
             if resp.status_code != 200 or not resp.content:
                 raise RuntimeError(f"Google TTS HTTP {resp.status_code}")
@@ -199,12 +213,13 @@ async def _stream_single_segment(segment: str, voice: str) -> AsyncIterator[byte
 
     collected = bytearray()
     now = time.monotonic()
+    lang = _detect_tts_lang(segment)
 
     if provider == "elevenlabs" and cfg.ELEVENLABS_API_KEY and now >= _elevenlabs_tts_cooldown_until:
         audio_received = False
         try:
             voice_id = _resolve_elevenlabs_voice_id(voice)
-            async for chunk in _stream_elevenlabs_chunks(segment, voice_id):
+            async for chunk in _stream_elevenlabs_chunks(segment, voice_id, lang=lang):
                 audio_received = True
                 collected.extend(chunk)
                 yield chunk
@@ -215,7 +230,7 @@ async def _stream_single_segment(segment: str, voice: str) -> AsyncIterator[byte
             if audio_received:
                 return
             if e.response.status_code in (401, 402, 429):
-                _elevenlabs_tts_cooldown_until = time.monotonic() + _ELEVENLABS_COOLDOWN_S
+                _elevenlabs_tts_cooldown_until = time.monotonic() + _ELEVENLABS_TTS_COOLDOWN_S
             log.warning("ElevenLabs TTS HTTP %d, falling back to Google TTS.", e.response.status_code)
         except Exception as e:
             if audio_received:
@@ -228,14 +243,16 @@ async def _stream_single_segment(segment: str, voice: str) -> AsyncIterator[byte
         yield cached_google
         return
     try:
-        async for chunk in _fallback_google_tts_chunks(segment):
+        async for chunk in _fallback_google_tts_chunks(segment, lang=lang):
             collected.extend(chunk)
             yield chunk
     except Exception as e:
         log.warning("Google TTS failed (%s)", type(e).__name__)
-        return
+        raise TtsUnavailableError("TTS service is temporarily unavailable.") from e
     if collected:
         _cache_put(google_key, bytes(collected))
+    else:
+        raise TtsUnavailableError("TTS service is temporarily unavailable.")
 
 
 async def _prefetch_segment_bytes(segment: str, voice: str) -> bytes:

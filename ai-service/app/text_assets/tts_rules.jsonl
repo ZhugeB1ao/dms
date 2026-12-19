@@ -15,9 +15,12 @@
 {"pattern": "(?<!\\d)0?([1-9]|[12]\\d|3[01])/0?([1-9]|1[0-2])/(\\d{4})(?!\\d)", "replace": "\\1 tháng \\2 năm \\3"}
 {"pattern": "(\\d{4})\\s*-\\s*(\\d{4})", "replace": "\\1 đến \\2"}
 {"pattern": ">=\\s*(\\d+(?:[.,]\\d+)?)", "replace": "lớn hơn hoặc bằng \\1"}
+{"pattern": "(?<![\\w>])>\\s*(\\d+(?:[.,]\\d+)?)", "replace": "lớn hơn \\1"}
 {"pattern": "<=\\s*(\\d+(?:[.,]\\d+)?)", "replace": "nhỏ hơn hoặc bằng \\1"}
 {"pattern": "(?<![\\w<])<\\s*(\\d+(?:[.,]\\d+)?)", "replace": "nhỏ hơn \\1"}
 {"pattern": "(\\d+(?:[.,]\\d+)?)\\s*%", "replace": "\\1 phần trăm"}
 {"pattern": "\\[([^\\]]+)\\]\\([^)]+\\)", "replace": "\\1"}
+{"pattern": "https?://\\S+", "replace": ""}
 {"pattern": "\\[\\s*[^\\]]+\\s*\\]", "replace": ""}
+{"pattern": "(?m)^\\s*[-•]\\s+", "replace": ""}
 {"pattern": "[*_`#>-]{2,}", "replace": " "}
