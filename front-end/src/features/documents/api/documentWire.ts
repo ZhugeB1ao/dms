@@ -2,6 +2,8 @@ import { api } from '@/shared/api/http.ts'
 import { categoryApi } from '@/features/categories/api/categoryApi.ts'
 import { departmentApi } from '@/features/departments/api/departmentApi.ts'
 import { organizationApi } from '@/features/organizations/api/organizationApi.ts'
+import { isReceivedOnly } from '@/features/documents/permissions.ts'
+import type { User } from '@/shared/types/domain.ts'
 import type {
   DocumentDetail,
   DocumentExportQuery,
@@ -243,10 +245,20 @@ export async function fromDocumentPage(
 export async function fromDocumentDetail(
   wire: WireDocument,
   signal?: AbortSignal,
+  user?: User | null,
 ): Promise<DocumentDetail> {
+  const skipParticipants =
+    user != null &&
+    isReceivedOnly(user, {
+      status: viewStatus(wire),
+      createdBy: wire.ownerId,
+      departmentId: wire.departmentId,
+    })
   const [lookups, names] = await Promise.all([
     loadLookups(signal, wire),
-    fetchNames(wire.id, signal),
+    skipParticipants
+      ? Promise.resolve(new Map<number, string>())
+      : fetchNames(wire.id, signal),
   ])
   signal?.throwIfAborted()
   const summary = documentSummary(wire, lookups, names)

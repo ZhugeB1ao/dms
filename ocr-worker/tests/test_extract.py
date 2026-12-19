@@ -10,6 +10,11 @@ from app import config as cfg
 from app import extract
 
 
+@pytest.fixture(autouse=True)
+def _force_tesseract_engine(monkeypatch):
+    monkeypatch.setattr(cfg, "OCR_ENGINE", "tesseract")
+
+
 def _build_digital_pdf_with_table() -> bytes:
     doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)

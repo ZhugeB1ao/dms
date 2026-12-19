@@ -60,7 +60,10 @@ export const canDeleteDraft = canEditDraft
 
 // Opened only because the published document was sent to the user's department:
 // the server lets them read the current files, nothing else.
-export function isReceivedOnly(user: User | null, doc: DocumentScope) {
+export function isReceivedOnly(
+  user: User | null,
+  doc: Pick<DocumentScope, 'status' | 'createdBy' | 'departmentId'>,
+) {
   return (
     doc.status === 'PUBLISHED' &&
     !user?.roles.includes('ADMIN') &&

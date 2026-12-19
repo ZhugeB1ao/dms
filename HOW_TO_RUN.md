@@ -7,11 +7,11 @@ Tài liệu này hướng dẫn cách khởi chạy **toàn bộ dự án** bằ
 ## 1. Tổng Quan Kiến Trúc Khi Chạy Dev
 
 - **Chạy trực tiếp trên Host (không đóng gói Docker):**
-  - **7 dịch vụ Java (OpenJDK 21):** `auth-service`, `account-service`, `category-service`, `department-service`, `organization-service`, `document-service`, `api-gateway` (giới hạn RAM `-Xmx256m -Xms64m`).
+  - **Các dịch vụ Java (OpenJDK 21):** `auth-service`, `account-service`, `category-service`, `department-service`, `organization-service`, `document-service`, `api-gateway`, kèm `file-service` `:8086` khi chạy đầy đủ (bỏ qua khi `--no-ai` / `--lite`; giới hạn RAM `-Xmx256m -Xms64m`).
   - **1 dịch vụ Python (`ai-service`):** FastAPI `:8000` (tự tạo `.venv` Python 3.12 ở lần chạy đầu).
   - **Frontend (Node.js / Vite):** React 19 + TypeScript trên cổng `:5173`.
 - **Chạy trên Docker (DB, Infra & OCR Worker):**
-  - 6 container PostgreSQL 16 Alpine (`5433`–`5438`), RabbitMQ (`5672`, UI `15672`) và **`ocr-worker`** (`dms-ocr-worker-dev`, có sẵn Tesseract + `vie`/`eng` nên cả team Windows/macOS/Linux không cần cài Tesseract thủ công) từ `docker-compose.db.yml`.
+  - 6 container PostgreSQL 16 Alpine (`5433`–`5438`), RabbitMQ (`5672`, UI `15672`), **`ocr-worker`** (`dms-ocr-worker-dev`, có sẵn Tesseract + `vie`/`eng` nên cả team Windows/macOS/Linux không cần cài Tesseract thủ công), và `file-postgres` PG 17 (`5439`, profile `ai`) từ `docker-compose.db.yml`.
   - MinIO (`9000`, console `9001`), `minio-init`, và Qdrant (`6333`) từ `docker-compose.yml`.
 - **Chế độ nhẹ máy tùy chọn:** dùng `--no-ai` (bỏ `ai-service` & `qdrant`) hoặc `--lite` (chỉ chạy 7 Java + Frontend, bỏ cả `ocr-worker` & `ai-service`).
 
@@ -71,6 +71,7 @@ flowchart TD
 | **Department Service** | `http://localhost:8082` | `localhost:5434` | `department_db` | `postgres` / `postgres` |
 | **Organization Service** | `http://localhost:8083` | `localhost:5435` | `organization_db` | `postgres` / `postgres` |
 | **Document Service** | `http://localhost:8085` | `localhost:5438` | `document_db` + MinIO `:9000` | `postgres` / `postgres` |
+| **File Service** | `http://localhost:8086` *(bỏ khi `--no-ai`/`--lite`)* | `localhost:5439` | `file_service` (PG 17) + MinIO `:9000` | `postgres` / `postgres` |
 | **OCR Worker** | Worker (không mở cổng) | `localhost:5672` | RabbitMQ *(UI `:15672`)* | `guest` / `guest` |
 | **AI Service** | `http://localhost:8000` | `localhost:6333` | Qdrant *(bỏ khi `--no-ai`)* | — |
 | **MinIO** | — | `localhost:9000` *(UI `:9001`)* | Bucket `attachments` | `minioadmin` / `minioadmin` |

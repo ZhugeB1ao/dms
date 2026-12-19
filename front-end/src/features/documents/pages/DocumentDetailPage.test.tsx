@@ -91,8 +91,9 @@ it('opens Edit draft prefilled when Use as summary is clicked in OCR result dial
   )
 })
 
-it('hides Created by on received-only published documents', async () => {
+it('hides Created by and skips /participants on received-only published documents', async () => {
   const wasMock = env.mockEnabled
+  let participantsRequests = 0
   documentServer.use(
     http.get('/api/documents/99', () =>
       HttpResponse.json({
@@ -115,9 +116,10 @@ it('hides Created by on received-only published documents', async () => {
     http.get('/api/documents/99/links', () =>
       HttpResponse.json({ repliesTo: null, repliedBy: [] }),
     ),
-    http.get('/api/documents/99/participants', () =>
-      HttpResponse.json({}, { status: 404 }),
-    ),
+    http.get('/api/documents/99/participants', () => {
+      participantsRequests += 1
+      return HttpResponse.json({}, { status: 404 })
+    }),
   )
   try {
     env.mockEnabled = false
@@ -127,6 +129,7 @@ it('hides Created by on received-only published documents', async () => {
     })
     expect(screen.queryByText('Created by')).toBeNull()
     expect(screen.queryByText('User 3')).toBeNull()
+    expect(participantsRequests).toBe(0)
   } finally {
     env.mockEnabled = wasMock
   }

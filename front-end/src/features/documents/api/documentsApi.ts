@@ -1,5 +1,6 @@
 import { api } from '@/shared/api/http.ts'
 import { env } from '@/config/env.ts'
+import type { User } from '@/shared/types/domain.ts'
 import {
   fetchNames,
   fromDocumentDetail,
@@ -113,12 +114,16 @@ export const documentsApi = {
       throw new Error('Unexpected /documents response')
     return data
   },
-  async get(id: number, signal?: AbortSignal): Promise<DocumentDetail> {
+  async get(
+    id: number,
+    signal?: AbortSignal,
+    user?: User | null,
+  ): Promise<DocumentDetail> {
     const url = `/documents/${id}`
     if (env.mockEnabled)
       return (await api.get<DocumentDetail>(url, { signal })).data
     const { data } = await api.get<WireDocument>(url, { signal })
-    return fromDocumentDetail(data, signal)
+    return fromDocumentDetail(data, signal, user)
   },
   async create(
     input: DraftInput,

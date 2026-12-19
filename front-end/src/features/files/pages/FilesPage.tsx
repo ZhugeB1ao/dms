@@ -195,11 +195,11 @@ export default function FilesPage() {
           noValidate
           className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-800 p-4"
         >
-          <label className="user-field">
+          <label className="user-field max-w-full">
             <span className="field-label">File (max 100 MB)</span>
             <input name="file" type="file" accept={FILE_ACCEPT} />
           </label>
-          <label className="user-field min-w-[220px] flex-1">
+          <label className="user-field basis-[220px] flex-1">
             <span className="field-label">Title (optional)</span>
             <input name="title" maxLength={255} />
           </label>

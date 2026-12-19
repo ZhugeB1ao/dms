@@ -81,7 +81,10 @@ function DocumentDetailView({ id }: { id: number }) {
     retry,
     setData,
   } = useFetch(
-    useCallback((signal: AbortSignal) => documentsApi.get(id, signal), [id]),
+    useCallback(
+      (signal: AbortSignal) => documentsApi.get(id, signal, user),
+      [id, user],
+    ),
   )
   // Bumped after a save so the tabs reload attachments and history.
   const [tabRevision, setTabRevision] = useState(0)
