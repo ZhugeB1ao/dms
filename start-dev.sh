@@ -96,13 +96,14 @@ start_databases() {
   docker compose -f "$COMPOSE_FILE" up -d --wait
   docker compose -f "$DOCS_DIR/docker-compose.yml" up -d minio minio-init
   if [ "$RUN_AI" -eq 1 ]; then
+    docker compose -f "$COMPOSE_FILE" --profile ai up -d --wait file-postgres
     docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai up -d qdrant
   fi
 
   echo -n "Đang kiểm tra kết nối PostgreSQL, RabbitMQ, MinIO"
-  [ "$RUN_AI" -eq 1 ] && echo -n " & Qdrant"
+  [ "$RUN_AI" -eq 1 ] && echo -n ", File DB & Qdrant"
   local ports=(5433 5434 5435 5436 5437 5438 5672 9000)
-  [ "$RUN_AI" -eq 1 ] && ports+=(6333)
+  [ "$RUN_AI" -eq 1 ] && ports+=(5439 6333)
   for port in "${ports[@]}"; do
     local ok=0
     for i in {1..20}; do
@@ -125,6 +126,7 @@ start_databases() {
   echo -e "  • rabbitmq:        ${GREEN}localhost:5672${NC} (UI :15672)"
   echo -e "  • minio:           ${GREEN}localhost:9000${NC} (console :9001)"
   if [ "$RUN_AI" -eq 1 ]; then
+    echo -e "  • file_service DB: ${GREEN}localhost:5439${NC}"
     echo -e "  • qdrant:          ${GREEN}localhost:6333${NC}"
   fi
 }
@@ -172,7 +174,7 @@ run_java_service() {
 # ------------------------------------------------------------------------------
 start_backend() {
   local check_ports=(8080 8081 8082 8083 8084 8085 9090 9091 9092 5173)
-  [ "$RUN_AI" -eq 1 ] && check_ports+=(8000)
+  [ "$RUN_AI" -eq 1 ] && check_ports+=(8000 8086)
   local busy_ports=()
   for port in "${check_ports[@]}"; do
     if is_port_open "$port"; then
@@ -267,6 +269,24 @@ start_backend() {
     "RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}" \
     "INTERNAL_TOKEN=$internal_token"
 
+  if [ "$RUN_AI" -eq 1 ]; then
+    echo -e "  • Đang chạy ${BOLD}file-service${NC} (Port 8086)..."
+    run_java_service "file" "$DOCS_DIR/file-service" \
+      "SERVER_PORT=8086" \
+      "SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5439/file_service" \
+      "SPRING_DATASOURCE_USERNAME=postgres" \
+      "SPRING_DATASOURCE_PASSWORD=postgres" \
+      "SPRING_RABBITMQ_HOST=${RABBITMQ_HOST:-localhost}" \
+      "SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER:-guest}" \
+      "SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}" \
+      "SEAWEEDFS_ENDPOINT=${MINIO_ENDPOINT:-http://localhost:9000}" \
+      "SEAWEEDFS_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}" \
+      "SEAWEEDFS_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}" \
+      "SEAWEEDFS_BUCKET=${MINIO_BUCKET:-attachments}" \
+      "INTERNAL_TOKEN=$internal_token" \
+      "IDENTITY_SIGNING_KEY=$identity_key"
+  fi
+
   echo -e "  • Đang chạy ${BOLD}api-gateway${NC} (Port 9090)..."
   run_java_service "gateway" "$DOCS_DIR/api-gateway" \
     "SERVER_PORT=9090" \
@@ -276,6 +296,7 @@ start_backend() {
     "DEPARTMENT_SERVICE_URL=http://localhost:8082" \
     "ORGANIZATION_SERVICE_URL=http://localhost:8083" \
     "DOCUMENT_SERVICE_URL=http://localhost:8085" \
+    "FILE_SERVICE_URL=http://localhost:8086" \
     "AI_SERVICE_URL=http://localhost:8000" \
     "AUTH_GRPC_HOST=localhost" \
     "AUTH_GRPC_PORT=9091" \
@@ -284,6 +305,7 @@ start_backend() {
 
   echo -n "Đang đợi các service backend lắng nghe cổng"
   local sv_ports=(8080 8081 8082 8083 8084 8085 9090 9091 9092)
+  [ "$RUN_AI" -eq 1 ] && sv_ports+=(8086)
   for port in "${sv_ports[@]}"; do
     local ok=0
     for i in {1..75}; do
@@ -361,6 +383,7 @@ start_python_services() {
       export QDRANT_URL="http://localhost:6333"
       export RABBITMQ_URL="$amqp_url"
       export DOCUMENT_SERVICE_URL="http://localhost:8085"
+      export FILE_SERVICE_URL="http://localhost:8086"
       export INTERNAL_TOKEN="$internal_token"
       export GATEWAY_SHARED_SECRET="$gw_secret"
       export SESSION_STORE="memory"
@@ -401,7 +424,7 @@ cleanup() {
   fi
 
   # Dọn dẹp triệt để các process con trên cổng dev
-  for port in 8000 8080 8081 8082 8083 8084 8085 9090 5173; do
+  for port in 8000 8080 8081 8082 8083 8084 8085 8086 9090 5173; do
     local p
     p="$(lsof -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
     if [ -n "$p" ]; then
@@ -435,6 +458,7 @@ start_frontend() {
   echo -e "${GREEN}│${NC} • Department Service:${CYAN}http://localhost:8082${NC}                    ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} • Org Service:       ${CYAN}http://localhost:8083${NC}                    ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC} • Document Service:  ${CYAN}http://localhost:8085${NC}                    ${GREEN}│${NC}"
+  [ "$RUN_AI" -eq 1 ] && echo -e "${GREEN}│${NC} • File Service:      ${CYAN}http://localhost:8086${NC}                    ${GREEN}│${NC}"
   [ "$RUN_OCR" -eq 1 ] && echo -e "${GREEN}│${NC} • OCR Worker:        ${CYAN}Docker (dms-ocr-worker-dev)${NC}              ${GREEN}│${NC}"
   [ "$RUN_AI" -eq 1 ] && echo -e "${GREEN}│${NC} • AI Service:        ${CYAN}http://localhost:8000${NC} (Qdrant :6333)     ${GREEN}│${NC}"
   echo -e "${GREEN}│${NC}                                                              ${GREEN}│${NC}"
@@ -459,7 +483,7 @@ cmd_stop() {
   if docker info >/dev/null 2>&1; then
     docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai stop minio minio-init qdrant >/dev/null 2>&1 || true
     docker compose -f "$DOCS_DIR/docker-compose.yml" --profile ai rm -f minio minio-init qdrant >/dev/null 2>&1 || true
-    docker compose -f "$COMPOSE_FILE" --profile ocr down
+    docker compose -f "$COMPOSE_FILE" --profile ocr --profile ai down
     echo -e "${GREEN}✓ Đã tắt các container Database, MinIO, Qdrant & OCR Worker trong Docker.${NC}"
   fi
 }
@@ -488,6 +512,7 @@ cmd_status() {
     "8082:Department Service"
     "8083:Organization Service"
     "8085:Document Service"
+    "8086:File Service"
     "8000:AI Service (FastAPI)"
     "5433:Category DB"
     "5434:Department DB"
@@ -495,6 +520,7 @@ cmd_status() {
     "5436:Auth DB"
     "5437:Account DB"
     "5438:Document DB"
+    "5439:File DB"
     "5672:RabbitMQ Broker"
     "9000:MinIO Object Storage"
     "6333:Qdrant Vector DB"
@@ -531,6 +557,7 @@ cmd_build() {
     "$DOCS_DIR/department-service"
     "$DOCS_DIR/organization-service"
     "$DOCS_DIR/document-service"
+    "$DOCS_DIR/file-service"
     "$DOCS_DIR/api-gateway"
   )
 

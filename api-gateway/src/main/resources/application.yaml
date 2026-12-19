@@ -155,5 +155,5 @@ logging:
 grpc:
   client:
     auth-service:
-      address: 'static://${AUTH_GRPC_HOST:localhost}:${AUTH_GRPC_PORT:9091}'
+      address: 'dns:///${AUTH_GRPC_HOST:localhost}:${AUTH_GRPC_PORT:9091}'
       negotiation-type: plaintext

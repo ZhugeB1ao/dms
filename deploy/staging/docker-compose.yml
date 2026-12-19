@@ -166,6 +166,7 @@ services:
   # (khoa cua document-service nam duoi documents/, cua file-service o goc). Database duoi _db: backup.sh bao gom ca hai.
   file-service:
     <<: *app
+    healthcheck: *java-healthcheck
     image: ${IMAGE_REGISTRY:-ghcr.io/zhugeb1ao}/dms-file-service:${IMAGE_TAG:-latest}
     mem_limit: 768m
     depends_on:
@@ -240,6 +241,7 @@ services:
       AUTH_GRPC_HOST: auth-service
       AUTH_GRPC_PORT: 9091
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?Thieu GATEWAY_SHARED_SECRET trong .env.staging}
+      GATEWAY_DOCS_ENABLED: ${GATEWAY_DOCS_ENABLED:-false}
       # Nhieu origin cach nhau dau phay (vd them FE tren Cloudflare); khong dat thi dung STAGING_ORIGIN.
       GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-${STAGING_ORIGIN:?Thieu STAGING_ORIGIN trong .env.staging}}
 

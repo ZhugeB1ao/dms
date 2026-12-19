@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.Set;
 
@@ -46,8 +48,7 @@ public class GatewayOrMockAuthFilter extends OncePerRequestFilter {
         String roleHeader = request.getHeader("X-User-Role");
 
         if (roleHeader != null && !roleHeader.isBlank()) {
-            boolean secretValid = gatewaySecret.isEmpty() || gatewaySecret.equals(request.getHeader("X-Gateway-Secret"));
-            if (secretValid) {
+            if (hasValidGatewaySecret(request)) {
                 String role = roleHeader.trim().toUpperCase();
                 if (ALLOWED_ROLES.contains(role)) {
                     UsernamePasswordAuthenticationToken authentication =
@@ -77,6 +78,17 @@ public class GatewayOrMockAuthFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private boolean hasValidGatewaySecret(HttpServletRequest request) {
+        if (gatewaySecret.isEmpty()) {
+            return true;
+        }
+        String provided = request.getHeader("X-Gateway-Secret");
+        return provided != null && MessageDigest.isEqual(
+                gatewaySecret.getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     private String resolveRoleFromMockToken(String token) {

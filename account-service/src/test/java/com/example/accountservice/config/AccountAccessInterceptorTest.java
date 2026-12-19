@@ -31,6 +31,10 @@ class AccountAccessInterceptorTest {
         AccountAccessInterceptor interceptor = new AccountAccessInterceptor(new GatewayIdentity(""), "s3cret");
         assertThatThrownBy(() -> call(interceptor, admin())).isInstanceOf(ResponseStatusException.class);
 
+        MockHttpServletRequest wrong = admin();
+        wrong.addHeader("X-Gateway-Secret", "wrong!");
+        assertThatThrownBy(() -> call(interceptor, wrong)).isInstanceOf(ResponseStatusException.class);
+
         MockHttpServletRequest request = admin();
         request.addHeader("X-Gateway-Secret", "s3cret");
         assertThat(call(interceptor, request)).isTrue();

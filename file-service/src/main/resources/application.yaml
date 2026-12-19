@@ -13,8 +13,8 @@ spring:
   # SPRING_DATASOURCE_URL / SPRING_DATASOURCE_USERNAME / SPRING_DATASOURCE_PASSWORD.
   datasource:
     url: jdbc:postgresql://localhost:5439/file_service
-    username: file_service
-    password: secret
+    username: postgres
+    password: ${FILE_DB_PASSWORD:postgres}
 
   flyway:
     enabled: true
@@ -30,8 +30,8 @@ spring:
   rabbitmq:
     host: localhost
     port: 5672
-    username: file_service
-    password: secret
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
     connection-timeout: 5s
     # Confirm + returns + mandatory: chỉ coi là đã xếp hàng khi broker xác nhận, message không route được thì bị trả lại
     publisher-confirm-type: correlated
@@ -63,11 +63,20 @@ server:
   port: ${SERVER_PORT:8086}
 
 seaweedfs:
-  # S3 gateway của SeaweedFS. Trong container ghi đè bằng SEAWEEDFS_ENDPOINT / _ACCESS_KEY / _SECRET_KEY. Bucket tự được tạo nếu chưa có
-  endpoint: http://localhost:8333
-  access-key: file_service
-  secret-key: file_service_secret
-  bucket: documents
+  # S3-compatible object storage (MinIO ở local/staging hoặc SeaweedFS). Trong container ghi đè bằng SEAWEEDFS_ENDPOINT / _ACCESS_KEY / _SECRET_KEY.
+  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+  access-key: ${MINIO_ROOT_USER:minioadmin}
+  secret-key: ${MINIO_ROOT_PASSWORD:minioadmin}
+  bucket: ${MINIO_BUCKET:attachments}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
 
 internal:
   # Token chung cho /internal/** (ai-service gửi trong header X-Internal-Token). Trong container: biến môi trường INTERNAL_TOKEN.
