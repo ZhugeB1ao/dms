@@ -11,16 +11,13 @@ import Button from '@/shared/components/Button.tsx'
 import { ConfirmDeactivateDialog } from '@/shared/components/CrudPageLayout.tsx'
 import { useFetch } from '@/shared/hooks/useFetch.ts'
 import {
-  ACCEPT_ATTR,
   attachmentsApi,
-  formatFileSize,
-  isOcrSupportedMime,
-  isPreviewableMime,
   validateClientFile,
 } from '@/features/documents/api/attachmentsApi.ts'
 import { documentError } from '@/features/documents/api/documentErrors.ts'
+import AttachmentItem from '@/features/documents/components/attachments/AttachmentItem.tsx'
 import AttachmentPreviewDialog from '@/features/documents/components/attachments/AttachmentPreviewDialog.tsx'
-import AttachmentVersionsPanel from '@/features/documents/components/attachments/AttachmentVersionsPanel.tsx'
+import AttachmentUploadZone from '@/features/documents/components/attachments/AttachmentUploadZone.tsx'
 import OcrResultDialog from '@/features/documents/components/attachments/OcrResultDialog.tsx'
 import type {
   AttachmentSignedUrl,
@@ -441,62 +438,20 @@ export default function DocumentAttachmentsTab({
 
   return (
     <div className="space-y-5">
-      {!canAdd ? (
-        <p className="text-sm text-neutral-400">This document is read-only.</p>
-      ) : (
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          className={`space-y-3 rounded-xl border border-dashed p-5 transition-colors ${
-            dragActive
-              ? 'border-emerald-400 bg-emerald-950/20'
-              : 'border-neutral-700 bg-neutral-950/60'
-          }`}
-        >
-          <div className="space-y-1">
-            <label htmlFor={uploadInputId} className="field-label font-medium">
-              Upload attachment
-            </label>
-            <p className="text-xs text-neutral-400">
-              Drag and drop a file here or choose a file. Allowed: PDF, PNG,
-              JPG, WEBP, DOCX, XLSX (max 10 MB).
-            </p>
-          </div>
-          <input
-            id={uploadInputId}
-            type="file"
-            accept={ACCEPT_ATTR}
-            disabled={busy}
-            onChange={handleFileChange}
-          />
-          <input
-            ref={replaceInputRef}
-            type="file"
-            accept={ACCEPT_ATTR}
-            tabIndex={-1}
-            aria-label="Replace attachment file"
-            className="sr-only"
-            disabled={busy}
-            onChange={handleReplaceChange}
-          />
-          {uploading && (
-            <div className="space-y-2">
-              <progress
-                {...(uploadProgress !== null ? { value: uploadProgress } : {})}
-                max={100}
-                aria-label="Upload progress"
-                className="w-full accent-emerald-400"
-              />
-              <p role="status" className="text-sm text-neutral-400">
-                {uploadProgress !== null
-                  ? `Uploading… ${uploadProgress}%`
-                  : 'Uploading…'}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
+      <AttachmentUploadZone
+        uploadInputId={uploadInputId}
+        replaceInputRef={replaceInputRef}
+        canAdd={canAdd}
+        busy={busy}
+        dragActive={dragActive}
+        uploading={uploading}
+        uploadProgress={uploadProgress}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onFileChange={handleFileChange}
+        onReplaceChange={handleReplaceChange}
+      />
 
       {actionError && (
         <div
@@ -522,170 +477,25 @@ export default function DocumentAttachmentsTab({
         </p>
       ) : data?.length ? (
         <ul aria-label="Attachments" className="space-y-4">
-          {data.map((file) => {
-            const versionsOpen = expandedGroups.has(file.fileGroupId)
-            return (
-              <li
-                key={file.id}
-                className="rounded-xl border border-neutral-800 p-4 break-words"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{file.fileName}</p>
-                      <span className="rounded-full border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300">
-                        v{file.versionNo}
-                      </span>
-                      {isOcrSupportedMime(file.mimeType) &&
-                        file.ocrStatus === 'PENDING' && (
-                          <span className="rounded-full border border-amber-700/70 bg-amber-950/50 px-2 py-0.5 text-xs text-amber-300">
-                            OCR queued…
-                          </span>
-                        )}
-                      {isOcrSupportedMime(file.mimeType) &&
-                        file.ocrStatus === 'DONE' && (
-                          <span className="rounded-full border border-emerald-700/70 bg-emerald-950/50 px-2 py-0.5 text-xs text-emerald-300">
-                            OCR ready
-                          </span>
-                        )}
-                      {isOcrSupportedMime(file.mimeType) &&
-                        file.ocrStatus === 'FAILED' && (
-                          <span className="rounded-full border border-red-700/70 bg-red-950/50 px-2 py-0.5 text-xs text-red-300">
-                            OCR failed
-                          </span>
-                        )}
-                    </div>
-                    <p className="text-sm text-neutral-400">
-                      {formatFileSize(file.fileSize)} · {file.mimeType}
-                    </p>
-                    <p className="text-sm text-neutral-400">
-                      User #{file.uploadedBy} ·{' '}
-                      <time dateTime={file.uploadedAt}>
-                        {new Date(file.uploadedAt).toLocaleString('en-GB')}
-                      </time>
-                    </p>
-                    {isOcrSupportedMime(file.mimeType) &&
-                      file.ocrStatus === 'PENDING' && (
-                        <progress
-                          aria-label={`OCR progress for ${file.fileName}`}
-                          className="mt-1 h-1.5 w-48 accent-emerald-400"
-                        />
-                      )}
-                    {isOcrSupportedMime(file.mimeType) &&
-                      file.ocrStatus === 'FAILED' &&
-                      file.ocrError && (
-                        <p className="text-xs text-red-300">{file.ocrError}</p>
-                      )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {isPreviewableMime(file.mimeType) && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => void openPreview(file)}
-                      >
-                        Preview
-                      </Button>
-                    )}
-                    {isOcrSupportedMime(file.mimeType) &&
-                      (!file.ocrStatus ? (
-                        !receivedOnly && (
-                          <Button
-                            variant="secondary"
-                            disabled={ocrSubmittingId === file.id}
-                            onClick={() => void handleRunOcr(file)}
-                          >
-                            {ocrSubmittingId === file.id
-                              ? 'Queueing…'
-                              : 'Run OCR'}
-                          </Button>
-                        )
-                      ) : file.ocrStatus === 'PENDING' ? (
-                        <Button variant="secondary" disabled>
-                          Running OCR…
-                        </Button>
-                      ) : file.ocrStatus === 'DONE' ? (
-                        <>
-                          <Button
-                            variant="secondary"
-                            onClick={() => setOcrDialogTarget(file)}
-                          >
-                            View OCR
-                          </Button>
-                          {!receivedOnly && (
-                            <Button
-                              variant="secondary"
-                              disabled={ocrSubmittingId === file.id}
-                              onClick={() => void handleRunOcr(file)}
-                            >
-                              Re-run OCR
-                            </Button>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {!receivedOnly && (
-                            <Button
-                              variant="secondary"
-                              disabled={ocrSubmittingId === file.id}
-                              onClick={() => void handleRunOcr(file)}
-                            >
-                              Retry OCR
-                            </Button>
-                          )}
-                          <Button
-                            variant="secondary"
-                            onClick={() => setOcrDialogTarget(file)}
-                          >
-                            View error
-                          </Button>
-                        </>
-                      ))}
-                    <Button
-                      variant="secondary"
-                      onClick={() => void handleDownload(file)}
-                    >
-                      Download
-                    </Button>
-                    {!receivedOnly && (
-                      <Button
-                        variant="secondary"
-                        aria-expanded={versionsOpen}
-                        onClick={() => toggleVersions(file.fileGroupId)}
-                      >
-                        Versions
-                      </Button>
-                    )}
-                    {canManage && (
-                      <>
-                        <Button
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => triggerReplace(file)}
-                        >
-                          Replace
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => openDeleteDialog(file)}
-                        >
-                          Delete
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {versionsOpen && (
-                  <AttachmentVersionsPanel
-                    documentId={documentId}
-                    attachmentId={file.id}
-                    onPreview={(version) => void openPreview(version)}
-                    onDownload={(version) => void handleDownload(version)}
-                  />
-                )}
-              </li>
-            )
-          })}
+          {data.map((file) => (
+            <AttachmentItem
+              key={file.id}
+              documentId={documentId}
+              file={file}
+              versionsOpen={expandedGroups.has(file.fileGroupId)}
+              canManage={canManage}
+              receivedOnly={receivedOnly}
+              busy={busy}
+              ocrSubmittingId={ocrSubmittingId}
+              onPreview={(target) => void openPreview(target)}
+              onRunOcr={(target) => void handleRunOcr(target)}
+              onViewOcr={setOcrDialogTarget}
+              onDownload={(target) => void handleDownload(target)}
+              onToggleVersions={toggleVersions}
+              onReplace={triggerReplace}
+              onDelete={openDeleteDialog}
+            />
+          ))}
         </ul>
       ) : (
         <p>No attachments yet.</p>
