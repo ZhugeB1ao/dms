@@ -46,10 +46,10 @@ public class OcrJobPublisher {
             CorrelationData.Confirm confirm = correlation.getFuture()
                     .get(confirmTimeout.toMillis(), TimeUnit.MILLISECONDS);
             if (!confirm.isAck()) {
-                throw new IllegalStateException("Broker từ chối message: " + confirm.reason());
+                throw new IllegalStateException("Broker rejected message: " + confirm.reason());
             }
             if (correlation.getReturned() != null) {
-                throw new IllegalStateException("Message không được route vào queue nào");
+                throw new IllegalStateException("Message could not be routed to any queue");
             }
             return true;
         } catch (InterruptedException e) {

@@ -40,7 +40,9 @@ services:
 
   account-service:
     <<: *java-service
-    build: ./account-service
+    build:
+      context: .
+      dockerfile: account-service/Dockerfile
     container_name: dms-account-service
     depends_on:
       account-postgres:
@@ -60,7 +62,9 @@ services:
 
   category-service:
     <<: *java-service
-    build: ./category-service
+    build:
+      context: .
+      dockerfile: category-service/Dockerfile
     container_name: dms-category-service
     depends_on:
       category-postgres:
@@ -75,7 +79,9 @@ services:
 
   department-service:
     <<: *java-service
-    build: ./department-service
+    build:
+      context: .
+      dockerfile: department-service/Dockerfile
     container_name: dms-department-service
     depends_on:
       department-postgres:
@@ -93,7 +99,9 @@ services:
 
   organization-service:
     <<: *java-service
-    build: ./organization-service
+    build:
+      context: .
+      dockerfile: organization-service/Dockerfile
     container_name: dms-organization-service
     depends_on:
       organization-postgres:
@@ -108,7 +116,9 @@ services:
 
   document-service:
     <<: *java-service
-    build: ./document-service
+    build:
+      context: .
+      dockerfile: document-service/Dockerfile
     container_name: dms-document-service
     depends_on:
       document-postgres:
@@ -165,7 +175,9 @@ services:
       GEMINI_MAX_PICTURES: ${GEMINI_MAX_PICTURES:-10}
 
   api-gateway:
-    build: ./api-gateway
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
     restart: unless-stopped
     deploy:
       replicas: ${GATEWAY_REPLICAS:-1}
@@ -289,7 +301,9 @@ services:
   file-service:
     profiles: ["ai"]
     container_name: dms-file-service
-    build: ./file-service
+    build:
+      context: .
+      dockerfile: file-service/Dockerfile
     restart: unless-stopped
     depends_on:
       file-postgres:
@@ -306,10 +320,10 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-guest}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
-      SEAWEEDFS_ENDPOINT: http://minio:9000
-      SEAWEEDFS_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      SEAWEEDFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      SEAWEEDFS_BUCKET: ${MINIO_BUCKET:-attachments}
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      STORAGE_BUCKET: ${MINIO_BUCKET:-attachments}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}   # /internal/** (ai-service báo kết quả OCR)
       IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY:-hsu-dev-identity-key-2026}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOG_FORMAT:-}

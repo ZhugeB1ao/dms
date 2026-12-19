@@ -21,6 +21,7 @@ jobs:
       max-parallel: 4
       matrix:
         service:
+          - common-security
           - auth-service
           - account-service
           - category-service
@@ -52,6 +53,11 @@ jobs:
           cache: maven
           cache-dependency-path: ${{ matrix.service }}/pom.xml
 
+      - name: Install common-security
+        if: matrix.service != 'common-security' && matrix.service != 'auth-service'
+        working-directory: common-security
+        run: mvn -B install -DskipTests
+
       - name: Lint (Checkstyle)
         run: |
           for attempt in 1 2 3; do
@@ -67,6 +73,7 @@ jobs:
         run: mvn -B test
 
       - name: Build
+        if: matrix.service != 'common-security'
         run: mvn -B package -DskipTests
 
   frontend:
@@ -174,6 +181,20 @@ jobs:
           - image: front-end
             build-args: |
               VITE_API_BASE_URL=/api
+          - image: api-gateway
+            context: .
+          - image: account-service
+            context: .
+          - image: category-service
+            context: .
+          - image: department-service
+            context: .
+          - image: organization-service
+            context: .
+          - image: document-service
+            context: .
+          - image: file-service
+            context: .
     steps:
       - uses: actions/checkout@v4
 
@@ -203,7 +224,8 @@ jobs:
       - id: build
         uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.image }}
+          context: ${{ matrix.context || matrix.image }}
+          file: ${{ matrix.image }}/Dockerfile
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: ${{ matrix.build-args }}

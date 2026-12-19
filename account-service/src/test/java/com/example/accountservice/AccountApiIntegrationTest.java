@@ -2,7 +2,7 @@ package com.example.accountservice;
 
 import com.example.accountservice.client.DepartmentClient;
 import com.example.accountservice.client.PasswordClient;
-import com.example.accountservice.config.GatewayIdentity;
+import com.example.common.security.GatewayIdentity;
 import com.example.accountservice.entity.User;
 import com.example.accountservice.entity.UserRole;
 import com.example.accountservice.repository.UserRepository;

@@ -3,6 +3,7 @@ package com.hsu.gateway.filter;
 import com.example.authservice.grpc.TokenValidationRequest;
 import com.example.authservice.grpc.TokenValidationResponse;
 import com.example.authservice.grpc.TokenValidationServiceGrpc.TokenValidationServiceBlockingStub;
+import com.example.common.security.GatewayIdentity;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,7 +33,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Value("${gateway.shared-secret:}")
     private String gatewaySecret;
 
-    // Khóa chung với các dịch vụ phía sau để chúng kiểm chữ ký danh tính (xem IdentitySignature). Chưa đặt thì không ký:
+    // Khóa chung với các dịch vụ phía sau để chúng kiểm chữ ký danh tính (xem GatewayIdentity). Chưa đặt thì không ký:
     // file-service và ai-service sẽ từ chối, các service còn lại dựa vào X-Gateway-Secret.
     @Value("${identity.signing-key:}")
     private String signingKey;
@@ -95,7 +96,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         // Kiểm tra Header Authorization
         String authHeader = request.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            rejectUnauthorized(response, "Miss or wrong Authorization Header (Bearer <token>) Header format");
+            rejectUnauthorized(response, "Missing or invalid Authorization header (expected Bearer <token>).");
             return;
         }
 
@@ -112,7 +113,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         } catch (Exception e) {
             log.error("Lỗi khi kết nối gRPC tới auth-service: {}", e.getMessage());
             reject(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Service Unavailable",
-                    "Dịch vụ xác thực không khả dụng, vui lòng thử lại sau.");
+                    "Authentication service is unavailable. Please try again later.");
             return;
         }
 
@@ -124,14 +125,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         request.setAttribute(USER_ATTRIBUTE, validationResponse.getUsername());
 
         if (validationResponse.getMustChangePassword() && !TEMP_PASSWORD_PATHS.contains(path)) {
-            reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Bạn phải đổi mật khẩu tạm trước khi dùng chức năng khác.");
+            reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "You must change your temporary password before accessing other features.");
             return;
         }
 
         // Phân quyền theo role: ADMIN dùng mọi API, role khác chỉ hỏi đáp AI (xem RoleAccessPolicy)
         if (!RoleAccessPolicy.permits(validationResponse.getRole(), path)) {
             log.warn("RBAC: '{}' (role '{}') bị chặn {} {}", validationResponse.getUsername(), validationResponse.getRole(), request.getMethod(), path);
-            reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Tài khoản của bạn không có quyền sử dụng chức năng này.");
+            reject(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Your account does not have permission to perform this action.");
             return;
         }
 
@@ -149,7 +150,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (signingKey != null && !signingKey.isBlank()) {
             long ts = System.currentTimeMillis() / 1000;
             requestWrapper.addHeader("X-User-Ts", Long.toString(ts));
-            requestWrapper.addHeader("X-User-Sig", IdentitySignature.sign(
+            requestWrapper.addHeader("X-User-Sig", GatewayIdentity.sign(
                     signingKey, userId, userName, validationResponse.getRole(), departmentId, ts));
         }
 

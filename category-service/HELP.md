@@ -1,7 +1,7 @@
 # Read Me First
 The following was discovered as part of building this project:
 
-* The package name is 'com.example.category_service'.
+* The package name is 'com.example.categoryservice'.
 
 # Getting Started
 

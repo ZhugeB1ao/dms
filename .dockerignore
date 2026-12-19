@@ -1,0 +1,10 @@
+.git
+**/target
+front-end/node_modules
+front-end/dist
+**/.venv
+**/__pycache__
+.env
+*.log
+.gitnexus
+deploy/staging/loadtest/results

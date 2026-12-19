@@ -1,5 +1,6 @@
 package com.example.accountservice.config;
 
+import com.example.common.security.GatewayIdentity;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;

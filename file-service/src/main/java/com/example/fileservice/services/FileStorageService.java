@@ -17,7 +17,7 @@ import java.nio.file.NoSuchFileException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Lưu file upload trên SeaweedFS (qua S3 API); tên object là Document.storedFileName. */
+/** Stores uploaded files in S3-compatible object storage; object key is Document.storedFileName. */
 @Slf4j
 @Service
 public class FileStorageService {
@@ -26,18 +26,18 @@ public class FileStorageService {
     private final String bucket;
     private volatile boolean bucketReady;
 
-    public FileStorageService(S3Client s3, @Value("${seaweedfs.bucket}") String bucket) {
+    public FileStorageService(S3Client s3, @Value("${storage.bucket}") String bucket) {
         this.s3 = s3;
         this.bucket = bucket;
     }
 
-    // Không bắt buộc SeaweedFS phải sẵn sàng lúc khởi động; store() sẽ thử lại việc tạo bucket
+    // Object storage may not be ready at startup; store() retries bucket creation.
     @EventListener(ApplicationReadyEvent.class)
     public void prepareBucketOnStartup() {
         try {
             ensureBucket();
         } catch (Exception e) {
-            log.warn("Chưa kết nối được SeaweedFS để chuẩn bị bucket '{}', sẽ thử lại khi upload: {}", bucket, e.toString());
+            log.warn("Could not connect to object storage to prepare bucket '{}', will retry on upload: {}", bucket, e.toString());
         }
     }
 
@@ -48,7 +48,7 @@ public class FileStorageService {
                             .contentType(contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType),
                     RequestBody.fromInputStream(in, size));
         } catch (Exception e) {
-            throw new StorageException("Không lưu được file lên SeaweedFS: " + objectName, e);
+            throw new StorageException("Unable to save file to object storage: " + objectName, e);
         }
     }
 
@@ -56,9 +56,9 @@ public class FileStorageService {
         try {
             return s3.getObject(b -> b.bucket(bucket).key(objectName));
         } catch (NoSuchKeyException e) {
-            throw new NoSuchFileException(objectName, null, "không còn trên SeaweedFS");
+            throw new NoSuchFileException(objectName, null, "Object no longer exists in storage");
         } catch (Exception e) {
-            throw new StorageException("Không đọc được file từ SeaweedFS: " + objectName, e);
+            throw new StorageException("Unable to read file from object storage: " + objectName, e);
         }
     }
 
@@ -67,18 +67,18 @@ public class FileStorageService {
         try {
             s3.deleteObject(b -> b.bucket(bucket).key(objectName));
         } catch (Exception e) {
-            throw new StorageException("Không xóa được file trên SeaweedFS: " + objectName, e);
+            throw new StorageException("Unable to delete file from object storage: " + objectName, e);
         }
     }
 
-    /** Tên mọi object trong bucket. Lỗi (SeaweedFS chưa lên...) thì ném StorageException để người gọi không nhầm là bucket rỗng. */
+    /** Returns every object name in the bucket; throws StorageException on storage errors so callers do not treat it as empty. */
     public Set<String> listObjectNames() {
         try {
             return s3.listObjectsV2Paginator(b -> b.bucket(bucket)).contents().stream()
                     .map(S3Object::key)
                     .collect(Collectors.toSet());
         } catch (Exception e) {
-            throw new StorageException("Không liệt kê được object trên SeaweedFS", e);
+            throw new StorageException("Unable to list objects in storage", e);
         }
     }
 
@@ -86,12 +86,12 @@ public class FileStorageService {
         if (bucketReady) return;
         synchronized (this) {
             if (bucketReady) return;
-            // Không dùng headBucket: SeaweedFS trả 403 (không phải 404) cho bucket chưa có
+            // Avoid headBucket: some S3-compatible stores return 403 instead of 404 for missing buckets.
             try {
                 s3.createBucket(b -> b.bucket(bucket));
-                log.info("Đã tạo bucket SeaweedFS '{}'", bucket);
+                log.info("Created object storage bucket '{}'", bucket);
             } catch (BucketAlreadyOwnedByYouException | BucketAlreadyExistsException e) {
-                // bucket đã có: bình thường
+                // bucket already exists
             }
             bucketReady = true;
         }

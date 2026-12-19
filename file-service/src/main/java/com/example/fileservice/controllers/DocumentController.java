@@ -41,7 +41,7 @@ public class DocumentController {
     }
 
     private static ResponseEntity<Map<String, String>> failure(Exception e) {
-        return failure("Lỗi: " + e.getMessage());
+        return failure("Error: " + e.getMessage());
     }
 
     @GetMapping("/health")
@@ -59,7 +59,7 @@ public class DocumentController {
                                                           @RequestParam("title") String title) {
         try {
             Document doc = documentService.storeFile(file, title);
-            Map<String, String> response = success("Upload file thành công!");
+            Map<String, String> response = success("File uploaded successfully.");
             response.put("id", String.valueOf(doc.getId()));
             response.put("ocrStatus", doc.getOcrStatus().name());
             return ResponseEntity.ok(response);
@@ -72,7 +72,7 @@ public class DocumentController {
     public ResponseEntity<Map<String, String>> deleteFile(@PathVariable Long id) {
         try {
             documentService.deleteDocument(id);
-            return ResponseEntity.ok(success("Xóa file thành công!"));
+            return ResponseEntity.ok(success("File deleted successfully."));
         } catch (Exception e) {
             return failure(e);
         }
@@ -130,7 +130,7 @@ public class DocumentController {
     public ResponseEntity<Map<String, String>> reprocessOcr(@PathVariable Long id) {
         try {
             documentService.reprocessOcr(id);
-            return ResponseEntity.accepted().body(success("Đã đưa tài liệu vào hàng chờ OCR"));
+            return ResponseEntity.accepted().body(success("Document queued for OCR."));
         } catch (Exception e) {
             return failure(e);
         }
@@ -145,11 +145,11 @@ public class DocumentController {
         try {
             Document doc = documentService.getDocumentById(id);
             if (doc.getOcrStatus() != OcrStatus.COMPLETED) {
-                return failure("Tài liệu chưa hoàn thành OCR (trạng thái: " + doc.getOcrStatus() + ")");
+                return failure("Document OCR is not completed (status: " + doc.getOcrStatus() + ")");
             }
             embedJobPublisher.publish(doc.getId(), doc.getTitle());
             Audit.log("document.reembed", "document:" + doc.getId(), "file=" + doc.getOriginalFileName());
-            return ResponseEntity.accepted().body(success("Đã gửi yêu cầu embed tài liệu vào hàng chờ."));
+            return ResponseEntity.accepted().body(success("Document queued for embedding."));
         } catch (Exception e) {
             return failure(e);
         }

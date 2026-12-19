@@ -1,19 +1,18 @@
-# Stage 1: Build
-FROM eclipse-temurin:21-jdk-alpine AS builder
-WORKDIR /app
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
 
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
-RUN ./mvnw dependency:go-offline -B || true
+COPY common-security/pom.xml common-security/pom.xml
+COPY common-security/src common-security/src
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -f common-security/pom.xml install -DskipTests
 
-COPY src ./src
-RUN ./mvnw clean package -DskipTests
+COPY organization-service/pom.xml organization-service/pom.xml
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -f organization-service/pom.xml dependency:go-offline || true
 
-# Stage 2: Runtime
+COPY organization-service/src organization-service/src
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -f organization-service/pom.xml -DskipTests package
+
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-
-COPY --from=builder /app/target/organization-service-0.0.1-SNAPSHOT.jar app.jar
-
+COPY --from=build /workspace/organization-service/target/organization-service-*.jar app.jar
 EXPOSE 8083
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -43,12 +43,12 @@ public class DocumentService {
 
     public Document storeFile(MultipartFile file, String title) throws Exception {
         if (file == null || file.isEmpty()) {
-            throw new Exception("Tệp tài liệu rỗng!");
+            throw new Exception("File is empty.");
         }
         String originalFileName = sanitizeFileName(file.getOriginalFilename());
 
         if (!isSupported(originalFileName)) {
-            throw new Exception("Chỉ hỗ trợ định dạng PDF, DOCX và ảnh (PNG, JPG, TIFF, BMP)!");
+            throw new Exception("Unsupported file type. Allowed: PDF, DOCX, TXT, PNG, JPG, TIFF, BMP.");
         }
 
         String storedFileName = UUID.randomUUID().toString() + "_" + originalFileName;
@@ -67,7 +67,7 @@ public class DocumentService {
         try {
             documentRepository.save(doc);
         } catch (RuntimeException e) {
-            // Tránh object mồ côi trên SeaweedFS
+            // Avoid orphaned objects in object storage
             try {
                 fileStorage.delete(storedFileName);
             } catch (RuntimeException cleanupError) {
@@ -84,12 +84,12 @@ public class DocumentService {
     }
 
     static String sanitizeFileName(String rawName) throws Exception {
-        String cleaned = StringUtils.cleanPath(Objects.requireNonNull(rawName, "Thiếu tên tệp"));
+        String cleaned = StringUtils.cleanPath(Objects.requireNonNull(rawName, "File name is required."));
         int slash = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
         String base = slash >= 0 ? cleaned.substring(slash + 1) : cleaned;
         base = base.replaceAll("[\\p{Cntrl};]+", "_").trim();
         if (base.isEmpty() || base.equals(".") || base.equals("..")) {
-            throw new Exception("Tên tệp không hợp lệ!");
+            throw new Exception("Invalid file name.");
         }
         // Giữ phần mở rộng và giới hạn <= 200 ký tự để UUID + "_" + tên <= 255 ký tự (VARCHAR(255))
         if (base.length() > 200) {
@@ -110,7 +110,7 @@ public class DocumentService {
         Document doc = getDocumentById(id);
         LocalDateTime staleBefore = LocalDateTime.now().minusMinutes(30);
         if (documentRepository.resetForReprocess(doc.getId(), staleBefore) == 0) {
-            throw new Exception("Tài liệu đang được xử lý OCR");
+            throw new Exception("Document is already being processed for OCR.");
         }
         Audit.log("document.reprocess-ocr", "document:" + doc.getId(), "file=" + doc.getOriginalFileName());
         ocrJobPublisher.publish(doc.getId());
@@ -125,7 +125,7 @@ public class DocumentService {
     }
 
     public void deleteDocument(Long id) throws Exception {
-        Document doc = documentRepository.findById(id).orElseThrow(() -> new Exception("Tài liệu không tồn tại"));
+        Document doc = documentRepository.findById(id).orElseThrow(() -> new Exception("Document not found."));
         // Xóa object trước: xóa lặp lại an toàn nên bước sau lỗi thì gọi lại được
         fileStorage.delete(doc.getStoredFileName());
         documentRepository.delete(doc);
@@ -135,6 +135,6 @@ public class DocumentService {
     }
 
     public Document getDocumentById(Long id) throws Exception {
-        return documentRepository.findById(id).orElseThrow(() -> new Exception("Tài liệu không tồn tại"));
+        return documentRepository.findById(id).orElseThrow(() -> new Exception("Document not found."));
     }
 }

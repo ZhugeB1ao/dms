@@ -71,7 +71,7 @@ flowchart TD
 | **Department Service** | `http://localhost:8082` | `localhost:5434` | `department_db` | `postgres` / `postgres` |
 | **Organization Service** | `http://localhost:8083` | `localhost:5435` | `organization_db` | `postgres` / `postgres` |
 | **Document Service** | `http://localhost:8085` | `localhost:5438` | `document_db` + MinIO `:9000` | `postgres` / `postgres` |
-| **File Service** | `http://localhost:8086` *(bỏ khi `--no-ai`/`--lite`)* | `localhost:5439` | `file_service` (PG 17) + MinIO `:9000` | `postgres` / `postgres` |
+| **File Service** | `http://localhost:8086` *(bỏ khi `--no-ai`/`--lite`)* | `localhost:5439` | `file_service` (PG 16) + MinIO `:9000` | `postgres` / `postgres` |
 | **OCR Worker** | Worker (không mở cổng) | `localhost:5672` | RabbitMQ *(UI `:15672`)* | `guest` / `guest` |
 | **AI Service** | `http://localhost:8000` | `localhost:6333` | Qdrant *(bỏ khi `--no-ai`)* | — |
 | **MinIO** | — | `localhost:9000` *(UI `:9001`)* | Bucket `attachments` | `minioadmin` / `minioadmin` |

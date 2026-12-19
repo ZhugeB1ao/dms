@@ -1,5 +1,7 @@
 package com.example.fileservice.config;
 
+import com.example.common.security.GatewayIdentity;
+import com.example.common.security.GatewaySecretValidator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
@@ -8,7 +10,6 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /**
  * /api/files/** chỉ nhận hai loại người gọi: (1) người dùng qua api-gateway, mang danh tính có chữ ký hợp lệ (GatewayIdentity),
@@ -37,16 +38,11 @@ public class DocumentAccessInterceptor implements HandlerInterceptor {
             if (requestId != null) MDC.put("requestId", requestId);
             return true;
         }
-        if ("GET".equals(request.getMethod()) && internalTokenMatches(request.getHeader(InternalAccessInterceptor.HEADER))) {
+        if ("GET".equals(request.getMethod()) && GatewaySecretValidator.matchesRequired(internalToken, request.getHeader(InternalAccessInterceptor.HEADER))) {
             MDC.put("requestUser", "internal");
             return true;
         }
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing or invalid identity (call through the gateway)");
-    }
-
-    private boolean internalTokenMatches(String given) {
-        return internalToken.length > 0 && given != null
-                && MessageDigest.isEqual(internalToken, given.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

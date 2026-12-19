@@ -43,7 +43,7 @@ Mở http://localhost:3000, đăng nhập `admin` / `Admin@123`.
 | API Gateway | http://localhost:9090/api |
 | auth / account / category / department / organization / document | `localhost:8081` / `8084` / `8080` / `8082` / `8083` / `8085` *(thêm `file-service` `:8086`, `ai-service` `:8000` khi bật profile `ai`)* |
 | MinIO console | http://localhost:9001 (`minioadmin` / `minioadmin`) |
-| PostgreSQL | `localhost:5433`–`5438`, user `postgres`, mật khẩu `postgres` (riêng `auth_db` và `file-postgres` `:5439` chạy PostgreSQL 17 ở profile `ai`: theo `docker-compose.db.yml`) |
+| PostgreSQL | `localhost:5433`–`5438` (và `file-postgres` `:5439` ở profile `ai`), tất cả dùng PostgreSQL 16 Alpine, user `postgres`, mật khẩu `postgres` (riêng `auth_db`: theo `docker-compose.db.yml`) |
 
 Tài khoản mẫu: `admin` / `Admin@123`, `manager` / `Manager@123`, `employee1` / `Employee@123`.
 
@@ -51,7 +51,7 @@ Tài khoản mẫu: `admin` / `Admin@123`, `manager` / `Manager@123`, `employee1
 
 ## Database
 
-- Mặc định dùng **DB local** (6 container PostgreSQL 16 core; thêm `file-postgres` chạy PostgreSQL 17 khi bật profile `ai`), không cần cấu hình gì.
+- Mặc định dùng **DB local** (6 container PostgreSQL 16 core; thêm `file-postgres` chạy PostgreSQL 16 khi bật profile `ai`), không cần cấu hình gì.
 - Mỗi service một database, **không query sang database của service khác**. Cần dữ liệu thì gọi API hoặc gRPC.
 - Bảng được tạo **tự động khi service khởi động**: Flyway (auth, account, category, department, organization, document, file) với Hibernate `ddl-auto=validate`.
 - Muốn dùng **DB dùng chung của nhóm qua Tailscale**: `cp .env.example .env`, điền tài khoản được cấp, chạy bằng `docker compose` (`./start-dev.sh` có nạp `.env` cho API key/secret nhưng các service Java vẫn kết nối DB local). Chi tiết ở [HUONG_DAN_DB_CHUNG.md](HUONG_DAN_DB_CHUNG.md).

@@ -62,12 +62,12 @@ spring:
 server:
   port: ${SERVER_PORT:8086}
 
-seaweedfs:
-  # S3-compatible object storage (MinIO ở local/staging hoặc SeaweedFS). Trong container ghi đè bằng SEAWEEDFS_ENDPOINT / _ACCESS_KEY / _SECRET_KEY.
-  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-  access-key: ${MINIO_ROOT_USER:minioadmin}
-  secret-key: ${MINIO_ROOT_PASSWORD:minioadmin}
-  bucket: ${MINIO_BUCKET:attachments}
+storage:
+  # S3-compatible object storage (MinIO in local/staging). Override with STORAGE_* (legacy MINIO_* / SEAWEEDFS_* env vars still accepted).
+  endpoint: ${STORAGE_ENDPOINT:${MINIO_ENDPOINT:${SEAWEEDFS_ENDPOINT:http://localhost:9000}}}
+  access-key: ${STORAGE_ACCESS_KEY:${MINIO_ROOT_USER:${SEAWEEDFS_ACCESS_KEY:minioadmin}}}
+  secret-key: ${STORAGE_SECRET_KEY:${MINIO_ROOT_PASSWORD:${SEAWEEDFS_SECRET_KEY:minioadmin}}}
+  bucket: ${STORAGE_BUCKET:${MINIO_BUCKET:${SEAWEEDFS_BUCKET:attachments}}}
 
 management:
   endpoints:
@@ -88,7 +88,7 @@ identity:
   signing-key: ${IDENTITY_SIGNING_KEY:}
 
 reconcile:
-  # Quét định kỳ: tài liệu mất file trên SeaweedFS thì xóa văn bản OCR + vector theo; vector không còn tài liệu thì xóa (xem DocumentReconciler)
+  # Quét định kỳ: tài liệu mất file trên object storage thì xóa văn bản OCR + vector theo; vector không còn tài liệu thì xóa (xem DocumentReconciler)
   initial-delay: PT30S
   interval: PT60S
 

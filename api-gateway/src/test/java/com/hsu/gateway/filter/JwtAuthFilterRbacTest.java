@@ -3,6 +3,7 @@ package com.hsu.gateway.filter;
 import com.example.authservice.grpc.TokenValidationRequest;
 import com.example.authservice.grpc.TokenValidationResponse;
 import com.example.authservice.grpc.TokenValidationServiceGrpc.TokenValidationServiceBlockingStub;
+import com.example.common.security.GatewayIdentity;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,7 +67,7 @@ class JwtAuthFilterRbacTest {
 
         assertEquals(403, res.getStatus());
         assertNull(chain.getRequest());
-        assertEquals("{\"error\":\"Forbidden\",\"message\":\"Tài khoản của bạn không có quyền sử dụng chức năng này.\"}", res.getContentAsString());
+        assertEquals("{\"error\":\"Forbidden\",\"message\":\"Your account does not have permission to perform this action.\"}", res.getContentAsString());
     }
 
     @Test
@@ -134,10 +135,10 @@ class JwtAuthFilterRbacTest {
 
         HttpServletRequest forwarded = (HttpServletRequest) chain.getRequest();
         long ts = Long.parseLong(forwarded.getHeader("X-User-Ts"));
-        assertEquals(IdentitySignature.sign(KEY, "7", "bob", "ADMIN", "1", ts), forwarded.getHeader("X-User-Sig"));
+        assertEquals(GatewayIdentity.sign(KEY, "7", "bob", "ADMIN", "1", ts), forwarded.getHeader("X-User-Sig"));
         // đổi role (hay bất kỳ trường nào) thì chữ ký cũ không còn khớp
         org.junit.jupiter.api.Assertions.assertNotEquals(
-                IdentitySignature.sign(KEY, "7", "bob", "EMPLOYEE", "1", ts), forwarded.getHeader("X-User-Sig"));
+                GatewayIdentity.sign(KEY, "7", "bob", "EMPLOYEE", "1", ts), forwarded.getHeader("X-User-Sig"));
     }
 
     @Test
@@ -213,7 +214,7 @@ class JwtAuthFilterRbacTest {
     @Test
     void signatureMatchesTheVectorSharedWithEveryVerifier() {
         assertEquals("9a3fb5b3fda3f30317e5d33e917f288044df15ea27ed6ce3363ec4f544ec7a45",
-                IdentitySignature.sign("test-signing-key", "7", "bob", "ADMIN", "1", 1700000000L));
+                GatewayIdentity.sign("test-signing-key", "7", "bob", "ADMIN", "1", 1700000000L));
     }
 
     @Test
@@ -227,7 +228,7 @@ class JwtAuthFilterRbacTest {
         HttpServletRequest forwarded = (HttpServletRequest) chain.getRequest();
         assertEquals("nguy%E1%BB%85n.v%C4%83n", forwarded.getHeader("X-User-Name"));
         long ts = Long.parseLong(forwarded.getHeader("X-User-Ts"));
-        assertEquals(IdentitySignature.sign(KEY, "9", "nguy%E1%BB%85n.v%C4%83n", "ADMIN", "1", ts), forwarded.getHeader("X-User-Sig"));
+        assertEquals(GatewayIdentity.sign(KEY, "9", "nguy%E1%BB%85n.v%C4%83n", "ADMIN", "1", ts), forwarded.getHeader("X-User-Sig"));
     }
 
     @Test

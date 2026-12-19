@@ -24,7 +24,7 @@ public class AuthController {
     @PostMapping("/logout")
     public ResponseEntity<?> logout(@RequestBody RefreshTokenRequest req) {
         authService.logout(req);
-        return ResponseEntity.ok(Map.of("message", "Đăng xuất thành công!"));
+        return ResponseEntity.ok(Map.of("message", "Logged out successfully."));
     }
 
     @PostMapping("/refresh")

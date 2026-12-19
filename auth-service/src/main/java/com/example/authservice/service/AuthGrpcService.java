@@ -34,14 +34,14 @@ public class AuthGrpcService extends TokenValidationServiceImplBase {
             Optional<AccountInfo> userOpt = userId == null ? Optional.empty() : accounts.find(userId);
 
             if (userOpt.isEmpty()) {
-                responseBuilder.setIsValid(false).setErrorMessage("Người dùng không tồn tại");
+                responseBuilder.setIsValid(false).setErrorMessage("User not found");
             } else {
                 AccountInfo user = userOpt.get();
 
                 if (!user.getActive()) {
-                    responseBuilder.setIsValid(false).setErrorMessage("Tài khoản đã bị vô hiệu hóa");
+                    responseBuilder.setIsValid(false).setErrorMessage("Account is disabled");
                 } else if (!jwtService.isTokenValid(claims, user)) {
-                    responseBuilder.setIsValid(false).setErrorMessage("Token không hợp lệ hoặc đã hết hạn");
+                    responseBuilder.setIsValid(false).setErrorMessage("Token is invalid or expired");
                 } else {
                     responseBuilder.setIsValid(true)
                             .setUserId(user.getId())
@@ -58,7 +58,7 @@ public class AuthGrpcService extends TokenValidationServiceImplBase {
             return;
         } catch (Exception e) {
             log.warn("Lỗi khi xác thực gRPC token: {}", e.getMessage());
-            responseBuilder.setIsValid(false).setErrorMessage("Lỗi xác thực: " + e.getMessage());
+            responseBuilder.setIsValid(false).setErrorMessage("Authentication failed: " + e.getMessage());
         }
 
         responseObserver.onNext(responseBuilder.build());

@@ -192,6 +192,11 @@ start_backend() {
   trap cleanup EXIT
   echo -e "\n${BOLD}${CYAN}=== [2/4] KHỞI ĐỘNG CÁC SERVICE BACKEND (JAVA) ===${NC}"
   : > "$PID_FILE"
+  local common_jar="$HOME/.m2/repository/com/example/common-security/0.0.1-SNAPSHOT/common-security-0.0.1-SNAPSHOT.jar"
+  if [ ! -f "$common_jar" ] || [ -n "$(find "$DOCS_DIR/common-security/src" "$DOCS_DIR/common-security/pom.xml" -newer "$common_jar" -print -quit 2>/dev/null)" ]; then
+    echo -e "  • Đang cài thư viện dùng chung ${BOLD}common-security${NC} vào Maven local..."
+    (cd "$DOCS_DIR/common-security" && ./mvnw -B -q install -DskipTests)
+  fi
   local gw_secret="${GATEWAY_SHARED_SECRET:-hsu-dev-gateway-secret-2026}"
   local internal_token="${INTERNAL_TOKEN:-hsu-dev-internal-token-2026}"
   local identity_key="${IDENTITY_SIGNING_KEY:-hsu-dev-identity-key-2026}"
@@ -279,10 +284,10 @@ start_backend() {
       "SPRING_RABBITMQ_HOST=${RABBITMQ_HOST:-localhost}" \
       "SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER:-guest}" \
       "SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}" \
-      "SEAWEEDFS_ENDPOINT=${MINIO_ENDPOINT:-http://localhost:9000}" \
-      "SEAWEEDFS_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}" \
-      "SEAWEEDFS_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}" \
-      "SEAWEEDFS_BUCKET=${MINIO_BUCKET:-attachments}" \
+      "STORAGE_ENDPOINT=${MINIO_ENDPOINT:-http://localhost:9000}" \
+      "STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}" \
+      "STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}" \
+      "STORAGE_BUCKET=${MINIO_BUCKET:-attachments}" \
       "INTERNAL_TOKEN=$internal_token" \
       "IDENTITY_SIGNING_KEY=$identity_key"
   fi

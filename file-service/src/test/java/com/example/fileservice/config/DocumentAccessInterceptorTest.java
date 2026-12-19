@@ -1,5 +1,6 @@
 package com.example.fileservice.config;
 
+import com.example.common.security.GatewayIdentity;
 import com.example.fileservice.controllers.DocumentController;
 import com.example.fileservice.messaging.EmbedJobPublisher;
 import com.example.fileservice.services.DocumentService;

@@ -1,5 +1,6 @@
 package com.example.fileservice.config;
 
+import com.example.common.security.GatewaySecretValidator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -7,7 +8,6 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /**
  * /internal/** là API dành cho service khác (ai-service báo kết quả OCR), không dành cho người dùng nên không đi qua JWT của gateway.
@@ -28,8 +28,7 @@ public class InternalAccessInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String given = request.getHeader(HEADER);
-        if (expected.length == 0 || given == null
-                || !MessageDigest.isEqual(expected, given.getBytes(StandardCharsets.UTF_8))) {
+        if (!GatewaySecretValidator.matchesRequired(expected, given)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or missing internal token");
         }
         return true;

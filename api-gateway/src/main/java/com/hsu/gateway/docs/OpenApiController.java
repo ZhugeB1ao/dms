@@ -75,7 +75,7 @@ public class OpenApiController {
             log.warn("Không lấy được tài liệu API của '{}' từ {}: {}", name, source.url(), e.toString());
             return ResponseEntity.status(502).body(Map.of(
                     "error", "Bad Gateway",
-                    "message", "Không lấy được tài liệu API của '" + source.title() + "' (service chưa chạy hoặc chưa bật OpenAPI)."));
+                    "message", "Unable to load API documentation for '" + source.title() + "' (service unavailable or OpenAPI disabled)."));
         }
     }
 }
